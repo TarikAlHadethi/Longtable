@@ -6,6 +6,8 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
+import { DayRule } from "@/components/time";
+import { sameDay } from "@/lib/time";
 import { AI_NAME } from "@/components/ai-logo";
 import { Mark, WorkingMark } from "@/components/mark";
 import { browserClient } from "@/lib/supabase/browser";
@@ -633,7 +635,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
   const runs = useMemo(() => {
     const key = (it: (typeof items)[number]) => it.kind !== "message" || it.m.kind === "intro" || it.m.kind === "github" || it.m.state === "failed" ? null
       : `${it.m.kind === "client" ? "client" : it.m.by_ai ? `ai:${it.m.meta?.round ? "table" : "own"}` : "say"}:${it.m.member_id}`;
-    const close = (a: (typeof items)[number], b: (typeof items)[number]) => Math.abs(new Date(b.created_at).getTime() - new Date(a.created_at).getTime()) < 5 * 60 * 1000;
+    const close = (a: (typeof items)[number], b: (typeof items)[number]) => Math.abs(new Date(b.created_at).getTime() - new Date(a.created_at).getTime()) < 5 * 60 * 1000 && sameDay(a.created_at, b.created_at);
     return items.map((it, i) => {
       const k = key(it);
       return {
@@ -1267,12 +1269,14 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
               )}
               {items.map((it, at) => {
                 const { follows, held } = runs[at] ?? { follows: false, held: false };
-                if (it.kind === "decision") return card(it.d);
+                // A new day starts with its own line, as in a phone's messages.
+                const day = <DayRule iso={it.created_at} prev={items[at - 1]?.created_at} className={styles.dayRule} />;
+                if (it.kind === "decision") return <Fragment key={`d-${it.d.id}`}>{day}{card(it.d)}</Fragment>;
                 const m = it.m;
-                return <MessageRow key={m.local_key ?? m.id} m={m} who={byId.get(m.member_id)} mine={m.member_id === me.id} follows={follows} held={held} supabase={supabase} members={byId}
+                return <Fragment key={m.local_key ?? m.id}>{day}<MessageRow m={m} who={byId.get(m.member_id)} mine={m.member_id === me.id} follows={follows} held={held} supabase={supabase} members={byId}
                   views={m.meta?.round ? viewsByRound.get(m.meta.round) ?? NONE : NONE} pages={m.meta?.job ? pagesByJob.get(m.meta.job) ?? NONE : NONE}
                   onOpenPage={setOpenPage} repo={tableRepo ?? null}
-                  again={m.kind === "intro" && items.some((o) => o.kind !== "decision" && o.m.kind === "intro" && o.m.member_id === m.member_id && o.m.created_at < m.created_at)} />;
+                  again={m.kind === "intro" && items.some((o) => o.kind !== "decision" && o.m.kind === "intro" && o.m.member_id === m.member_id && o.m.created_at < m.created_at)} /></Fragment>;
               })}
               {thinking && (
                 <div className={`${styles.message} ${styles.aiMessage}`} data-testid="thinking">

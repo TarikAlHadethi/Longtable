@@ -19,6 +19,22 @@ export function formatWhen(iso: string, now = new Date()) {
   return d.toLocaleDateString("en-GB", { day: "numeric", month: "long" });
 }
 
+// The day a chat's messages were said, for the line between days: "Today", "Yesterday", "Tuesday", "14 September".
+export function formatDay(iso: string, now = new Date()) {
+  const d = new Date(iso);
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((day(now) - day(d)) / 86400000);
+  if (days === 0) return "Today";
+  if (days === 1) return "Yesterday";
+  if (days > 1 && days < 7) return d.toLocaleDateString("en-GB", { weekday: "long" });
+  return d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
+}
+
+// Whether two times fall on the same day where the reader is.
+export function sameDay(a: string, b: string) {
+  return new Date(a).toDateString() === new Date(b).toDateString();
+}
+
 // The day and time for a log line: "9 Oct, 9:15 am".
 export function formatStamp(iso: string) {
   return `${new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}, ${formatTime(iso)}`;

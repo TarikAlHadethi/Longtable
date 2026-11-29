@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { formatAgo, formatStamp, formatTime, formatWhen } from "@/lib/time";
+import { formatAgo, formatDay, formatStamp, formatTime, formatWhen, sameDay } from "@/lib/time";
 
 const never = () => () => {};
 
@@ -23,4 +23,12 @@ export function Ago({ iso }: { iso: string }) {
   const here = useInBrowser();
   if (!here) return null;
   return <>{formatAgo(iso)}</>;
+}
+
+// The line between one day's messages and the next, drawn in the browser, which knows the reader's day. Nothing when
+// the message before was said the same day.
+export function DayRule({ iso, prev, className }: { iso: string; prev?: string; className?: string }) {
+  const here = useInBrowser();
+  if (!here || (prev && sameDay(prev, iso))) return null;
+  return <div className={className} data-testid="day-rule"><span>{formatDay(iso)}</span></div>;
 }

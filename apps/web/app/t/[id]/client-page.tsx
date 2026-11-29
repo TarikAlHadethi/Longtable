@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { AI_NAME, AiLogo } from "@/components/ai-logo";
 import { Arrow } from "@/components/icons";
@@ -9,6 +9,7 @@ import { Mark, WorkingMark } from "@/components/mark";
 import { copyWords } from "@/lib/copy-words.mjs";
 import { downloadExport } from "@/lib/download";
 import { Prose } from "@/lib/inline";
+import { DayRule, Time } from "@/components/time";
 import { browserClient } from "@/lib/supabase/browser";
 import { ConnectModal } from "./connect-modal";
 import {
@@ -432,6 +433,8 @@ export function ClientPage({ table, me, initialRequests, initialUpdates, initial
       {u.answer && <div className={styles.answered}>You answered: {u.answer}</div>}
     </div>
   );
+  // When it was said, as under a message on the team's side: there when you point at it.
+  const when = (iso: string | null | undefined, mine = false) => iso ? <div className={`${styles.when} ${mine ? styles.whenMine : ""}`} data-testid="said-at"><Time iso={iso} /></div> : null;
   const myWords = (text: string) => (
     <div className={styles.mine}><div className={room.bubble} data-bubble={me.bubble ?? "stone"}>{text}</div></div>
   );
@@ -486,7 +489,10 @@ export function ClientPage({ table, me, initialRequests, initialUpdates, initial
                   : `Ask the team for anything about ${table.name}, in your own words. You hear back here.`}
               </div>
             )}
-            {feed.map((item, i) => {
+            {feed.map((item, i) => <Fragment key={item.id}>
+              {/* A new day starts with its own line, as on the team's side. */}
+              <DayRule iso={item.created_at} prev={feed[i - 1]?.created_at} className={room.dayRule} />
+              {((): React.ReactNode => {
               if (item.kind === "told") {
                 // A run of the team's answers reads as one turn: "The team" once, like a person's messages in a row.
                 const after = feed[i - 1]?.kind === "told";
@@ -495,17 +501,19 @@ export function ClientPage({ table, me, initialRequests, initialUpdates, initial
                     <div className={styles.back}>
                       {!after && speaker("team")}
                       {answers(item.u)}
+                      {when(item.created_at)}
                     </div>
                   </div>
                 );
               }
               if (item.kind === "line") {
-                if (item.me) return <div key={item.id} className={styles.turn}>{myWords(item.text)}</div>;
+                if (item.me) return <div key={item.id} className={styles.turn}>{myWords(item.text)}{item.id !== "sent" && when(item.created_at, true)}</div>;
                 if (item.person) return (
                   <div key={item.id} className={styles.turn} data-testid="team-line">
                     <div className={styles.back}>
                       {person(item.person)}
                       <div className={`${styles.said} ${styles.teamWords}`}>{item.text}</div>
+                      {when(item.created_at)}
                     </div>
                   </div>
                 );
@@ -525,6 +533,7 @@ export function ClientPage({ table, me, initialRequests, initialUpdates, initial
                         {/* Once answered, the question says what they chose, as a request's question does. */}
                         {item.question?.answer && <div className={styles.answered}>You answered: {item.question.answer}</div>}
                       </div>
+                      {when(item.created_at)}
                     </div>
                   </div>
                 );
@@ -535,6 +544,7 @@ export function ClientPage({ table, me, initialRequests, initialUpdates, initial
                 return (
                   <div key={item.id} className={styles.turn} data-change={c.id}>
                     {myWords(copied.saidFor.get(c.id) ?? c.words)}
+                    {when(c.created_at, true)}
                     <div className={styles.back}>
                       {speaker(asked ? "team" : "copy")}
                       {c.status === "working" && <div className={styles.formingLine} data-testid="change-status">Building it in your copy<span className={styles.formingDots}><i /><i /><i /></span></div>}
@@ -553,6 +563,7 @@ export function ClientPage({ table, me, initialRequests, initialUpdates, initial
                         <button className={styles.other} onClick={() => undo()} data-testid="undo-change">Undo this</button>
                       )}
                       {c.verdict && <div className={`${styles.verdict} ${c.verdict === "no" ? styles.verdictNo : ""}`} data-testid="verdict">{VERDICT[c.verdict]}{c.note ? ` ${c.note}` : ""}</div>}
+                      {c.status !== "working" && when(c.finished_at)}
                     </div>
                   </div>
                 );
@@ -562,9 +573,11 @@ export function ClientPage({ table, me, initialRequests, initialUpdates, initial
                 <div key={item.id} className={styles.turn} data-request={r.id}>
                   {myWords(r.body)}
                   {r.files?.length ? <div className={styles.mineFiles}><Files supabase={supabase} files={r.files} /></div> : null}
+                  {when(r.created_at, true)}
                 </div>
               );
-            })}
+              })()}
+            </Fragment>)}
             {/* Their copy could not take in the team's latest: said plainly, last, until it catches up again. */}
             {sandbox?.on && sandbox.behind && (
               <div className={styles.turn} data-testid="copy-behind">

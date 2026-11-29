@@ -161,3 +161,9 @@
   .narrow { display: inline; }
 }
 
+
+/* When it was said, under it as on the team's side: shown when you point at the turn. */
+.when { font-size: 12.5px; color: var(--faint); padding: 0 6px; margin-top: -4px; opacity: 0; transition: opacity 0.15s ease; }
+.whenMine { align-self: flex-end; }
+.turn:hover .when { opacity: 1; }
+@media (hover: none) { .when { opacity: 1; } }
