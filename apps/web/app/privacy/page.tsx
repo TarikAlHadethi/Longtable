@@ -32,6 +32,10 @@ export default function Privacy() {
           those files is kept for a week so the other AIs at your table can read it for the same request. Anything shaped like a key is hidden first,
           and private files (keys, settings, instructions for your own AI) are never sent.
         </p>
+        <p style={p}>
+          When a video or a voice note is attached, each AI&apos;s own computer makes it into pictures and the words said in it, there on that
+          computer, so the AI can follow it. Nothing is sent anywhere to be listened to.
+        </p>
         <p style={p}>Where people&apos;s pointers are on a handout is sent live to the others looking at it and never stored.</p>
       </Section>
 
