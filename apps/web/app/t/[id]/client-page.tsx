@@ -20,7 +20,7 @@ import { Face } from "@/components/face";
 import { useLastSeen } from "@/components/last-seen";
 import { fitHeight, useDraft } from "@/components/text-box";
 import { ProfileMenu } from "./profile-menu";
-import { AttachButtons, AttachTray, Files, dropHandlers, useAttach } from "./attach";
+import { AttachButtons, AttachTray, DropOverlay, Files, dropHandlers, useAttach } from "./attach";
 import room from "./room.module.css";
 import styles from "./client.module.css";
 import { firstName } from "@/lib/names";
@@ -607,6 +607,7 @@ export function ClientPage({ table, me, initialRequests, initialUpdates, initial
 
         <div className={styles.foot}>
           <div className={styles.col}>
+            <DropOverlay add={attach.add} off={locked || asTeam} />
             {!locked && !asTeam && <AttachTray a={attach} />}
             <form className={room.composer} onSubmit={(e) => { e.preventDefault(); if (!boxLocked) say(); }} {...(locked || asTeam ? {} : dropHandlers(attach))}>
               <textarea ref={inputRef} className={room.input} rows={1} value={draft} disabled={boxLocked} maxLength={4000}

@@ -204,6 +204,53 @@ export function dropHandlers(a: Attach) {
   };
 }
 
+// Files held anywhere over the page: the whole page dims and blurs under a card saying they can be let go, as other
+// sites do, and they are attached wherever they are dropped. A drop on the box itself is taken by the box first.
+const UpArrow = () => (
+  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M12 16V4M6.5 9.500L12 4l5.500 5.500M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
+  </svg>
+);
+export function DropOverlay({ add, off }: { add: Attach["add"]; off?: boolean }) {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    if (off) { setOn(false); return; }
+    // Entering a child of the page fires before leaving its parent, so a count says when the files really left.
+    let depth = 0;
+    const files = (e: DragEvent) => !!e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files");
+    const enter = (e: DragEvent) => { if (!files(e)) return; depth++; setOn(true); };
+    const over = (e: DragEvent) => { if (!files(e)) return; e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; };
+    const leave = (e: DragEvent) => { if (!files(e)) return; depth = Math.max(0, depth - 1); if (!depth) setOn(false); };
+    const drop = (e: DragEvent) => {
+      if (!files(e)) return;
+      depth = 0;
+      setOn(false);
+      if (e.defaultPrevented) return;
+      e.preventDefault();
+      add(e.dataTransfer?.files ?? null);
+    };
+    window.addEventListener("dragenter", enter);
+    window.addEventListener("dragover", over);
+    window.addEventListener("dragleave", leave);
+    window.addEventListener("drop", drop);
+    return () => {
+      window.removeEventListener("dragenter", enter);
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("dragleave", leave);
+      window.removeEventListener("drop", drop);
+    };
+  }, [add, off]);
+  return (
+    <div className={s.dropOverlay} data-on={on ? "" : undefined} data-testid="drop-overlay" aria-hidden={!on}>
+      <div className={s.dropCard}>
+        <span className={s.dropIcon}><UpArrow /></span>
+        <strong>Drop to attach</strong>
+        <span>Pictures, videos, voice notes or any file, up to 25 MB each</span>
+      </div>
+    </div>
+  );
+}
+
 // Addresses to show attachments by, asked for once per file and kept for the life of the page.
 const shown = new Map<string, { url: string; until: number }>();
 function useShown(supabase: SupabaseClient, files: FileRef[]) {

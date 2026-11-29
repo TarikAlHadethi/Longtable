@@ -51,3 +51,14 @@
 @keyframes at-slide { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: none; } }
 @keyframes at-show { from { opacity: 0; transform: translateY(6px) scale(0.98); } to { opacity: 1; transform: none; } }
 @keyframes at-sheen { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+
+/* Files held over the page: everything behind dims and blurs, and a card says where they go. It never takes the
+   pointer, so the drop lands on the page and the box under it can still take it. */
+.dropOverlay { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 16px; pointer-events: none; opacity: 0; visibility: hidden; background: oklch(0.22 0.01 70 / 0.16); backdrop-filter: blur(6px); transition: opacity 0.18s ease, visibility 0s linear 0.18s; }
+.dropOverlay[data-on] { opacity: 1; visibility: visible; transition: opacity 0.18s ease; }
+.dropCard { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 420px; padding: 34px 40px; border: 2px dashed var(--sage); border-radius: 22px; background: var(--card); box-shadow: 0 18px 50px oklch(0.2 0.01 70 / 0.18); text-align: center; transform: scale(0.94) translateY(6px); transition: transform 0.3s var(--ease-spring); }
+.dropOverlay[data-on] .dropCard { transform: none; }
+.dropCard strong { font-size: 18px; font-weight: 600; color: var(--ink); }
+.dropCard span:last-child { font-size: 14px; color: var(--muted); line-height: 1.45; }
+.dropIcon { width: 56px; height: 56px; margin-bottom: 4px; border-radius: 50%; display: grid; place-items: center; color: var(--sage); background: color-mix(in oklch, var(--sage) 14%, transparent); }
+.dropOverlay[data-on] .dropIcon svg { animation: at-pop 0.34s var(--ease-spring) 0.05s backwards; }

@@ -11,7 +11,7 @@ import { sameDay } from "@/lib/time";
 import { AI_NAME } from "@/components/ai-logo";
 import { Mark, WorkingMark } from "@/components/mark";
 import { browserClient } from "@/lib/supabase/browser";
-import { AttachTray, dropHandlers, useAttach } from "./attach";
+import { AttachTray, DropOverlay, dropHandlers, useAttach } from "./attach";
 import { AiWindow, TableWindow } from "./seat-windows";
 import { PageIcon, PagesList, PageWindow } from "./page-window";
 import { arrived, MessageRow, NONE } from "./message-row";
@@ -1291,6 +1291,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
             </div>
           </div>
 
+          <DropOverlay add={attach.add} off={unset} />
           <div className={styles.composerWrap} {...dropHandlers(attach)} hidden={unset}>
             <AttachTray a={attach} />
             <Composer draft={draft} setDraft={setDraft} inputRef={inputRef} grow={grow} attach={attach} myConnection={myConnection} myCommands={myCommands}
