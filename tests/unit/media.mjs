@@ -10,8 +10,8 @@ const home = mkdtempSync(join(tmpdir(), "lt-media-"));
 process.env.LONGTABLE_HOME = home;
 process.env.LONGTABLE_FFMPEG = "fetch";
 process.env.LONGTABLE_REGISTRY = "http://127.0.0.1:9";
-const { MAX_FRAMES, MODEL_FILES, clock, describe, frameEvery, transcriptText } = await import("../../packages/connect/src/media.mjs");
-const { attachedPrompt, fetchAttachments } = await import("../../packages/connect/src/extras.mjs");
+const { MAX_FRAMES, MODEL_FILES, clock, describe, frameEvery, linkTrouble, transcriptText, videoLinks, ytdlpArgs } = await import("../../packages/connect/src/media.mjs");
+const { attachedPrompt, fetchAttachments, linksIn } = await import("../../packages/connect/src/extras.mjs");
 
 let failed = 0;
 const check = (name, ok, got) => { console.log(`${ok ? "pass" : "FAIL"}  ${name}`); if (!ok) { failed++; if (got !== undefined) console.log("      got:", JSON.stringify(got).slice(0, 400)); } };
@@ -46,6 +46,30 @@ const got = await fetchAttachments(at, T, [{ name: "clip.mp4", kind: "video", si
 srv.close();
 check("a video this computer cannot make readable is told as not here, with why", got.here.length === 0 && /could not make it into pictures and words/.test(got.not[0]?.why || ""), got);
 check("a video over 30 MB is not fetched", /larger than 30 MB/.test(got.not[1]?.why || ""), got.not[1]);
+
+// Links to videos.
+const linked = videoLinks("look https://www.youtube.com/watch?v=jNQXAC9IVRw, and https://youtu.be/jNQXAC9IVRw. also https://vimeo.com/76979871 https://www.loom.com/share/abc123 https://www.tiktok.com/@a/video/123 https://x.com/a/status/1 https://www.youtube.com/watch?v=jNQXAC9IVRw#t=3");
+check("video links on the sites people share them from are found, each once, without their ending stop", JSON.stringify(linked) === JSON.stringify(["https://www.youtube.com/watch?v=jNQXAC9IVRw", "https://youtu.be/jNQXAC9IVRw", "https://vimeo.com/76979871", "https://www.loom.com/share/abc123", "https://www.tiktok.com/@a/video/123", "https://x.com/a/status/1"]), linked);
+const refused = videoLinks("http://192.168.1.2/clip.mp4 http://localhost:3000/watch https://example.com/video.mp4 https://youtube.com.evil.test/watch?v=x https://user:pw@www.youtube.com/watch?v=x https://www.youtube.com:8443/watch?v=x https://www.youtube.com/ https://www.youtube.com/@channel file:///C:/x.mp4");
+check("anything else is never fetched: own network, other sites, a sign-in or port in the address, a channel page", refused.length === 0, refused);
+check("a link written as http is fetched as https", videoLinks("http://vimeo.com/1234")[0] === "https://vimeo.com/1234");
+const args = ytdlpArgs({ ffmpeg: "/x/ffmpeg", deno: "/x/deno", cache: "/c", url: "https://youtu.be/abc123" });
+check("yt-dlp ignores the person's own settings, takes one video, never a live one, and the address comes last after --", args.includes("--ignore-config") && args.includes("--no-playlist") && !args.some((a) => /cookies/.test(a)) && /!is_live/.test(args[args.indexOf("--match-filter") + 1]) && args.at(-2) === "--" && args.at(-1) === "https://youtu.be/abc123", args);
+check("yt-dlp is pointed at the fetched ffmpeg and Deno", args[args.indexOf("--ffmpeg-location") + 1] === "/x/ffmpeg" && args[args.indexOf("--js-runtimes") + 1] === "deno:/x/deno");
+check("the computer's own ffmpeg needs no pointing", !ytdlpArgs({ ffmpeg: "ffmpeg", deno: "deno", cache: "/c", url: "u" }).includes("--ffmpeg-location"));
+check("why a link failed is said in plain words", /private/.test(linkTrouble("ERROR: [youtube] x: Private video. Sign in if you've been granted access")) && /not there any more/.test(linkTrouble("ERROR: [youtube] aaaaaaaaaaa: This video is unavailable")) && /longer than 60 minutes/.test(linkTrouble("[info] x: does not pass filter (!is_live & duration <=? 3600), skipping ..")));
+const now = Date.parse("2026-11-29T12:00:00Z");
+const job = { asker: "Maya", question: "Can you both watch https://youtu.be/AAAAAAAAAAA?", history: [
+  { name: "Daniel", body: "old one https://vimeo.com/111", created_at: "2026-11-27T12:00:00Z" },
+  { name: "Daniel", body: "you guys need to check it https://www.youtube.com/watch?v=BBBBBBBBBBB", created_at: "2026-11-29T09:00:00Z" },
+  { name: "Sam", by_ai: true, body: "about https://vimeo.com/222", created_at: "2026-11-29T10:00:00Z" },
+  { name: "Sam", body: "and https://vimeo.com/333 https://vimeo.com/444 https://vimeo.com/555", created_at: "2026-11-29T11:00:00Z" },
+] };
+const ls = linksIn(job, now);
+check("the request's own link always comes, then the latest from people that day; never an AI's, never older; three at most", ls.length === 3 && ls.at(-1).url === "https://youtu.be/AAAAAAAAAAA" && ls.at(-1).from === "Maya" && !ls.some((l) => /111|222/.test(l.url)), ls);
+check("a request with no links fetches nothing", linksIn({ question: "hi", history: [] }, now).length === 0);
+const told = attachedPrompt({ here: [{ kind: "video", from: "Daniel", link: "https://youtu.be/BBBBBBBBBBB", name: "Cheqroom demo", by: "Cheqroom", watched: { seconds: 125, transcript: join(home, "j", "links", "1", "what-is-said.txt"), frames: join(home, "j", "links", "1", "frames"), count: 120, every: 2 } }], not: [{ kind: "video", from: "Sam", link: "https://vimeo.com/333", name: "https://vimeo.com/333", why: "the video could not be fetched: the video is private" }] }, join(home, "j"));
+check("the AI is told a linked video's words and pictures are there, and which link could not come", /Daniel shared a link to a video, https:\/\/youtu\.be\/BBBBBBBBBBB, "Cheqroom demo" by Cheqroom \(a video, 2:05 long\)/.test(told) && /links\/1\/what-is-said\.txt/.test(told) && /Sam shared a link to a video, https:\/\/vimeo\.com\/333, which is NOT here for you: the video could not be fetched: the video is private/.test(told), told);
 
 rmSync(home, { recursive: true, force: true });
 console.log(`\n${failed ? `${failed} failed` : "all passed"}`);

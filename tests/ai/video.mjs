@@ -1,7 +1,7 @@
 // A video at a table with two Claudes: the owner attaches a short spoken clip and asks both AIs to watch it. Each
 // AI's computer makes it into pictures and the words said in it; the other AI gives its view, the owner's Claude
 // answers with it, and both say what the video asks for. Then a voice note on its own. (Windows: the clip is spoken
-// by the system's voice.)
+// by the system's voice.) Then a link to a short YouTube video.
 //
 //   node --experimental-websocket tests/ai/video.mjs
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -69,8 +69,10 @@ try {
 
   async function ask(words, file) {
     const before = (await rest(token, `jobs?select=id&table_id=eq.${owner.tableId}`)).body.length;
-    await owner.page.setInputFiles("[data-testid=attach-input]", file);
-    await owner.page.waitForSelector("[data-testid=attach-tray]");
+    if (file) {
+      await owner.page.setInputFiles("[data-testid=attach-input]", file);
+      await owner.page.waitForSelector("[data-testid=attach-tray]");
+    }
     await owner.page.fill("textarea", words);
     await owner.page.click("button:has-text('Send')");
     const at = Date.now();
@@ -95,6 +97,12 @@ try {
   const n = await ask("What does my voice note say?", note);
   results.voice = { jobs: n.jobs, answer: n.look?.body?.slice(0, 400) };
   check("a voice note is heard", /monday/i.test(n.look?.body || "") && /sunday/i.test(n.look?.body || ""), results.voice);
+
+  // A link to a video on YouTube, from a client the way Daniel sent one, then asked about by the team.
+  const l = await ask("Can you both watch this and tell me what he says? https://www.youtube.com/watch?v=jNQXAC9IVRw", null);
+  results.link = { jobs: l.jobs, answer: l.look?.body?.slice(0, 500), view: l.view?.body?.slice(0, 500) };
+  check("a YouTube link is watched by both", /elephant/i.test(l.look?.body || "") && /elephant/i.test(l.view?.body || ""), results.link);
+  check("nobody said they could not watch the link", !/(can(no|')t|unable to|not able to) (open|play|watch|view|access)/i.test(`${l.look?.body} ${l.view?.body}`), results.link);
 } catch (e) { check("the run did not crash", false, e.stack || e.message); }
 finally {
   for (const r of runners) r.kill();

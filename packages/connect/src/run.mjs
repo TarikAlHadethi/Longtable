@@ -12,7 +12,7 @@ import { newer, ownDir, ownVersion, restartOnNew, updateTo } from "./update.mjs"
 import { keepStartupCurrent, keepWakeLink } from "./autostart.mjs";
 import { SESSION_IDLE_MS, endAllSessions, endIdleSessions, endSession, keepForSession, stopLeftovers, stopProcs, touchSession } from "./procs.mjs";
 import { forgetSession, giveBackSession, sessionInUse, newSessionId, remember as rememberSession, sessionFor, takeSession, unseen } from "./sessions.mjs";
-import { attachedPrompt, commandPrompt, fetchAttachments, loadCommand, materialsPrompt, scanCommands, shareable } from "./extras.mjs";
+import { attachedPrompt, commandPrompt, fetchAttachments, fetchLinks, linksIn, loadCommand, materialsPrompt, scanCommands, shareable } from "./extras.mjs";
 import { execFile, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir, uptime } from "node:os";
@@ -668,6 +668,14 @@ async function work(rpc, seat, engines, raw) {
       if (seat.source && !folder) neverCommit(seat.table_id, YOURS);
       attached = await fetchAttachments(rpc.base, seat.table_id, job.attachments, join(handed, YOURS));
       log(`job ${job.job_id}: ${attached.here.length} attachment(s) here, ${attached.not.length} not`);
+    }
+    // And the videos people linked to, fetched and made into pictures and words the same way.
+    if (seat.kind === "claude" && linksIn(job).length) {
+      if (seat.source && !folder) neverCommit(seat.table_id, YOURS);
+      note = "Watching a linked video"; soon();
+      const linked = await fetchLinks(job, join(handed, YOURS));
+      log(`job ${job.job_id}: ${linked.here.length} linked video(s) watched, ${linked.not.length} not`);
+      attached = { here: [...(attached?.here || []), ...linked.here], not: [...(attached?.not || []), ...linked.not] };
     }
     // One of their own commands or skills, when their message runs one.
     const cmd = job.command?.mine ? loadCommand(seat, job.question) : null;
