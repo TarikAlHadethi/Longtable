@@ -45,6 +45,9 @@ check("saying an earlier request was passed on is true and allowed", none(copyJo
 check("offering to pass a real request on later is fine", none(copyJob, ok({ reply: "I cannot help with that here. Tell me a real request and I'll pass it along." })));
 check("an offer of the copy is fine", none(copyJob, ok({ reply: "Yes, that could work for staff only. Want me to try it in your copy?" })));
 check("a message that already reached the team may say so", none({ ...copyJob, already_passed: true }, ok({ reply: "The team has it already." })));
+check("saying the team will look at it while not passing is refused", breaks(copyJob, ok({ reply: "Thanks, got the link. I can't watch videos, so the team will need to look at it." }), /team will look/));
+check("a video or link it cannot open may always be passed on", none(copyJob, ok({ pass_on: true, reason: "material", title: "Cheqroom video" })) && passReasons(plainJob).includes("material"));
+check("the team deciding is not a claim it will look", none(copyJob, ok({ reply: "Trying it in your copy is fine; the team decides what to take." })));
 check("a long block is refused", breaks(copyJob, ok({ reply: "word ".repeat(130) }), /words/));
 check("a heading is refused", breaks(copyJob, ok({ reply: "# Status\nGood." }), /heading/));
 check("no reply at all is refused", breaks(copyJob, null, /no reply/));

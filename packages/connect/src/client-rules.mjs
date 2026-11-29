@@ -19,6 +19,7 @@ export const PASS_REASONS = {
   accounts: "new kinds of accounts, or who may sign in",
   outside: "connecting another company's service",
   app: "a separate app",
+  material: "something they sent for the team to see that you cannot open yourself (a video, a link to another website, a recording)",
   change: "a new feature or a change to the product",
   unknown: "something you could neither answer from what is below nor look up",
 };
@@ -26,7 +27,7 @@ export const PASS_REASONS = {
 const COPY_CANNOT = ["payments", "messages", "accounts", "outside", "app"];
 
 export function passReasons(job) {
-  return ["date", "price", "contract", "meeting", ...(job.has_copy ? COPY_CANNOT : ["change"]), ...(job.can_look ? [] : ["unknown"])];
+  return ["date", "price", "contract", "meeting", "material", ...(job.has_copy ? COPY_CANNOT : ["change"]), ...(job.can_look ? [] : ["unknown"])];
 }
 const reasonList = (job) => passReasons(job).map((r) => PASS_REASONS[r]).join("; ");
 
@@ -104,6 +105,8 @@ const words = (s) => (String(s || "").trim().match(/\S+/g) || []).length;
 // Only a claim that this message already went ("I've passed this on", "I've let the team know"): what an earlier request's
 // timeline says ("your photos request was passed on") is true and stays allowed.
 const SAYS_PASSED = /\b((i'?ve|i have) (passed|sent) (it|this|that)( \w+)? (on|along|to the team)|(i'?ve|i have) (let|told) the team)\b/i;
+// Saying the team will look at it is the same claim: that only happens when it is passed on.
+const SAYS_TEAM_WILL = /\bthe team (will|'ll|needs? to|will need to|should|can) (have a look|take a look|look|watch|check|see|review|go through)\b/i;
 
 // The hard rules, checked in code on every answer before anyone sees it. Returns what is wrong, in plain words that
 // are handed back to the model when it is asked again. look: true for the deeper look's own answer.
@@ -127,6 +130,7 @@ export function checkClientReply(job, s, { look = false } = {}) {
     if (!allowed.includes(s.reason)) bad.push(`it was passed on as "${s.reason || "no reason"}", which is not a reason to pass on here. The only reasons: ${allowed.map((r) => PASS_REASONS[r]).join("; ")}.${job.has_copy ? " Any other change they could see goes to their copy; a question about one is answered and offers the copy." : ""}`);
     if (!String(s.title || "").trim()) bad.push("pass_on was set with no title");
   } else if (!job.already_passed && !copying && SAYS_PASSED.test(s.reply)) bad.push("the reply says it was passed to the team, but pass_on is false: either pass it on for one of the allowed reasons or do not say so");
+  else if (!job.already_passed && !copying && !looking && SAYS_TEAM_WILL.test(s.reply)) bad.push("the reply says the team will look at it, but pass_on is false, so the team never sees it: pass it on for one of the allowed reasons, or answer it yourself");
   if (words(s.reply) > 110) bad.push(`the reply is ${words(s.reply)} words: keep it to about 60, like a chat`);
   if (/^#|\n#/.test(s.reply)) bad.push("the reply has a heading");
   return bad;
