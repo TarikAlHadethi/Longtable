@@ -184,14 +184,24 @@ export function scanCommands(seat) {
   return [...all.filter((c) => c.kind !== "builtin").slice(0, 150 - builtin.length), ...builtin];
 }
 
-// The command a message starts with, read fresh from this computer. Null when it is not one of theirs.
+// The "/" names in a message, in order: at its start, or as a word of its own after a space (never a path such as
+// /c/Projects or and/or), as the server's command_words reads them.
+export function commandWords(text) {
+  return [...String(text || "").matchAll(/(^|\s)\/([A-Za-z0-9][A-Za-z0-9:_-]*)(?=\s|$|[.,!?;:])/g)].map((m) => ({ name: m[2], at: m.index + m[1].length, end: m.index + m[0].length }));
+}
+
+// The first command of theirs a message names, read fresh from this computer, with what was typed around it as what
+// it is for. Null when it names none of theirs.
 export function loadCommand(seat, question) {
-  const m = String(question || "").match(/^\s*\/([A-Za-z0-9:_-]+)\s*([\s\S]*)$/);
-  if (!m) return null;
-  const hit = scanCommands(seat).find((c) => c.name.toLowerCase() === m[1].toLowerCase());
+  const text = String(question || "");
+  const words = commandWords(text);
+  if (!words.length) return null;
+  const known = scanCommands(seat);
+  let hit = null, w = null;
+  for (const x of words) { hit = known.find((c) => c.name.toLowerCase() === x.name.toLowerCase()); if (hit) { w = x; break; } }
   if (!hit) return null;
   try {
-    const args = m[2].trim();
+    const args = `${text.slice(0, w.at)} ${text.slice(w.end)}`.replace(/[ \t]+/g, " ").trim();
     if (hit.kind === "builtin") {
       const b = BUILTIN[hit.name.toLowerCase()];
       // A command Claude Code has that the table carries out with its own screens, or not at all: never run here.

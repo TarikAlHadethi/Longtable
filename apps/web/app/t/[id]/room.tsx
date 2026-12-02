@@ -1,5 +1,6 @@
 "use client";
 
+import { stillAtBottom, toBottom } from "@/components/stick";
 import { Face } from "@/components/face";
 import { Crown } from "@/components/icons";
 import Link from "next/link";
@@ -201,6 +202,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const atBottom = useRef(true);
+  const lastTop = useRef(0);
   const known = useRef(new Set(initialMembers.map((m) => m.id)));
 
   const byId = useMemo(() => new Map(members.map((m) => [m.id, m])), [members]);
@@ -660,7 +662,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
   // view: while another page of the room is showing, the chat is not laid out, so there was no bottom to go to.
   useEffect(() => {
     const el = scrollRef.current;
-    if (el && atBottom.current) el.scrollTop = el.scrollHeight;
+    if (el && atBottom.current) toBottom(el);
   }, [items, view]);
   // Anything that grows at the end keeps it in view too: the table thinking, the back room, a picture loading, a line
   // still rising in. Only while the reader is at the bottom.
@@ -668,7 +670,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
     const el = scrollRef.current;
     const inner = el?.firstElementChild;
     if (!el || !inner || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => { if (atBottom.current) el.scrollTop = el.scrollHeight; });
+    const ro = new ResizeObserver(() => { if (atBottom.current) toBottom(el); });
     ro.observe(inner);
     return () => ro.disconnect();
   }, []);
@@ -718,7 +720,9 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
 
   function onScroll() {
     const el = scrollRef.current;
-    if (el) atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    if (!el) return;
+    atBottom.current = stillAtBottom(el, atBottom.current, lastTop.current);
+    lastTop.current = el.scrollTop;
   }
 
   const grow = () => fitHeight(inputRef.current, 200);

@@ -1,5 +1,6 @@
 "use client";
 
+import { stillAtBottom, toBottom } from "@/components/stick";
 import Link from "next/link";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
@@ -24,6 +25,7 @@ import { AttachButtons, AttachTray, DropOverlay, Files, dropHandlers, useAttach 
 import room from "./room.module.css";
 import styles from "./client.module.css";
 import { firstName } from "@/lib/names";
+import { continueList } from "@/lib/lists.mjs";
 import { useNeeds, type Need } from "@/lib/chime";
 import { ClientPanel, ClientWelcome, type Overview } from "./client-panel";
 
@@ -89,6 +91,8 @@ export function ClientPage({ table, me, initialRequests, initialUpdates, initial
   const [error, setError] = useState("");
   const [gone, setGone] = useState(false);
   const chatRef = useRef<HTMLDivElement>(null);
+  // Whether the reader is at the newest line: what arrives then glides into view.
+  const nearEnd = useRef(true);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   const putRequest = useCallback((r: Request) => setRequests((prev) => put(prev, [r])), []);
@@ -295,7 +299,7 @@ export function ClientPage({ table, me, initialRequests, initialUpdates, initial
 
   useEffect(() => {
     const el = chatRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (el && nearEnd.current) toBottom(el);
   }, [feed.length, thinking, building]);
 
   // A reply that grows after it lands (the forming line, then the words) keeps the bottom in view, unless they scrolled up.
@@ -303,10 +307,10 @@ export function ClientPage({ table, me, initialRequests, initialUpdates, initial
     const el = chatRef.current;
     const inner = el?.firstElementChild;
     if (!el || !inner || typeof ResizeObserver === "undefined") return;
-    let near = true;
-    const onScroll = () => { near = el.scrollHeight - el.scrollTop - el.clientHeight < 120; };
+    let lastTop = el.scrollTop;
+    const onScroll = () => { nearEnd.current = stillAtBottom(el, nearEnd.current, lastTop, 120); lastTop = el.scrollTop; };
     el.addEventListener("scroll", onScroll, { passive: true });
-    const ro = new ResizeObserver(() => { if (near) el.scrollTop = el.scrollHeight; });
+    const ro = new ResizeObserver(() => { if (nearEnd.current) toBottom(el); });
     ro.observe(inner);
     return () => { ro.disconnect(); el.removeEventListener("scroll", onScroll); };
   }, [ready]);
@@ -337,6 +341,8 @@ export function ClientPage({ table, me, initialRequests, initialUpdates, initial
   // straight to the team.
   async function say(words?: string) {
     const body = (words ?? draft).trim();
+    // Sending takes the reader to the newest line, wherever they were.
+    nearEnd.current = true;
     if (asTeam) {
       if (!body || busy) return;
       setBusy(true);
@@ -613,7 +619,14 @@ export function ClientPage({ table, me, initialRequests, initialUpdates, initial
               <textarea ref={inputRef} className={room.input} rows={1} value={draft} disabled={boxLocked} maxLength={4000}
                 placeholder={boxLocked ? "Only they can write here" : asTeam ? `Write to ${first}` : ""} aria-label={asTeam ? `Write to ${first}` : "Ask the team"} data-testid="client-box"
                 onChange={(e) => { setDraft(e.target.value); grow(); }}
-                onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!boxLocked) say(); } }} />
+                onKeyDown={(e) => {
+                  // Shift+Enter carries a numbered or bulleted list on, as in the team's box.
+                  if (e.key === "Enter" && e.shiftKey && !e.nativeEvent.isComposing) {
+                    const box = e.currentTarget, next = continueList(draft, box.selectionStart, box.selectionEnd);
+                    if (next) { e.preventDefault(); setDraft(next.text); requestAnimationFrame(() => { box.setSelectionRange(next.caret, next.caret); grow(); }); return; }
+                  }
+                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!boxLocked) say(); }
+                }} />
               {!locked && !asTeam && <AttachButtons a={attach} disabled={busy} />}
               <button className="btn" disabled={boxLocked || busy || attach.busy || attach.recording || (!draft.trim() && attach.pending.length === 0)}>Send</button>
             </form>

@@ -3,6 +3,7 @@
 import { Fragment, useMemo, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { firstName } from "@/lib/names";
 import { CODEX_NAMES, SLASH, slashEntry } from "@/lib/slash.mjs";
+import { continueList } from "@/lib/lists.mjs";
 import { AttachButtons, type useAttach } from "./attach";
 import type { Chat, Command, Connection, Member } from "./types";
 import styles from "./room.module.css";
@@ -20,8 +21,10 @@ export function Composer({ draft, setDraft, inputRef, grow, attach, myConnection
   chat: Chat | undefined; aiWord: (id: string) => string; send: () => void; askTable: () => void; doSlash: (body: string) => boolean; pastedRef: RefObject<string[]>;
 }) {
   const [slashAt, setSlashAt] = useState(0);
-  // Their own AI's commands and skills, offered while the box holds only "/" and the start of a name.
-  const slashWord = draft.match(/^\/([A-Za-z0-9:_-]*)$/)?.[1];
+  // Their own AI's commands and skills, offered while a "/" and the start of a name are being typed: at the start of
+  // the box or as a word of its own anywhere in it, as Claude Code's own box does for skills.
+  const slashWord = draft.match(/(?:^|\s)\/([A-Za-z0-9:_-]*)$/)?.[1];
+  const slashAlone = /^\/[A-Za-z0-9:_-]*$/.test(draft);
   const slashAll = useMemo(() => {
     if (!myConnection) return [] as Command[];
     const own = myCommands.filter((c) => c.kind !== "builtin" || c.about);
@@ -56,9 +59,9 @@ export function Composer({ draft, setDraft, inputRef, grow, attach, myConnection
   function pickSlash(name: string) {
     setSlashAt(0);
     const e = slashEntry(name, runnable(name));
-    // Ones that need nothing more are done at once; the rest wait for what comes after the name.
-    if (e.act === "say" || (e.act === "open" && ["ai", "usage", "profile"].includes(e.where))) { setDraft(""); doSlash(`/${name}`); return; }
-    setDraft(`/${name} `);
+    // Ones that need nothing more are done at once when they are the whole message; the rest wait for what comes after.
+    if (slashAlone && (e.act === "say" || (e.act === "open" && ["ai", "usage", "profile"].includes(e.where)))) { setDraft(""); doSlash(`/${name}`); return; }
+    setDraft((d) => d.replace(/\/[A-Za-z0-9:_-]*$/, `/${name} `));
     requestAnimationFrame(() => { grow(); inputRef.current?.focus(); });
   }
 
@@ -108,11 +111,23 @@ export function Composer({ draft, setDraft, inputRef, grow, attach, myConnection
             if (slash.length > 0) {
               if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); return setSlashAt((slashIndex + (e.key === "ArrowDown" ? 1 : slash.length - 1)) % slash.length); }
               if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") { e.preventDefault(); return pickSlash(slash[slashIndex].name); }
-              if (e.key === "Escape") { e.preventDefault(); return setDraft(""); }
+              if (e.key === "Escape") { e.preventDefault(); return setDraft((d) => d.replace(/\/[A-Za-z0-9:_-]*$/, "")); }
             }
             if (atList.length > 0) {
               if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); return setSlashAt((atIndex + (e.key === "ArrowDown" ? 1 : atList.length - 1)) % atList.length); }
               if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") { e.preventDefault(); return pickAt(atList[atIndex]); }
+            }
+            // Shift+Enter on a line of a list carries the list on, as in Claude: the next number or bullet comes by itself,
+            // and on an empty item the list ends.
+            if (e.key === "Enter" && e.shiftKey && !e.nativeEvent.isComposing) {
+              const box = e.currentTarget;
+              const next = continueList(draft, box.selectionStart, box.selectionEnd);
+              if (next) {
+                e.preventDefault();
+                setDraft(next.text);
+                requestAnimationFrame(() => { box.setSelectionRange(next.caret, next.caret); grow(); });
+                return;
+              }
             }
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();

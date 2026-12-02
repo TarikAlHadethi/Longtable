@@ -1568,6 +1568,18 @@ end;
 $$;
 
 --
+-- Name: command_words(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.command_words(body text) RETURNS text[]
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO ''
+    AS $_$
+  select coalesce(array_agg(lower(w[2]) order by n), '{}')
+    from regexp_matches(coalesce(body, ''), '(^|\s)/([A-Za-z0-9][A-Za-z0-9:_-]*)(?=\s|$|[.,!?;:])', 'g') with ordinality as r(w, n);
+$_$;
+
+--
 -- Name: comment_page(uuid, text, text, uuid, boolean); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2544,6 +2556,17 @@ end;
 $$;
 
 --
+-- Name: has_command(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.has_command(body text) RETURNS boolean
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO ''
+    AS $_$
+  select coalesce(body, '') ~ '^\s*/[A-Za-z]' or coalesce(body, '') ~ '\s/[A-Za-z][A-Za-z0-9:_-]*([\s.,!?;:]|$)';
+$_$;
+
+--
 -- Name: hear_message(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2942,7 +2965,7 @@ begin
         continue;
       end if;
       select coalesce(bool_or(char_length(m.body) >= 40
-                 or m.body ~ '^\s*/[A-Za-z]' or m.body ~* '\?|@|\m(ai|ais|claude|chatgpt|gpt|codex|table|longtable)\M'
+                 or public.has_command(m.body) or m.body ~* '\?|@|\m(ai|ais|claude|chatgpt|gpt|codex|table|longtable)\M'
                  or m.body ~* '^\s*(can|could|would|will|please|pls|make|add|fix|change|update|remove|delete|build|write|check|look|why|how|what|where|when|which|who|should|is|are|does|do|did|implement|create|refactor|rename|move|review|explain|tell|show|find|lets|let''s|try|use|set|put|run|test|ship|revert|undo)\M'), false),
              coalesce(bool_or(m.body ~* '^\s*(yes|yeah|yep|no|nah|ok|okay|sure|go)\M'), false)
         into strong, weak
@@ -2953,7 +2976,7 @@ begin
       if (select ch.answers from public.chats ch where ch.id = l.chat_id) = 'named' then
         continue when not exists (select 1 from public.messages m where m.chat_id = l.chat_id and m.kind = 'chat' and not m.by_ai
           and m.created_at >= l.since and m.member_id = who and not public.message_taken(m.id)
-          and (m.body ~ '^\s*/[A-Za-z]' or m.body ~* '@|\m(ai|ais|claude|chatgpt|gpt|codex|table|longtable)\M'));
+          and (public.has_command(m.body) or m.body ~* '@|\m(ai|ais|claude|chatgpt|gpt|codex|table|longtable)\M'));
       else
         continue when not (strong or after_ai);
       end if;
@@ -2969,7 +2992,7 @@ begin
       -- Plainly for the AI, and their own Claude is on: it starts now, beside the listener.
       if exists (select 1 from public.messages m join public.members me on me.id = m.member_id
                   where m.id = latest and me.role in ('owner', 'developer') and me.removed_at is null
-                    and (m.body ~ '^\s*/[A-Za-z]' or m.body ~* '\m(ai|ais|claude|chatgpt|gpt|codex|table|longtable)\M'
+                    and (public.has_command(m.body) or m.body ~* '\m(ai|ais|claude|chatgpt|gpt|codex|table|longtable)\M'
                       or (m.body ~ '\?' and not exists (
                             select 1 from public.members o
                              where o.table_id = l.table_id and o.id <> who and o.removed_at is null
@@ -4159,15 +4182,15 @@ begin
                         join public.messages am on am.id = a.message_id join public.members mem on mem.id = a.member_id
                        where am.chat_id = j.chat_id and am.created_at <= q.created_at and am.created_at > q.created_at - interval '2 hours'
                        order by a.created_at desc limit 8) x),
-    -- A message that starts with "/" runs one of the asker's own AI's commands. Its name, and what it is for only to
+    -- A message with a "/name" in it (at its start or as a word of its own) runs one of the asker's own AI's commands. Its name, and what it is for only to
     -- the asker's own AI (or for a command every Claude has built in): someone's own commands stay theirs.
     'command', (select jsonb_build_object('name', cmd ->> 'name', 'mine', q.member_id = c.member_id)
                        || case when q.member_id = c.member_id or cmd ->> 'kind' = 'builtin'
                                then jsonb_build_object('about', cmd ->> 'about') else '{}'::jsonb end
                   from public.connections ac, jsonb_array_elements(ac.commands) cmd
                  where ac.member_id = q.member_id and ac.revoked_at is null
-                   and q.body ~ '^\s*/' and lower(cmd ->> 'name') = lower(substring(q.body from '^\s*/([A-Za-z0-9:_-]+)'))
-                 order by ac.last_seen desc nulls last limit 1),
+                   and public.has_command(q.body) and lower(cmd ->> 'name') = any(public.command_words(q.body))
+                 order by array_position(public.command_words(q.body), lower(cmd ->> 'name')), ac.last_seen desc nulls last limit 1),
     -- The pages in this chat, with their newest HTML, so a page can be changed when asked.
     'pages', case when j.kind in ('look', 'answer', 'work', 'combine', 'notes') then public.pages_for_job(j) else '[]'::jsonb end,
     -- The person's own choices for their AI's runs.
@@ -4666,7 +4689,7 @@ begin
        -- Not one that is a request of its own (asked outright, or already heard), not a command, not one with files:
        -- those go to the table as usual.
        and not exists (select 1 from public.jobs jj where jj.question_id = m.id)
-       and m.body !~ '^\s*/[A-Za-z]'
+       and not public.has_command(m.body)
        and not exists (select 1 from public.attachments a where a.message_id = m.id)
        and not exists (select 1 from public.delivered_messages d where d.message_id = m.id)
      order by m.created_at limit 20
@@ -9789,6 +9812,14 @@ REVOKE ALL ON FUNCTION public.close_sandbox() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.close_sandbox() TO service_role;
 
 --
+-- Name: FUNCTION command_words(body text); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.command_words(body text) TO anon;
+GRANT ALL ON FUNCTION public.command_words(body text) TO authenticated;
+GRANT ALL ON FUNCTION public.command_words(body text) TO service_role;
+
+--
 -- Name: FUNCTION comment_page(p uuid, body text, anchor text, parent uuid, to_ai boolean); Type: ACL; Schema: public; Owner: -
 --
 
@@ -10168,6 +10199,14 @@ GRANT ALL ON FUNCTION public.give_bubble() TO service_role;
 
 REVOKE ALL ON FUNCTION public.give_up_client_job(job uuid, reason text) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.give_up_client_job(job uuid, reason text) TO service_role;
+
+--
+-- Name: FUNCTION has_command(body text); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.has_command(body text) TO anon;
+GRANT ALL ON FUNCTION public.has_command(body text) TO authenticated;
+GRANT ALL ON FUNCTION public.has_command(body text) TO service_role;
 
 --
 -- Name: FUNCTION hear_message(); Type: ACL; Schema: public; Owner: -

@@ -27,6 +27,8 @@ function SaidSoFar({ said }: { said: { at: string; text: string }[] }) {
   );
 }
 // The words that name the table or an AI, as the server's own free check (listen_now) reads them.
+// A "/" command in a message, at its start or as a word of its own, as the server's has_command reads it.
+const hasCommand = (body: string) => /^\s*\/[A-Za-z]/.test(body) || /\s\/[A-Za-z][A-Za-z0-9:_-]*([\s.,!?;:]|$)/.test(body);
 const AI_NAMED = /\b(ai|ais|claude|chatgpt|gpt|codex|table|longtable)\b/i;
 
 // The table thinking, from the moment someone says something it will hear until its reply or an AI's own work line
@@ -51,7 +53,7 @@ export function useThinking({ messages, chat, working, connections, members, byI
     if (chat?.set_up === false || chat?.answers === "silent" || chat?.answers === "off") return null;
     // Only what was just said counts: something from before (said while the room only listened) was never heard.
     const lastAt = Date.parse(run[run.length - 1].created_at);
-    if (chat?.answers === "named") return run.filter((m) => lastAt - Date.parse(m.created_at) < 15000).some((m) => /^\s*\/[A-Za-z]/.test(m.body) || m.body.includes("@") || AI_NAMED.test(m.body)) ? run[run.length - 1] : null;
+    if (chat?.answers === "named") return run.filter((m) => lastAt - Date.parse(m.created_at) < 15000).some((m) => hasCommand(m.body) || m.body.includes("@") || AI_NAMED.test(m.body)) ? run[run.length - 1] : null;
     const prev = ms[i - 1];
     const afterAi = !!prev && Date.parse(run[0].created_at) - Date.parse(prev.created_at) < 15 * 60 * 1000;
     const strong = run.some((m) => m.body.length >= 40 || /[?@]/.test(m.body) || AI_NAMED.test(m.body)
@@ -68,7 +70,7 @@ export function useThinking({ messages, chat, working, connections, members, byI
   const aisOn = connections.some((c) => isOnline(c) && byId.get(c.member_id)?.role !== "client");
   const saidFresh = !!said && hearing?.id !== said.id && Date.now() - Date.parse(said.created_at) < 15000;
   const words = (t: string) => t.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  const forAi = !!said && (/^\s*\/[A-Za-z]/.test(said.body) || AI_NAMED.test(said.body)
+  const forAi = !!said && (hasCommand(said.body) || AI_NAMED.test(said.body)
     || (said.body.includes("?") && !members.some((o) => o.id !== said.member_id && firstName(o.display_name).length >= 2
       && words(said.body).includes(firstName(o.display_name).toLowerCase()))));
   useEffect(() => {
