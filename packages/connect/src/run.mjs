@@ -632,6 +632,9 @@ async function work(rpc, seat, engines, raw) {
     };
     // The newest note reaches the room within a second, and the room is told at most once a second.
     const soon = () => { if (!pending) pending = setTimeout(() => { pending = null; tell(); }, Math.max(0, 1000 - (Date.now() - told))); };
+    // What it writes between steps goes to the room in order, one at a time, so the running list reads as it was said.
+    let saying = Promise.resolve();
+    const sayBetween = (words) => { saying = saying.then(() => rpc("runner_said", { token: seat.token, job: job.job_id, words })).catch((e) => log(`job ${job.job_id}: could not show what it said: ${e.message}`)); };
     // A look beats often: an early start the listener turned out not to need is stopped within a few seconds.
     beat = setInterval(tell, job.kind === "look" ? 4000 : 20000);
     const dir = folder || (opened ? opened.dir : copy.dir);
@@ -696,6 +699,7 @@ async function work(rpc, seat, engines, raw) {
       edit: doing,
       long: doing,
       onNote: (n) => { if (n !== note) { note = n; soon(); } },
+      onSaid: sayBetween,
       control,
       prompt: yours(job) + (cmd ? commandPrompt(job.me, cmd) : "") + (doing ? `${buildPrompt(job)}\n\n${folder ? FOLDER_DOING : full ? FULL_DOING(branch) : DOING(branch)}` : buildPrompt(job) + (folder ? `\n\n${FOLDER_READING}` : full ? `\n\n${FULL_READING}` : "") + (planning && ["work", "answer"].includes(job.kind) ? `\n\n${PLANNING}` : "")) + fromSandbox(seat, job)
         + materialsPrompt(job.materials) + attachedPrompt(attached, dir) + (PAGE_KINDS.has(job.kind) ? pagesPrompt(job, handoutPlace(seat, folder, handed, dir)) : "")

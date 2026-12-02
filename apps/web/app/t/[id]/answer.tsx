@@ -21,7 +21,7 @@ export function Answer({ m, members, views, again, follows = false, pages = [], 
   // An answer whose round heard nobody else (every view timed out) is still one AI's own.
   const combined = !!m.meta?.round && (parts.length > 0 || views.length > 0);
   // The table speaking for itself: its quick word, with no code read and nobody's own AI behind it.
-  const quick = m.meta?.part === "reply";
+  const quick = m.meta?.part === "reply" || m.meta?.part === "status";
   const byOne = !combined && !quick;
   const sources = m.meta?.sources ?? [];
   // Whose AI it is: Claude or ChatGPT, read from the model that wrote it.

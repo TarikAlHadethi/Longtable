@@ -174,7 +174,7 @@ try {
   let sawWords = false;
   for (let i = 0; i < 300; i++) {
     if ((await page.locator("[data-ai='true']").count()) > count3) break;
-    if (await page.locator("[data-testid=said-between]").count()) sawWords = true;
+    if (await page.locator("[data-testid=said-between], [data-testid=said-line]").count()) sawWords = true;
     const more = page.locator("[data-testid=approvals] [data-approval] [data-testid=allow]").first();
     if (await more.count()) await more.click().catch(() => {});
     await page.waitForTimeout(1000);

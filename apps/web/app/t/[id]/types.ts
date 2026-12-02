@@ -54,6 +54,8 @@ export type Job = {
   early?: boolean;
   stage?: number;
   progress?: string | null;
+  // What a person's own Claude wrote between steps while it works, newest last.
+  said?: { at: string; text: string }[];
   task_id?: string | null;
   started_at?: string | null;
   round: string | null;
@@ -129,7 +131,7 @@ export type ClientUpdate = {
 };
 
 export const MESSAGE_COLUMNS = "id, chat_id, member_id, body, created_at, by_ai, kind, meta";
-export const JOB_COLUMNS = "id, chat_id, member_id, kind, round, status, error, created_at, stage, progress, started_at, task_id, change_id, subject, early";
+export const JOB_COLUMNS = "id, chat_id, member_id, kind, round, status, error, created_at, stage, progress, said, started_at, task_id, change_id, subject, early";
 // One change a client made in their own sandbox, as the team sees it.
 export type SandboxChange = {
   id: string; member_id: string; words: string; status: "working" | "ready" | "nothing" | "passed" | "failed" | "stopped";

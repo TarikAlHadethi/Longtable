@@ -169,6 +169,28 @@ function logServers(list) {
 
 export const EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
 
+// What a command is doing, for the room: Claude's own plain description of it when it gave one ("Wait for the push to
+// finish"), else "running" and the program it starts. Never the rest of the command line, which can hold a secret.
+// A part of a command line that only sets things up is passed over whole; these words before a program are skipped.
+const SETUP = new Set(["cd", "export", "set", "for", "while", "until", "if", "sleep", "echo", "local", "source", ".", "done", "fi", "true", "false"]);
+const BEFORE = new Set(["do", "then", "else", "time", "env", "sudo", "exec", "!"]);
+export function commandNote(input = {}) {
+  const said = String(input.description || "").replace(/\s+/g, " ").trim();
+  if (said) return said.length > 80 ? `${said.slice(0, 79)}…` : said;
+  for (const part of String(input.command || "").split(/&&|\|\||[;|\n]/)) {
+    const words = part.trim().split(/\s+/).filter((w) => w && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w));
+    while (BEFORE.has(words[0])) words.shift();
+    if (!words.length || SETUP.has(words[0])) continue;
+    for (const word of words.slice(0, 1)) {
+      if (/^[$(`"'{[-]/.test(word)) continue;
+      const name = word.split(/[/\\]/).pop().replace(/\.(exe|cmd|bat|ps1)$/i, "").replace(/[^A-Za-z0-9._-]/g, "").slice(0, 30);
+      if (name) return `running ${name}`;
+      break;
+    }
+  }
+  return "running a command";
+}
+
 // With `full`, the person runs their AI as their full Claude Code: their own settings, rules, hooks, MCP servers,
 // skills and commands, every built-in tool including Bash, and Claude Code's own permission prompts sent to Longtable
 // through the approval server (`full.mcp`, the MCP config that starts it), where the person allows or denies each one.
@@ -183,7 +205,7 @@ export function ask(opts) {
   });
 }
 
-function askOnce({ claude, cwd, prompt, system, schema, model, tools = "Read,Grep,Glob", edit = false, long = false, onNote, control, apiKey, timeoutMs = 4 * 60 * 1000, addDirs = [], effort = null, fast = false, full = null, session = null }) {
+function askOnce({ claude, cwd, prompt, system, schema, model, tools = "Read,Grep,Glob", edit = false, long = false, onNote, onSaid, control, apiKey, timeoutMs = 4 * 60 * 1000, addDirs = [], effort = null, fast = false, full = null, session = null }) {
   // Work a person asked for takes as long as it takes: no time limit, and steps to match. It ends when it is done,
   // when someone presses Stop, or when the connection itself goes away.
   if (edit) { tools = "Read,Grep,Glob,Edit,Write"; timeoutMs = long ? 0 : 10 * 60 * 1000; }
@@ -300,6 +322,8 @@ function askOnce({ claude, cwd, prompt, system, schema, model, tools = "Read,Gre
             if (!full) continue;
             const first = Array.from(String(part.text || "").replace(/\s+/g, " ").trim().split(/(?<=[.!?:])\s/)[0] || "");
             if (first.length > 2) onNote(`"${first.length > 115 ? `${first.slice(0, 114).join("")}…` : first.join("")}`);
+            // And all of it, kept as a running list the room shows while it works.
+            if (onSaid && String(part.text || "").trim()) onSaid(String(part.text).trim());
             continue;
           }
           if (part.type !== "tool_use") continue;
@@ -309,7 +333,7 @@ function askOnce({ claude, cwd, prompt, system, schema, model, tools = "Read,Gre
           const file = inside && inside.length <= 80 ? inside : where.split(/[/\\]/).pop();
           if (/[/\\]\.longtable-yours([/\\]|$)/.test(where) || /^\.longtable-yours([/\\]|$)/.test(where)) onNote("reading what it knows");
           // A command is named by its program only: the rest of a command line can hold a secret.
-          else if (part.name === "Bash" || part.name === "PowerShell") onNote(`running ${String(part.input?.command || "").trim().split(/\s+/)[0].replace(/[^A-Za-z0-9._-]/g, "").slice(0, 30) || "a command"}`);
+          else if (part.name === "Bash" || part.name === "PowerShell") onNote(commandNote(part.input));
           else onNote(part.name === "Edit" || part.name === "Write" ? `editing ${file}` : part.name === "Read" ? `reading ${file}`
             : (part.name === "Grep" || part.name === "Glob") && part.input?.pattern ? `searching for ${String(part.input.pattern).replace(/\s+/g, " ").slice(0, 40)}` : "searching the code");
         }

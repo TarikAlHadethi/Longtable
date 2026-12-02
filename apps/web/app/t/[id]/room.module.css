@@ -581,6 +581,8 @@
 .brReading { display: flex; align-items: center; gap: 7px; font-size: 13.5px; color: var(--ink-2); margin-top: 2px; min-width: 0; animation: lt-fade 0.18s ease both; }
 .brSaid { font-style: italic; color: var(--ink-2); }
 .brReading code { font-family: var(--font-ui); font-size: 12px; background: var(--chip); padding: 1px 5px; border-radius: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brLog { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 4px 0 6px; }
+.brLog .brText { white-space: pre-wrap; overflow-wrap: anywhere; }
 .brWaiting { font-size: 13.5px; color: var(--muted); margin-top: 2px; }
 .brText { font-size: 14px; line-height: 1.45; margin-top: 2px; animation: lt-rise 0.4s var(--ease-out) both; }
 .brTick { color: light-dark(oklch(0.5 0.1 150), oklch(0.78 0.1 150)); font-weight: 620; animation: br-pop 0.4s var(--ease-spring) both; }

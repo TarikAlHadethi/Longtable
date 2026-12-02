@@ -562,6 +562,21 @@ end;
 $$;
 
 --
+-- Name: asks_status(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.asks_status(words text) RETURNS boolean
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO ''
+    AS $$
+  select length(btrim(coalesce(words, ''))) between 2 and 160
+     -- Not an ask to change something that happens to name one ("add a progress bar").
+     and words !~* '^\s*(please\s+)?(add|make|change|fix|remove|put|create|build|show|use|set|move|rename|delete|update|implement|write|give|let)\y'
+     and words ~* ('\y(status|progress|eta)\y|what''?s (going on|happening|up)|whats (going on|happening|up)|how''?s it (going|looking)|hows it'
+                   || '|how is it (going|looking)|where are (we|you|u)\y|are (you|u) (done|finished)|done yet|finished yet|how long|still (working|going|on it)|any (update|news)');
+$$;
+
+--
 -- Name: broadcast_chat_change(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1004,6 +1019,7 @@ CREATE TABLE public.jobs (
     approval_key text,
     taking boolean DEFAULT false NOT NULL,
     early boolean DEFAULT false NOT NULL,
+    said jsonb DEFAULT '[]'::jsonb NOT NULL,
     CONSTRAINT jobs_client_shape CHECK (((kind = 'client'::text) = ((line_id IS NOT NULL) AND (chat_id IS NULL)))),
     CONSTRAINT jobs_kind_check CHECK ((kind = ANY (ARRAY['answer'::text, 'view'::text, 'combine'::text, 'intro'::text, 'client'::text, 'work'::text, 'review'::text, 'listen'::text, 'look'::text, 'plan'::text, 'sandbox'::text, 'notes'::text])))
 );
@@ -4659,6 +4675,13 @@ begin
   )
   select coalesce(jsonb_agg(jsonb_build_object('id', f.id, 'body', f.body, 'at', f.created_at, 'pasted', f.pasted) order by f.created_at), '[]'::jsonb)
     into got from fresh f where f.id in (select message_id from kept);
+  -- "How's it going?" while it works is answered at once by the table, from what the run has said so far; the run
+  -- still gets the message and answers it in its own time.
+  select m.* into q from jsonb_array_elements(got) e join public.messages m on m.id = (e ->> 'id')::uuid
+   where public.asks_status(m.body) order by m.created_at desc limit 1;
+  if found then
+    perform public.say_status(j, q);
+  end if;
   return got;
 end;
 $$;
@@ -4906,6 +4929,30 @@ end;
 $_$;
 
 --
+-- Name: runner_said(text, uuid, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.runner_said(token text, job uuid, words text) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  c public.connections := public.connection_for(token);
+  clean text := btrim(left(public.hide_secrets(coalesce(words, '')), 600));
+begin
+  if clean = '' then
+    return false;
+  end if;
+  update public.jobs
+     set said = (select coalesce(jsonb_agg(x.v order by x.n), '[]'::jsonb)
+                   from (select e.v, e.n from jsonb_array_elements(said || jsonb_build_array(jsonb_build_object('at', now(), 'text', clean))) with ordinality as e(v, n)
+                          order by e.n desc limit 30) x)
+   where id = job and member_id = c.member_id and status = 'running';
+  return found;
+end;
+$$;
+
+--
 -- Name: runner_share(text, uuid, jsonb); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -5056,6 +5103,54 @@ begin
                   'verdict', c.verdict, 'note', c.note) order by c.created_at), '[]'::jsonb)
                   from (select * from public.sandbox_changes x where x.member_id = ch.member_id and x.id <> ch.id and x.status <> 'working'
                          order by x.created_at desc limit 12) c));
+end;
+$$;
+
+--
+-- Name: messages; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.messages (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    table_id uuid NOT NULL,
+    member_id uuid NOT NULL,
+    body text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    chat_id uuid NOT NULL,
+    by_ai boolean DEFAULT false NOT NULL,
+    meta jsonb DEFAULT '{}'::jsonb NOT NULL,
+    kind text DEFAULT 'chat'::text NOT NULL,
+    search tsvector GENERATED ALWAYS AS (to_tsvector('english'::regconfig, body)) STORED,
+    no_ai boolean DEFAULT false NOT NULL,
+    CONSTRAINT messages_body_check CHECK (((char_length(body) >= 1) AND (char_length(body) <= 8000))),
+    CONSTRAINT messages_kind_check CHECK ((kind = ANY (ARRAY['chat'::text, 'answer'::text, 'view'::text, 'intro'::text, 'client'::text, 'github'::text])))
+);
+
+--
+-- Name: say_status(public.jobs, public.messages); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.say_status(j public.jobs, q public.messages) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  mins int := floor(extract(epoch from now() - coalesce(j.started_at, j.created_at)) / 60);
+  took text;
+  who text;
+  last text := j.said -> -1 ->> 'text';
+  now_doing text := case when j.progress is not null and left(j.progress, 1) <> '"' then j.progress end;
+begin
+  select display_name into who from public.members where id = j.member_id;
+  took := case when mins < 1 then 'just started' when mins < 60 then mins || ' min in'
+               else (mins / 60) || ' h ' || (mins % 60) || ' min in' end;
+  insert into public.messages (table_id, chat_id, member_id, body, by_ai, kind, meta)
+    values (j.table_id, j.chat_id, j.member_id,
+            split_part(btrim(coalesce(who, '')), ' ', 1) || '''s Claude is still on it, ' || took || '.'
+              || case when last is not null then ' Last it said: "' || left(last, 300) || '"'
+                      when now_doing is not null then ' Right now it is ' || now_doing || '.' else '' end
+              || ' It has your message and will answer it as part of this.',
+            true, 'answer', jsonb_build_object('job', j.id, 'part', 'status', 'sources', '[]'::jsonb, 'answering', q.id));
 end;
 $$;
 
@@ -6757,26 +6852,6 @@ CREATE TABLE public.members (
     CONSTRAINT members_name_color_check CHECK (((name_color IS NULL) OR (name_color ~ '^(#[0-9a-fA-F]{6}|oklch\([0-9. ]{5,30}\))$'::text))),
     CONSTRAINT members_status_check CHECK ((char_length(status) <= 80)),
     CONSTRAINT members_test_shape CHECK (((test AND (user_id IS NULL) AND (role = 'client'::public.member_role)) OR ((NOT test) AND (user_id IS NOT NULL))))
-);
-
---
--- Name: messages; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.messages (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    table_id uuid NOT NULL,
-    member_id uuid NOT NULL,
-    body text NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    chat_id uuid NOT NULL,
-    by_ai boolean DEFAULT false NOT NULL,
-    meta jsonb DEFAULT '{}'::jsonb NOT NULL,
-    kind text DEFAULT 'chat'::text NOT NULL,
-    search tsvector GENERATED ALWAYS AS (to_tsvector('english'::regconfig, body)) STORED,
-    no_ai boolean DEFAULT false NOT NULL,
-    CONSTRAINT messages_body_check CHECK (((char_length(body) >= 1) AND (char_length(body) <= 8000))),
-    CONSTRAINT messages_kind_check CHECK ((kind = ANY (ARRAY['chat'::text, 'answer'::text, 'view'::text, 'intro'::text, 'client'::text, 'github'::text])))
 );
 
 --
@@ -9395,6 +9470,14 @@ GRANT ALL ON FUNCTION public.ask_to_join(code text, my_name text, note text) TO 
 GRANT ALL ON FUNCTION public.ask_to_join(code text, my_name text, note text) TO service_role;
 
 --
+-- Name: FUNCTION asks_status(words text); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.asks_status(words text) TO anon;
+GRANT ALL ON FUNCTION public.asks_status(words text) TO authenticated;
+GRANT ALL ON FUNCTION public.asks_status(words text) TO service_role;
+
+--
 -- Name: FUNCTION broadcast_chat_change(); Type: ACL; Schema: public; Owner: -
 --
 
@@ -10725,6 +10808,15 @@ GRANT ALL ON FUNCTION public.runner_report(token text, limits jsonb) TO authenti
 GRANT ALL ON FUNCTION public.runner_report(token text, limits jsonb) TO service_role;
 
 --
+-- Name: FUNCTION runner_said(token text, job uuid, words text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.runner_said(token text, job uuid, words text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.runner_said(token text, job uuid, words text) TO anon;
+GRANT ALL ON FUNCTION public.runner_said(token text, job uuid, words text) TO authenticated;
+GRANT ALL ON FUNCTION public.runner_said(token text, job uuid, words text) TO service_role;
+
+--
 -- Name: FUNCTION runner_share(token text, job uuid, files jsonb); Type: ACL; Schema: public; Owner: -
 --
 
@@ -10770,6 +10862,20 @@ GRANT ALL ON FUNCTION public.sandbox_address_changed() TO service_role;
 
 REVOKE ALL ON FUNCTION public.sandbox_job_payload(j public.jobs) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.sandbox_job_payload(j public.jobs) TO service_role;
+
+--
+-- Name: TABLE messages; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,MAINTAIN ON TABLE public.messages TO authenticated;
+GRANT ALL ON TABLE public.messages TO service_role;
+
+--
+-- Name: FUNCTION say_status(j public.jobs, q public.messages); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.say_status(j public.jobs, q public.messages) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.say_status(j public.jobs, q public.messages) TO service_role;
 
 --
 -- Name: FUNCTION seat_alive(m uuid); Type: ACL; Schema: public; Owner: -
@@ -11344,13 +11450,6 @@ GRANT SELECT(can_invite) ON TABLE public.members TO authenticated;
 --
 
 GRANT SELECT(can_clients) ON TABLE public.members TO authenticated;
-
---
--- Name: TABLE messages; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT,INSERT,MAINTAIN ON TABLE public.messages TO authenticated;
-GRANT ALL ON TABLE public.messages TO service_role;
 
 --
 -- Name: TABLE notes; Type: ACL; Schema: public; Owner: -

@@ -8,6 +8,24 @@ import { isOnline, type Chat, type Connection, type Job, type Member, type Messa
 import styles from "./room.module.css";
 
 const byTime = <T extends { created_at: string }>(a: T, b: T) => a.created_at.localeCompare(b.created_at);
+// The steps whose subject goes in a chip ("reading" src/app.tsx); anything else, such as a command's own plain
+// description ("Wait for the push to finish"), reads as written.
+const CHIPPED = new Set(["reading", "editing", "searching", "running"]);
+const SHOWN = 4;
+
+// What a person's own Claude has written between steps while it works, newest last, each where it was said.
+function SaidSoFar({ said }: { said: { at: string; text: string }[] }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? said : said.slice(-SHOWN);
+  return (
+    <div className={styles.brLog} data-testid="said-so-far">
+      {!all && said.length > SHOWN && (
+        <button type="button" className={styles.toolLink} data-testid="said-earlier" onClick={() => setAll(true)}>{said.length - SHOWN} earlier</button>
+      )}
+      {shown.map((s, i) => <div key={`${i}-${s.at}`} className={styles.brText} data-testid="said-line">{s.text}</div>)}
+    </div>
+  );
+}
 // The words that name the table or an AI, as the server's own free check (listen_now) reads them.
 const AI_NAMED = /\b(ai|ais|claude|chatgpt|gpt|codex|table|longtable)\b/i;
 
@@ -117,11 +135,15 @@ export function BackRoom({ entries: backRoom, byId, connections, aiWord, onStop:
               {done ? (said && <div className={styles.brText}>{said}</div>)
                 : j.status === "failed" ? <div className={`${styles.brText} ${styles.workingFailed}`}>Couldn&apos;t finish: {j.error ?? "it gave up"}</div>
                 : j.status === "running" ? (
-                  <div className={styles.brReading} key={j.progress ?? ""}><span className={styles.brSpin} />
-                    {/* What it said between steps, in its own words; otherwise what it is doing, with the file in a chip. */}
-                    {j.progress?.startsWith("\"") ? <span className={styles.brSaid} data-testid="said-between">{j.progress.slice(1)}</span>
-                      : j.progress && on ? <>{verb} <code>{on}</code></> : (j.progress || waiting)}
-                  </div>
+                  <>
+                    {/* Everything it has written between steps, as in Claude Code: the latest few, the rest a press away. */}
+                    {(j.said?.length ?? 0) > 0 && <SaidSoFar said={j.said!} />}
+                    <div className={styles.brReading} key={j.progress ?? ""}><span className={styles.brSpin} />
+                      {/* What it is doing now, with the file in a chip; its words when there is no running list to show them. */}
+                      {j.progress?.startsWith("\"") ? (j.said?.length ? "thinking" : <span className={styles.brSaid} data-testid="said-between">{j.progress.slice(1)}</span>)
+                        : j.progress && on && CHIPPED.has(verb) ? <>{verb} <code>{on}</code></> : (j.progress || waiting)}
+                    </div>
+                  </>
                 )
                 : <div className={styles.brWaiting}>{waiting}</div>}
             </div>
