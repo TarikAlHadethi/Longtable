@@ -79,7 +79,12 @@ try {
   await elena.page.goto(`${APP}/t/${table}`);
   await elena.page.waitForSelector("[data-testid=client-chat]");
   await sleep(1500);
-  const feed = await elena.page.textContent("[data-testid=client-chat]");
+  // The words only: each turn's time (shown on pointing) sits right after them in the text.
+  const feed = await elena.page.evaluate(() => {
+    const c = document.querySelector("[data-testid=client-chat]").cloneNode(true);
+    c.querySelectorAll("[data-testid=said-at]").forEach((t) => t.remove());
+    return c.textContent;
+  });
   check("a client with a long chat sees its newest lines when the page opens", /Exchange 230(?!\d)/.test(feed) && /Exchange 229(?!\d)/.test(feed), feed.slice(-300));
 } catch (e) {
   check("the run did not crash", false, e.stack || String(e));

@@ -3461,8 +3461,13 @@ declare
   general uuid;
 begin
   select * into p from public.pairings
-    where code_hash = encode(extensions.digest(upper(btrim(code)), 'sha256'), 'hex')
-    for update;
+    where code_hash = encode(extensions.digest(upper(btrim(code)), 'sha256'), 'hex');
+  if not found then
+    raise exception 'this connect code is not valid any more; press Connect again';
+  end if;
+  -- The table before the code, the order remove_member and transfer_ownership use; then the code read again.
+  perform 1 from public.tables where id = p.table_id for no key update;
+  select * into p from public.pairings where id = p.id for update;
   if not found or p.used_at is not null or p.expires_at < now() then
     raise exception 'this connect code is not valid any more; press Connect again';
   end if;

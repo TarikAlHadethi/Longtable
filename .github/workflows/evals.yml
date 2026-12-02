@@ -30,4 +30,10 @@ jobs:
       - name: Run the evals
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: python -m pytest tests/evals -q
+        # With no key saved as a repository secret there is nothing to run them on: said, not failed.
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::notice::No ANTHROPIC_API_KEY secret is set, so the evals were not run."
+            exit 0
+          fi
+          python -m pytest tests/evals -q
