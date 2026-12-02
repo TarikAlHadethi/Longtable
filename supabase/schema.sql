@@ -2965,8 +2965,8 @@ begin
         continue;
       end if;
       select coalesce(bool_or(char_length(m.body) >= 40
-                 or public.has_command(m.body) or m.body ~* '\?|@|\m(ai|ais|claude|chatgpt|gpt|codex|table|longtable)\M'
-                 or m.body ~* '^\s*(can|could|would|will|please|pls|make|add|fix|change|update|remove|delete|build|write|check|look|why|how|what|where|when|which|who|should|is|are|does|do|did|implement|create|refactor|rename|move|review|explain|tell|show|find|lets|let''s|try|use|set|put|run|test|ship|revert|undo)\M'), false),
+                 or public.has_command(m.body) or m.body ~* '\?|@|\m(ai|ais|claude|claudes|chatgpt|gpt|gpts|codex|table|longtable)\M'
+                 or regexp_replace(m.body, '^\s*((ok|okay|so|alright|right|and|also|now|yo|hey)[\s,.!]+)+', '', 'i') ~* '^\s*(can|could|would|will|please|pls|make|add|fix|change|update|remove|delete|build|write|check|look|why|how|what|where|when|which|who|should|is|are|does|do|did|implement|create|refactor|rename|move|review|explain|tell|show|find|lets|let''s|try|use|set|put|run|test|ship|revert|undo|continue|resume|pick|carry|keep|finish|retry|restart|redo|start|stop)\M'), false),
              coalesce(bool_or(m.body ~* '^\s*(yes|yeah|yep|no|nah|ok|okay|sure|go)\M'), false)
         into strong, weak
         from public.messages m
@@ -2976,7 +2976,7 @@ begin
       if (select ch.answers from public.chats ch where ch.id = l.chat_id) = 'named' then
         continue when not exists (select 1 from public.messages m where m.chat_id = l.chat_id and m.kind = 'chat' and not m.by_ai
           and m.created_at >= l.since and m.member_id = who and not public.message_taken(m.id)
-          and (public.has_command(m.body) or m.body ~* '@|\m(ai|ais|claude|chatgpt|gpt|codex|table|longtable)\M'));
+          and (public.has_command(m.body) or m.body ~* '@|\m(ai|ais|claude|claudes|chatgpt|gpt|gpts|codex|table|longtable)\M'));
       else
         continue when not (strong or after_ai);
       end if;
@@ -2992,7 +2992,7 @@ begin
       -- Plainly for the AI, and their own Claude is on: it starts now, beside the listener.
       if exists (select 1 from public.messages m join public.members me on me.id = m.member_id
                   where m.id = latest and me.role in ('owner', 'developer') and me.removed_at is null
-                    and (public.has_command(m.body) or m.body ~* '\m(ai|ais|claude|chatgpt|gpt|codex|table|longtable)\M'
+                    and (public.has_command(m.body) or m.body ~* '\m(ai|ais|claude|claudes|chatgpt|gpt|gpts|codex|table|longtable)\M'
                       or (m.body ~ '\?' and not exists (
                             select 1 from public.members o
                              where o.table_id = l.table_id and o.id <> who and o.removed_at is null

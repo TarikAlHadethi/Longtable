@@ -29,7 +29,10 @@ function SaidSoFar({ said }: { said: { at: string; text: string }[] }) {
 // The words that name the table or an AI, as the server's own free check (listen_now) reads them.
 // A "/" command in a message, at its start or as a word of its own, as the server's has_command reads it.
 const hasCommand = (body: string) => /^\s*\/[A-Za-z]/.test(body) || /\s\/[A-Za-z][A-Za-z0-9:_-]*([\s.,!?;:]|$)/.test(body);
-const AI_NAMED = /\b(ai|ais|claude|chatgpt|gpt|codex|table|longtable)\b/i;
+const AI_NAMED = /\b(ai|ais|claude|claudes|chatgpt|gpt|gpts|codex|table|longtable)\b/i;
+// A request word, read after a leading "ok", "so", "also" and the like ("ok pick up where you left off").
+const FILLER = /^\s*((ok|okay|so|alright|right|and|also|now|yo|hey)[\s,.!]+)+/i;
+const ASKS = /^\s*(can|could|would|will|please|pls|make|add|fix|change|update|remove|delete|build|write|check|look|why|how|what|where|when|which|who|should|is|are|does|do|did|implement|create|refactor|rename|move|review|explain|tell|show|find|lets|let's|try|use|set|put|run|test|ship|revert|undo|continue|resume|pick|carry|keep|finish|retry|restart|redo|start|stop)\b/i;
 
 // The table thinking, from the moment someone says something it will hear until its reply or an AI's own work line
 // takes over, so a reply on its way is never a blank. "Will hear" is the server's own free check (listen_now), mirrored:
@@ -57,7 +60,7 @@ export function useThinking({ messages, chat, working, connections, members, byI
     const prev = ms[i - 1];
     const afterAi = !!prev && Date.parse(run[0].created_at) - Date.parse(prev.created_at) < 15 * 60 * 1000;
     const strong = run.some((m) => m.body.length >= 40 || /[?@]/.test(m.body) || AI_NAMED.test(m.body)
-      || /^\s*(can|could|would|will|please|pls|make|add|fix|change|update|remove|delete|build|write|check|look|why|how|what|where|when|which|who|should|is|are|does|do|did|implement|create|refactor|rename|move|review|explain|tell|show|find|lets|let's|try|use|set|put|run|test|ship|revert|undo)\b/i.test(m.body));
+      || ASKS.test(m.body.replace(FILLER, "")));
     return afterAi || strong ? run[run.length - 1] : null;
   }, [messages, chat?.id, chat?.answers, chat?.set_up, heard]);
   const listening = working.some((j) => j.kind === "listen" && (j.status === "queued" || j.status === "running"));
