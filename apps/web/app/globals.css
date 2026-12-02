@@ -166,17 +166,51 @@ button { font: inherit; }
 }
 .panel h1 { margin: 0; font-size: 23px; letter-spacing: -0.01em; }
 
-.code-block {
+/* A block of code in a message: its own box, its buttons at the right, as in Claude. */
+.code-box, .message-box {
+  margin: 0.5em 0 0.6em;
+  border: 1px solid var(--line);
+  border-radius: 12px;
   font-family: var(--font-ui);
-  font-size: 0.82em;
-  line-height: 1.5;
-  margin: 0.4em 0;
-  padding: 10px 12px;
-  border-radius: 10px;
+  color: var(--ink);
+  background: light-dark(oklch(0.965 0.005 80), oklch(0.24 0.006 80));
+  overflow: hidden;
+}
+.code-box { display: flex; align-items: flex-start; }
+.code-block {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 11px 14px;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.55;
   overflow-x: auto;
   white-space: pre;
-  background: light-dark(oklch(0.95 0.006 80), oklch(0.24 0.006 80));
 }
+.code-block code { font-family: inherit; }
+.code-box[data-run] .code-block { white-space: pre-wrap; overflow-wrap: anywhere; }
+.code-tools { display: flex; gap: 2px; padding: 6px 6px 6px 0; }
+/* Words written for someone to send: who they are for, Copy, and the words as they will read. */
+.message-box { background: var(--card); }
+.message-box-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 6px 0 14px; font-size: 13px; color: var(--muted); }
+.message-box-text { padding: 2px 14px 12px; font-size: 15.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.icon-tool {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.12s var(--ease-out);
+}
+.icon-tool:hover { background: var(--hover); color: var(--ink); }
+.icon-tool:active { transform: scale(0.9); }
+.icon-tool[data-state] svg { animation: lt-pop 0.25s var(--ease-spring) both; }
+.icon-tool[data-state="failed"] { color: var(--danger); }
 
 .inline-code {
   font-family: var(--font-ui);

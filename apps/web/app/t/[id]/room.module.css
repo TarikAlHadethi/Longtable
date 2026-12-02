@@ -281,8 +281,7 @@
   font-family: var(--font-ui); font-size: 12px; padding: 3px 8px; border-radius: 6px;
   background: var(--card); border: 1px solid var(--line); color: var(--ink-2);
 }
-.how { margin-top: 2px; }
-.howBody { margin-top: 10px; display: flex; flex-direction: column; gap: 10px; border-left: 2px solid light-dark(oklch(0.86 0.03 170), oklch(0.33 0.03 170)); padding-left: 12px; }
+.howBody { margin: 8px 0 4px; display: flex; flex-direction: column; gap: 10px; border-left: 2px solid light-dark(oklch(0.86 0.03 170), oklch(0.33 0.03 170)); padding-left: 12px; }
 .howText { margin: 0; font-size: 15px; line-height: 1.5; color: var(--ink-2); }
 .view { display: flex; flex-direction: column; gap: 4px; }
 .viewHead { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 560; }
@@ -290,7 +289,7 @@
 .viewConfidence { font-weight: 500; color: var(--muted); font-size: 13px; }
 .viewText { font-size: 15px; line-height: 1.5; color: var(--ink-2); }
 
-.clientTools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 4px; padding-left: 38px; min-height: 18px; }
+.clientSay .sayWhen { left: 38px; }
 /* A client's words in the team's chat: set like anyone's message, the picture beside the bubble, with what the
    team can do about it underneath. */
 .clientSay { display: flex; flex-direction: column; gap: 3px; align-self: flex-start; max-width: 86%; animation: lt-rise 0.25s var(--ease-out) both; }
@@ -493,12 +492,15 @@
 .say > .messageAvatar { grid-column: 1; grid-row: 2; }
 .say .sayName { grid-column: 2; grid-row: 1; }
 .say .bubble { grid-column: 2; grid-row: 2; justify-self: start; }
-.say .sayWhen { grid-column: 2; grid-row: 3; }
-.sayMine .bubble, .sayMine .sayWhen { grid-column: 1; justify-self: end; }
+.say, .clientSay { position: relative; }
+.say .sayWhen { left: 38px; }
+.sayMine .bubble { grid-column: 1; justify-self: end; }
+.sayMine .sayWhen { left: auto; right: 0; }
 .sayName { font-size: 13.5px; font-weight: 560; color: var(--ink-2); padding: 0 6px; }
 .bubble { background: var(--bubble); color: var(--ink); font-size: 16px; line-height: 1.5; padding: 9px 14px; border-radius: 18px 18px 18px 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .sayMine .bubble { border-radius: 18px 18px 6px 18px; }
-.sayWhen { font-size: 12.5px; color: var(--faint); padding: 0 6px; opacity: 0; transition: opacity 0.15s ease; }
+/* The time hangs in the gap under a message and keeps no room of its own. */
+.sayWhen { position: absolute; top: 100%; font-size: 12.5px; line-height: 16px; white-space: nowrap; color: var(--faint); padding: 0 6px; opacity: 0; pointer-events: none; transition: opacity 0.15s ease; }
 .say:hover .sayWhen, .pending .sayWhen { opacity: 1; }
 .list { gap: 14px; }
 
@@ -507,12 +509,24 @@
 .joined { align-self: center; width: 56%; min-width: min(260px, 100%); display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 14px; color: var(--muted); padding: 14px 0; margin: 4px 0; border-top: 1px solid var(--line-strong); border-bottom: 1px solid var(--line-strong); }
 /* Two arrivals in a row share the rule between them. */
 .joined + .joined { margin-top: -19px; border-top: 0; }
-/* The small print under an AI's answer, in the same letters as everything else, shown when you point at the answer. */
-.aiFoot { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 6px; font-size: 12.5px; line-height: 1.4; color: var(--faint); opacity: 0; transition: opacity 0.2s ease; }
-.aiMessage:hover .aiFoot, .aiMessage:focus-within .aiFoot, .aiFoot[data-open] { opacity: 1; }
-@media (hover: none) { .aiFoot { opacity: 1; transform: none; } }
-.footSources { overflow-wrap: anywhere; }
-.footSources span + span::before { content: ", "; }
+/* Under an AI's answer: copy and the time, in the gap below it, shown when you point at it. On a touch screen, where
+   nothing is pointed at, they are always there and take their own line. */
+.aiMessage .messageBody { position: relative; }
+.aiFoot { position: absolute; z-index: 2; top: calc(100% - 1px); left: -5px; height: 20px; display: flex; align-items: center; gap: 4px; padding-right: 6px; border-radius: 6px; background: var(--paper); font-size: 12.5px; line-height: 1; color: var(--faint); opacity: 0; transition: opacity 0.2s ease; }
+.aiMessage:hover .aiFoot, .aiMessage:focus-within .aiFoot { opacity: 1; }
+.aiFoot :global(.icon-tool) { width: 24px; height: 20px; }
+.follow.aiMessage { margin-top: 0; }
+@media (hover: none) { .aiFoot { position: static; opacity: 1; margin-top: 4px; } }
+
+/* What was done, in one line over the answer; pressing it opens how. */
+.steps { font-size: 14px; line-height: 1.4; color: var(--muted); margin-bottom: 6px; }
+.steps summary { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; list-style: none; border-radius: 6px; }
+.steps summary::-webkit-details-marker { display: none; }
+.steps summary:hover { color: var(--ink); }
+.steps summary svg { transition: transform 0.2s var(--ease-out); }
+.steps[open] summary svg { transform: rotate(90deg); }
+.howFact { font-size: 13.5px; color: var(--muted); overflow-wrap: anywhere; }
+.howBody .sources { margin-top: 0; }
 
 /* The glass sits above everything while the whole window leans in. */
 .noClient { background: light-dark(#bec9bd, oklch(0.27 0.02 150)); min-height: calc(100vh / var(--zoom)); min-height: calc(100dvh / var(--zoom)); }
@@ -533,7 +547,6 @@
 
 /* What a message carries sits under its bubble, on the bubble's side. */
 .sayFiles { grid-column: 2; grid-row: 3; }
-.say .sayFiles + .sayWhen { grid-row: 4; }
 .sayMine .sayFiles { grid-column: 1; justify-self: end; }
 .sayMine .sayFiles > div { justify-content: flex-end; }
 .clientFiles { padding-left: 38px; }
@@ -563,7 +576,6 @@
 /* Like texting: a run of one person's messages sits close under the first, its name and picture said once. */
 .follow { margin-top: -10px; }
 .held .sayWhen { display: none; }
-.held.clientSay .clientTools { display: none; }
 .follow.clientSay .clientRow, .follow.say .bubble { margin-top: 0; }
 .unseen { visibility: hidden; }
 

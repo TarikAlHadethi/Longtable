@@ -76,7 +76,7 @@ try {
   results.sources = sources;
   check("it lists the files it read, all real", sources.length > 0 && sources.every((s) => existsSync(join(repoRoot, s))), JSON.stringify(sources));
 
-  await answer.locator("button:has-text('How they got here')").click();
+  await answer.locator("[data-testid=how-line]").click();
   const how = await answer.locator("[data-testid=how]").textContent();
   results.how = how.slice(0, 900);
   check("How they got here shows Sam's view", /Sam's Claude/.test(how), how);

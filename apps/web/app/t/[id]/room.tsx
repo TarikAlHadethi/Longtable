@@ -321,6 +321,8 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
   const canComputer = self.role !== "client" && myConnection?.kind === "claude" && !!myConnection.full_claude;
   const { local, refresh: refreshLocal } = useLocal(supabase, table.id, canComputer);
   const computer = useRef<ComputerApi>(null);
+  // Run on a command in an answer by their own AI, and nobody else's: in their own terminal, as they press it.
+  const runLine = useCallback((line: string) => computer.current?.run(line), []);
   const [shownPanes, setShownPanes] = useState<Pane[]>([]);
   // "!" and a command runs it in their terminal, as in Claude Code; nothing goes to the chat. ("!!!" is just words.)
   function bang(body: string) {
@@ -1257,7 +1259,9 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
               )}
             </div>
           )}
-          <div ref={scrollRef} className={styles.scroll} onScroll={onScroll} data-testid="messages" hidden={unset}>
+          <div ref={scrollRef} className={styles.scroll} onScroll={onScroll} data-testid="messages" hidden={unset}
+            // Opening something inside a message is reading it: the chat stays where it is, not pulled to the newest line.
+            onClickCapture={(e) => { if ((e.target as HTMLElement).closest("summary")) atBottom.current = false; }}>
             <div className={styles.list}>
               {items.length === 0 && (
                 <div className={styles.empty}>
@@ -1279,7 +1283,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
                 const m = it.m;
                 return <Fragment key={m.local_key ?? m.id}>{day}<MessageRow m={m} who={byId.get(m.member_id)} mine={m.member_id === me.id} follows={follows} held={held} supabase={supabase} members={byId}
                   views={m.meta?.round ? viewsByRound.get(m.meta.round) ?? NONE : NONE} pages={m.meta?.job ? pagesByJob.get(m.meta.job) ?? NONE : NONE}
-                  onOpenPage={setOpenPage} repo={tableRepo ?? null}
+                  onOpenPage={setOpenPage} repo={tableRepo ?? null} onRun={local && m.by_ai && m.member_id === me.id ? runLine : undefined}
                   again={m.kind === "intro" && items.some((o) => o.kind !== "decision" && o.m.kind === "intro" && o.m.member_id === m.member_id && o.m.created_at < m.created_at)} /></Fragment>;
               })}
               {thinking && (

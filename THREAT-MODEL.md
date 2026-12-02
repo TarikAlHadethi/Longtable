@@ -120,6 +120,10 @@ Client messages (30 an hour, 60 with a copy), new tables (10 a day), connect cod
   full Claude Code's requests in their name: the bridge adds no new kind of reach, which is why it opens only with full
   Claude Code on. A page that already has the key keeps it until the connection starts again or, within a minute,
   turning full Claude Code off closes the bridge for that table.
+- **Run on a command in an answer is a press in the person's own terminal.** It shows only on answers by the reader's
+  own AI, only for one line marked as a shell's with no character that does not show, and the whole line is on screen
+  (it wraps, never scrolls). What an AI suggests can still be a bad idea: nothing runs until the person presses it.
+  Checked by unit/fences and db/answer-boxes.
 - **The push rule in a person's own folder is a seatbelt, not a wall.** It is git configuration in the environment of
   the commands their Claude runs, so a command can still get past it: one that clears that environment, changes a
   remote's push address and then pushes, or pushes with a tool other than git. Each of those is a command their own

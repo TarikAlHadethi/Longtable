@@ -441,8 +441,8 @@ export function ClientPage({ table, me, initialRequests, initialUpdates, initial
   );
   // When it was said, as under a message on the team's side: there when you point at it.
   const when = (iso: string | null | undefined, mine = false) => iso ? <div className={`${styles.when} ${mine ? styles.whenMine : ""}`} data-testid="said-at"><Time iso={iso} /></div> : null;
-  const myWords = (text: string) => (
-    <div className={styles.mine}><div className={room.bubble} data-bubble={me.bubble ?? "stone"}>{text}</div></div>
+  const myWords = (text: string, at?: string | null) => (
+    <div className={styles.mine}><div className={room.bubble} data-bubble={me.bubble ?? "stone"}>{text}</div>{when(at, true)}</div>
   );
 
   return (
@@ -513,7 +513,7 @@ export function ClientPage({ table, me, initialRequests, initialUpdates, initial
                 );
               }
               if (item.kind === "line") {
-                if (item.me) return <div key={item.id} className={styles.turn}>{myWords(item.text)}{item.id !== "sent" && when(item.created_at, true)}</div>;
+                if (item.me) return <div key={item.id} className={styles.turn}>{myWords(item.text, item.id !== "sent" ? item.created_at : null)}</div>;
                 if (item.person) return (
                   <div key={item.id} className={styles.turn} data-testid="team-line">
                     <div className={styles.back}>
@@ -549,8 +549,7 @@ export function ClientPage({ table, me, initialRequests, initialUpdates, initial
                 const asked = c.request_id ? requests.find((r) => r.id === c.request_id) : undefined;
                 return (
                   <div key={item.id} className={styles.turn} data-change={c.id}>
-                    {myWords(copied.saidFor.get(c.id) ?? c.words)}
-                    {when(c.created_at, true)}
+                    {myWords(copied.saidFor.get(c.id) ?? c.words, c.created_at)}
                     <div className={styles.back}>
                       {speaker(asked ? "team" : "copy")}
                       {c.status === "working" && <div className={styles.formingLine} data-testid="change-status">Building it in your copy<span className={styles.formingDots}><i /><i /><i /></span></div>}

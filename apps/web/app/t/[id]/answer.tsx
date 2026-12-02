@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { CopyButton } from "@/components/copy-button";
+import { Chevron } from "@/components/icons";
 import { Mark } from "@/components/mark";
 import { Inline, Prose } from "@/lib/inline";
 import { Time } from "@/components/time";
@@ -12,9 +13,8 @@ import { fileLink } from "@/lib/file-links.mjs";
 import styles from "./room.module.css";
 
 // An answer from the table: one AI's, or one combined from several. Every answer speaks as the table; whose AI wrote
-// it is in the small print. Sources are the files it read; "How they got here" opens the back-room views.
-export function Answer({ m, members, views, again, follows = false, pages = [], onOpenPage, files = null, repo = null }: { m: Message; members: Map<string, Member>; views: Message[]; again?: boolean; follows?: boolean; pages?: Page[]; onOpenPage?: (id: string) => void; files?: React.ReactNode; repo?: string | null }) {
-  const [open, setOpen] = useState(false);
+// it, what it read and the back-room views are behind the one line over it.
+export function Answer({ m, members, views, again, follows = false, pages = [], onOpenPage, files = null, repo = null, onRun }: { m: Message; members: Map<string, Member>; views: Message[]; again?: boolean; follows?: boolean; pages?: Page[]; onOpenPage?: (id: string) => void; files?: React.ReactNode; repo?: string | null; onRun?: (line: string) => void }) {
   const who = members.get(m.member_id);
   const name = who?.display_name ?? "Someone";
   const parts = m.meta?.parts ?? [];
@@ -22,7 +22,6 @@ export function Answer({ m, members, views, again, follows = false, pages = [], 
   const combined = !!m.meta?.round && (parts.length > 0 || views.length > 0);
   // The table speaking for itself: its quick word, with no code read and nobody's own AI behind it.
   const quick = m.meta?.part === "reply" || m.meta?.part === "status";
-  const byOne = !combined && !quick;
   const sources = m.meta?.sources ?? [];
   // Whose AI it is: Claude or ChatGPT, read from the model that wrote it.
   const ai = AI_NAME[kindOfModel(m.meta?.model)];
@@ -43,6 +42,13 @@ export function Answer({ m, members, views, again, follows = false, pages = [], 
   const read = m.meta?.read ?? "";
   const changed = read.startsWith("changed ");
 
+  const author = `${name}'s ${ai}`;
+  const heard = combined && parts.length > 0;
+  // What was done, in one line over the answer, as Claude shows its own steps; pressing it opens the rest.
+  const did = [heard ? "talked it over" : "", changed ? read.match(/^changed \d+ files?/)?.[0] ?? "changed files" : sources.length || !heard && read ? "read the code" : ""].filter(Boolean).join(", ");
+  const line = `${heard ? `${parts.length + 1} ${many}` : author} ${did || "answered"}`;
+  const more = combined || sources.length > 0 || !!read;
+
   return (
     <div className={`${styles.message} ${styles.aiMessage} ${follows ? styles.follow : ""}`} data-mid={m.id} data-ai="true" data-follows={follows || undefined}>
       <div className={`${styles.aiAvatar} ${follows ? styles.unseen : ""}`} aria-hidden={follows || undefined}>
@@ -54,55 +60,46 @@ export function Answer({ m, members, views, again, follows = false, pages = [], 
             <span className={styles.messageName}>The table</span>
           </div>
         )}
+        {!quick && !more && <div className={styles.steps}>{line}</div>}
+        {!quick && more && (
+          <details className={styles.steps}>
+            <summary data-testid="how-line">{line}<Chevron size={13} /></summary>
+            <div className={styles.howBody} data-testid="how">
+              {combined && <div className={styles.howFact}>one answer from {parts.length + 1} {many}, written by {author}</div>}
+              {m.meta?.how && <p className={styles.howText}><Inline text={m.meta.how} /></p>}
+              {views.map((v) => {
+                const vw = members.get(v.member_id);
+                return (
+                  <div key={v.id} className={styles.view}>
+                    <div className={styles.viewHead}>
+                      <span className={styles.viewDot} style={{ background: vw?.color ?? "var(--faint)" }} />
+                      {vw?.display_name ?? "Someone"}&apos;s {AI_NAME[kindOfModel(v.meta?.model)]}
+                      {v.meta?.part === "work" ? <span className={styles.viewConfidence}>{v.meta.changed ? "did the work" : "worked on it"}</span>
+                        : v.meta?.part === "review" ? <span className={styles.viewConfidence}>{v.meta.ok === false ? "found a problem" : "looked it over"}</span>
+                        : v.meta?.confidence && <span className={styles.viewConfidence}>{v.meta.confidence} confidence</span>}
+                    </div>
+                    <div className={styles.viewText}><Inline text={v.body} /></div>
+                    {(v.meta?.sources ?? []).length > 0 && (
+                      <div className={styles.sources}>{(v.meta?.sources ?? []).map((s) => <span key={s} className={styles.source}>{s}</span>)}</div>
+                    )}
+                  </div>
+                );
+              })}
+              {combined && views.length === 0 && <div className="note">No views came in, so {author} answered alone.</div>}
+              {read && <div className={styles.howFact}>{read.replace(/^changed \d+ files? ?/, "") || read}</div>}
+              {sources.length > 0 && (
+                <div className={styles.sources} data-testid="sources">{sources.map((src) => <span key={src} className={styles.source}>{src}</span>)}</div>
+              )}
+            </div>
+          </details>
+        )}
         {/* A file it names links to that file in the team's repository, at what it read. */}
-        <div className={`${styles.messageText} ${styles.aiText}`}><Prose text={m.body} link={repo ? fileLink(repo, m.meta?.read, m.meta?.sources) : undefined} /></div>
+        <div className={`${styles.messageText} ${styles.aiText}`}><Prose text={m.body} link={repo ? fileLink(repo, m.meta?.read, m.meta?.sources) : undefined} onRun={onRun} /></div>
         {/* Files and pictures its AI put on the answer, shown like anything attached in the chat. */}
         {files}
         {pages.map((p) => <PageCard key={p.id} page={p} onOpen={() => onOpenPage?.(p.id)} />)}
-        {/* The small print: when, what it read, where a change went. There when you point at the answer. */}
-        <div className={styles.aiFoot} data-open={open || undefined}>
-          <span><Time iso={m.created_at} /></span>
-          {byOne && <span>by {name}&apos;s {ai}</span>}
-          {combined && <span>one answer from {parts.length + 1} {many}, written by {name}&apos;s {ai}</span>}
-          {changed && <span>{read}</span>}
-          {sources.length > 0 && (
-            <span className={styles.footSources} data-testid="sources">
-              read {sources.slice(0, 4).map((src) => <span key={src}>{src}</span>)}{sources.length > 4 ? ` and ${sources.length - 4} more` : ""}
-            </span>
-          )}
-          {read && !changed && <span>{read}</span>}
-        </div>
-        {combined && (
-          <div className={styles.how}>
-            <button className={styles.toolLink} onClick={() => setOpen(!open)} aria-expanded={open}>
-              {open ? "Hide how they got here" : "How they got here"}
-            </button>
-            {open && (
-              <div className={styles.howBody} data-testid="how">
-                {m.meta?.how && <p className={styles.howText}><Inline text={m.meta.how} /></p>}
-                {views.map((v) => {
-                  const vw = members.get(v.member_id);
-                  return (
-                    <div key={v.id} className={styles.view}>
-                      <div className={styles.viewHead}>
-                        <span className={styles.viewDot} style={{ background: vw?.color ?? "var(--faint)" }} />
-                        {vw?.display_name ?? "Someone"}&apos;s {AI_NAME[kindOfModel(v.meta?.model)]}
-                        {v.meta?.part === "work" ? <span className={styles.viewConfidence}>{v.meta.changed ? "did the work" : "worked on it"}</span>
-                          : v.meta?.part === "review" ? <span className={styles.viewConfidence}>{v.meta.ok === false ? "found a problem" : "looked it over"}</span>
-                          : v.meta?.confidence && <span className={styles.viewConfidence}>{v.meta.confidence} confidence</span>}
-                      </div>
-                      <div className={styles.viewText}><Inline text={v.body} /></div>
-                      {(v.meta?.sources ?? []).length > 0 && (
-                        <div className={styles.sources}>{(v.meta?.sources ?? []).map((s) => <span key={s} className={styles.source}>{s}</span>)}</div>
-                      )}
-                    </div>
-                  );
-                })}
-                {views.length === 0 && <div className="note">No views came in, so {name}&apos;s {ai} answered alone.</div>}
-              </div>
-            )}
-          </div>
-        )}
+        {/* Copy and the time, there when you point at the answer. They sit in the gap under it and keep no room of their own. */}
+        <div className={styles.aiFoot}><CopyButton text={m.body} /><span><Time iso={m.created_at} /></span></div>
       </div>
     </div>
   );

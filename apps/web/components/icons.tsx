@@ -13,6 +13,9 @@ function Svg({ size = 16, stroke = 2, children }: Props & { children: React.Reac
 
 export const Plus = (p: Props) => <Svg {...p}><path d="M12 5v14M5 12h14" /></Svg>;
 export const Check = (p: Props) => <Svg {...p}><path d="M5 12.5l4.5 4.5L19 7.5" /></Svg>;
+export const Copy = (p: Props) => <Svg {...p}><rect x="9" y="9" width="11" height="11" rx="2.5" /><path d="M5.5 15H5a1.5 1.5 0 0 1-1.5-1.5V5A1.5 1.5 0 0 1 5 3.5h8.5A1.5 1.5 0 0 1 15 5v.5" /></Svg>;
+export const Play = (p: Props) => <Svg {...p}><path d="M7 4.5v15l12-7.5z" /></Svg>;
+export const Chevron = (p: Props) => <Svg {...p}><path d="M9 6l6 6-6 6" /></Svg>;
 export const Arrow = (p: Props) => <Svg {...p}><path d="M5 12h14M13 6l6 6-6 6" /></Svg>;
 export const Gear = (p: Props) => (
   <Svg {...p}>

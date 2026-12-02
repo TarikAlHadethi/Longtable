@@ -104,7 +104,7 @@ try {
   check("the round stopped by itself: at most three goes, one answer", works.length <= 3 && jobs.filter((j) => j.kind === "combine").length === 1
     && jobs.every((j) => ["done", "skipped"].includes(j.status)), JSON.stringify(results.jobs));
 
-  await answer.locator("button:has-text('How they got here')").click();
+  await answer.locator("[data-testid=how-line]").click();
   const how = await answer.locator("[data-testid=how]").textContent();
   results.how = how.slice(0, 900);
   check("How they got here shows the work and the look over", /did the work/.test(how) && /looked it over|found a problem/.test(how), how);

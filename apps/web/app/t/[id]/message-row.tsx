@@ -3,7 +3,7 @@
 import { memo } from "react";
 import { Face } from "@/components/face";
 import { Time } from "@/components/time";
-import { Inline } from "@/lib/inline";
+import { Said } from "@/lib/inline";
 import { firstName } from "@/lib/names";
 import type { browserClient } from "@/lib/supabase/browser";
 import { Answer } from "./answer";
@@ -17,9 +17,9 @@ export const NONE: never[] = [];
 // The first names a message can ping with @: the team's people, never a client.
 const pingNames = (members: Map<string, Member>) => [...members.values()].filter((p) => p.role !== "client" && !p.test).map((p) => firstName(p.display_name));
 
-export const MessageRow = memo(function MessageRow({ m, who, mine, follows, held, supabase, members, views, pages, onOpenPage, repo, again }: {
+export const MessageRow = memo(function MessageRow({ m, who, mine, follows, held, supabase, members, views, pages, onOpenPage, repo, again, onRun }: {
   m: Message; who: Member | undefined; mine: boolean; follows: boolean; held: boolean; supabase: ReturnType<typeof browserClient>;
-  members: Map<string, Member>; views: Message[]; pages: Page[]; onOpenPage: (id: string) => void; repo: string | null; again: boolean;
+  members: Map<string, Member>; views: Message[]; pages: Page[]; onOpenPage: (id: string) => void; repo: string | null; again: boolean; onRun?: (line: string) => void;
 }) {
   const name = who?.display_name ?? "Someone";
   if (m.kind === "github") {
@@ -41,16 +41,14 @@ export const MessageRow = memo(function MessageRow({ m, who, mine, follows, held
           <div className={styles.bubble} data-bubble={who?.bubble ?? "stone"}>{m.body}</div>
         </div>
         {m.meta?.files?.length ? <div className={styles.clientFiles}><Files supabase={supabase} files={m.meta.files} /></div> : null}
-        <div className={styles.clientTools}>
-          <span className={styles.sayWhen}><Time iso={m.created_at} /></span>
-        </div>
+        <span className={styles.sayWhen}><Time iso={m.created_at} /></span>
       </div>
     );
   }
   if (m.by_ai) {
     return <Answer m={m} members={members} views={views} follows={follows} pages={pages} onOpenPage={onOpenPage}
       files={m.meta?.files?.length ? <div className={styles.sayFiles}><Files supabase={supabase} files={m.meta.files} /></div> : null}
-      repo={repo} again={again} />;
+      repo={repo} again={again} onRun={onRun} />;
   }
   return (
     <div className={`${styles.say} ${mine ? styles.sayMine : ""} ${m.state === "sending" ? styles.pending : ""} ${follows ? styles.follow : ""} ${held ? styles.held : ""}`} data-mid={m.id} data-follows={follows || undefined}>
@@ -59,7 +57,7 @@ export const MessageRow = memo(function MessageRow({ m, who, mine, follows, held
       )}
       <div className={styles.sayCol}>
         {!mine && !follows && <div className={styles.sayName} style={{ color: who?.name_color || undefined }}>{name}</div>}
-        <div className={styles.bubble} data-bubble={who?.bubble ?? "stone"}><Inline text={m.body} pings={pingNames(members)} /></div>
+        <div className={styles.bubble} data-bubble={who?.bubble ?? "stone"}><Said text={m.body} pings={pingNames(members)} /></div>
         {m.meta?.files?.length ? <div className={styles.sayFiles}><Files supabase={supabase} files={m.meta.files} /></div> : null}
         <div className={styles.sayWhen}>
           {m.state === "failed" ? <span className={styles.failed}>Not sent</span> : <Time iso={m.created_at} />}

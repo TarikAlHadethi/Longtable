@@ -1,4 +1,6 @@
 import { Fragment, type ReactNode } from "react";
+import { CodeBox } from "@/components/code-box";
+import { splitFences } from "./fences.mjs";
 
 // A small, safe formatter for chat text: `code` and **bold**, nothing else. It builds React elements from plain
 // text, so nothing in a message is ever treated as HTML.
@@ -37,11 +39,22 @@ export function Inline({ text, link, pings }: { text: string; link?: (code: stri
   return <>{out}</>;
 }
 
-// An AI's answer, set like a page: paragraphs with air between them, real bullets and numbers, small headings. The
-// same safety as Inline: every piece is a React element built from plain text.
-export function Prose({ text, link }: { text: string; link?: (code: string) => string | null }) {
+// A person's own message: as Inline, with a fenced block in it shown as a code box.
+export function Said({ text, pings }: { text: string; pings?: string[] }) {
+  if (!text.includes("```")) return <Inline text={text} pings={pings} />;
+  return <>{splitFences(text).map((p, i) => p.code !== undefined ? <CodeBox key={i} code={p.code} info={p.info} /> : <Inline key={i} text={p.text} pings={pings} />)}</>;
+}
+
+// An AI's answer, set like a page: paragraphs with air between them, real bullets and numbers, small headings, code and
+// messages to send in boxes of their own. The same safety as Inline: every piece is a React element built from plain
+// text. `onRun`, when given, puts Run on a shell command.
+export function Prose({ text, link, onRun }: { text: string; link?: (code: string) => string | null; onRun?: (line: string) => void }) {
+  return <>{splitFences(text).map((p, i) => p.code !== undefined ? <CodeBox key={i} code={p.code} info={p.info} onRun={onRun} /> : <Page key={i} text={p.text} link={link} />)}</>;
+}
+
+function Page({ text, link }: { text: string; link?: (code: string) => string | null }) {
   const blocks: ReactNode[] = [];
-  const lines = text.replace(/\r/g, "").split("\n");
+  const lines = text.split("\n");
   let para: string[] = [];
   let list: { ordered: boolean; start: number; items: string[] } | null = null;
   let key = 0;
@@ -52,14 +65,7 @@ export function Prose({ text, link }: { text: string; link?: (code: string) => s
     blocks.push(list.ordered ? <ol key={key++} start={list.start}>{items}</ol> : <ul key={key++}>{items}</ul>);
     list = null;
   };
-  let code: string[] | null = null;
   for (const line of lines) {
-    if (/^\s*```/.test(line)) {
-      if (code) { blocks.push(<pre key={key++} className="code-block"><code>{code.join("\n")}</code></pre>); code = null; }
-      else { endPara(); endList(); code = []; }
-      continue;
-    }
-    if (code) { code.push(line); continue; }
     const bullet = line.match(/^\s*[-*•]\s+(.*)$/);
     const number = line.match(/^\s*(\d{1,3})[.)]\s+(.*)$/);
     const head = line.match(/^#{1,4}\s+(.*)$/);
@@ -83,8 +89,6 @@ export function Prose({ text, link }: { text: string; link?: (code: string) => s
       para.push(line);
     }
   }
-  // A block left open at the end is still shown as code.
-  if (code) blocks.push(<pre key={key++} className="code-block"><code>{(code as string[]).join("\n")}</code></pre>);
   endPara(); endList();
   return <>{blocks}</>;
 }

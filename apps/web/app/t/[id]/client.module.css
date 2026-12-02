@@ -28,8 +28,8 @@
 .turn { display: flex; flex-direction: column; gap: 10px; animation: lt-rise 0.26s var(--ease-out) backwards; }
 /* A second answer from the team straight after the first sits close under it, with no name again. */
 .toldMore { margin-top: -14px; }
-.mine { display: flex; justify-content: flex-end; }
-.mine > div { max-width: 86%; border-radius: 18px 18px 6px 18px; }
+.mine { position: relative; display: flex; flex-direction: column; align-items: flex-end; }
+.mine > div:first-child { max-width: 86%; border-radius: 18px 18px 6px 18px; }
 .back { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; max-width: 92%; animation: lt-rise 0.3s var(--ease-out) backwards; animation-delay: 70ms; }
 .from { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
 .fromName { font-weight: 560; color: var(--ink); }
@@ -163,7 +163,9 @@
 
 
 /* When it was said, under it as on the team's side: shown when you point at the turn. */
-.when { font-size: 12.5px; color: var(--faint); padding: 0 6px; margin-top: -4px; opacity: 0; transition: opacity 0.15s ease; }
-.whenMine { align-self: flex-end; }
+/* The time hangs in the gap under a turn and keeps no room of its own. */
+.turn, .back { position: relative; }
+.when { position: absolute; top: 100%; left: 0; line-height: 16px; white-space: nowrap; pointer-events: none; font-size: 12.5px; color: var(--faint); padding: 0 6px; opacity: 0; transition: opacity 0.15s ease; }
+.whenMine { left: auto; right: 0; }
 .turn:hover .when { opacity: 1; }
-@media (hover: none) { .when { opacity: 1; } }
+@media (hover: none) { .when { position: static; opacity: 1; } }
