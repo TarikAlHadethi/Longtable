@@ -57,3 +57,5 @@ export const Bug = (p: Props) => (
 export const TerminalIcon = (p: Props) => <Svg {...p}><rect x="3" y="4.5" width="18" height="15" rx="2.5" /><path d="M7.5 9.5l3 2.5-3 2.5M12.5 15h4" /></Svg>;
 // The sidebar: a panel with its left part set off.
 export const SidebarIcon = (p: Props) => <Svg {...p}><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" /><path d="M9.5 4.5v15" /></Svg>;
+export const Cross = (p: Props) => <Svg {...p}><path d="M6 6l12 12M18 6L6 18" /></Svg>;
+export const DownloadIcon = (p: Props) => <Svg {...p}><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14" /></Svg>;

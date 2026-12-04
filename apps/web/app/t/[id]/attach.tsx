@@ -4,6 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { FileRef } from "./types";
 import { PersonalError } from "@/lib/report.mjs";
+import { createPortal } from "react-dom";
+import { useClosing } from "@/components/use-escape";
+import { Chevron, Cross as CloseIcon, DownloadIcon } from "@/components/icons";
 import s from "./attach.module.css";
 
 // Things attached to a message before it is sent: pictures, files, video, a voice note. They are uploaded when the
@@ -281,13 +284,15 @@ function useShown(supabase: SupabaseClient, files: FileRef[]) {
 export function Files({ supabase, files }: { supabase: SupabaseClient; files?: FileRef[] | null }) {
   const list = files ?? [];
   const at = useShown(supabase, list);
+  const [open, setOpen] = useState<number | null>(null);
   if (!list.length) return null;
+  const pictures = list.filter((f) => f.kind === "image");
   return (
     <div className={s.files} data-testid="files">
       {list.map((f) => {
         const url = at(f.path);
         if (f.kind === "image") return url
-          ? <a key={f.id} href={url} target="_blank" rel="noreferrer" className={s.picture}><img src={url} alt={f.name} loading="lazy" /></a>
+          ? <button key={f.id} type="button" className={s.picture} onClick={() => setOpen(pictures.indexOf(f))} aria-label={`Open ${f.name}`} data-testid="picture"><img src={url} alt={f.name} loading="lazy" /></button>
           : <span key={f.id} className={s.loading}>{f.name}</span>;
         if (f.kind === "video") return url ? <video key={f.id} className={s.video} src={url} controls preload="metadata" /> : <span key={f.id} className={s.loading}>{f.name}</span>;
         if (f.kind === "audio") return (
@@ -297,12 +302,56 @@ export function Files({ supabase, files }: { supabase: SupabaseClient; files?: F
           </div>
         );
         return (
-          <a key={f.id} className={s.file} href={url ?? undefined} target="_blank" rel="noreferrer" download={f.name}>
+          <a key={f.id} className={s.file} href={url ? downloading(url, f.name) : undefined} download={f.name}>
             <span className={s.fileName}>{f.name}</span>
             <span className={s.fileSize}>{bytes(f.size)}</span>
           </a>
         );
       })}
+      {open !== null && pictures[open] && (
+        <Viewer pictures={pictures} at={at} index={open} onPick={setOpen} onClose={() => setOpen(null)} />
+      )}
     </div>
+  );
+}
+
+// A stored file's address that saves it instead of opening it: the storage server sends it as a download by name.
+function downloading(url: string, name: string) {
+  return `${url}${url.includes("?") ? "&" : "?"}download=${encodeURIComponent(name)}`;
+}
+
+// A picture opened on the site, over everything, as large as the screen allows: the arrows (and the keys) go through the
+// message's other pictures, Escape or a press outside it closes it, and it can be saved from here.
+function Viewer({ pictures, at, index, onPick, onClose }: {
+  pictures: FileRef[]; at: (path: string) => string | null; index: number; onPick: (i: number) => void; onClose: () => void;
+}) {
+  const [shut, close] = useClosing(onClose);
+  const f = pictures[index];
+  const url = at(f.path);
+  const many = pictures.length > 1;
+  const go = useCallback((d: number) => onPick((index + d + pictures.length) % pictures.length), [index, pictures.length, onPick]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { e.stopPropagation(); close(); }
+      else if (many && e.key === "ArrowRight") go(1);
+      else if (many && e.key === "ArrowLeft") go(-1);
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, [close, go, many]);
+  return createPortal(
+    <div className={`${s.viewer}${shut ? ` ${s.viewerShut}` : ""}`} onClick={close} role="dialog" aria-modal="true" aria-label={f.name} data-testid="viewer">
+      <div className={s.viewerBar} onClick={(e) => e.stopPropagation()}>
+        <span className={s.viewerName}>{f.name}{many && <span className={s.viewerCount}>{index + 1} of {pictures.length}</span>}</span>
+        {url && <a className={s.viewerTool} href={downloading(url, f.name)} download={f.name} aria-label="Save" title="Save" data-testid="viewer-save"><DownloadIcon size={18} /></a>}
+        <button type="button" className={s.viewerTool} onClick={close} aria-label="Close" title="Close" data-testid="viewer-close"><CloseIcon size={18} /></button>
+      </div>
+      {url && <img key={f.path} className={s.viewerPicture} src={url} alt={f.name} onClick={(e) => e.stopPropagation()} />}
+      {many && <>
+        <button type="button" className={`${s.viewerTool} ${s.viewerPrev}`} onClick={(e) => { e.stopPropagation(); go(-1); }} aria-label="Previous picture" data-testid="viewer-prev"><Chevron size={20} /></button>
+        <button type="button" className={`${s.viewerTool} ${s.viewerNext}`} onClick={(e) => { e.stopPropagation(); go(1); }} aria-label="Next picture" data-testid="viewer-next"><Chevron size={20} /></button>
+      </>}
+    </div>,
+    document.body,
   );
 }
