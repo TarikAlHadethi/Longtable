@@ -345,8 +345,13 @@ export function linksIn(job, now = Date.now()) {
   add(job.question, job.asker || job.me || "Someone");
   const earlier = (job.history || []).filter((m) => !m.by_ai && (!m.created_at || now - Date.parse(m.created_at) < 24 * 3600 * 1000)).slice(-12).reverse();
   for (const m of earlier) add(m.body, m.name || "Someone");
+  // Asked about "the link" or "the video" with none in sight: the newest one a person sent, however long ago.
+  if (!found.length && ABOUT_A_VIDEO.test(job.question || "")) {
+    for (const m of (job.history || []).filter((m) => !m.by_ai).reverse()) { add(m.body, m.name || "Someone"); if (found.length) break; }
+  }
   return found.slice(0, LINKS_AT_MOST).reverse();
 }
+const ABOUT_A_VIDEO = /\b(links?|videos?|vids?|watch|youtube|clips?|inspo|demo)\b/i;
 // Fetches the video behind each link and makes it into pictures and words beside the job.
 export async function fetchLinks(job, into) {
   const out = { here: [], not: [] };
@@ -365,7 +370,7 @@ export async function fetchLinks(job, into) {
 }
 
 // A video or recording, as what was made of it: the words said in it first, then the pictures.
-function watchedLine(a, rel) {
+export function watchedLine(a, rel) {
   const w = a.watched;
   const what = a.kind === "video" ? "a video" : "a voice or sound recording";
   const long = w.seconds ? `, ${clock(w.seconds)} long` : "";

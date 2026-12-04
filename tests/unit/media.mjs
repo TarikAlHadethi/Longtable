@@ -67,6 +67,14 @@ const job = { asker: "Maya", question: "Can you both watch https://youtu.be/AAAA
 ] };
 const ls = linksIn(job, now);
 check("the request's own link always comes, then the latest from people that day; never an AI's, never older; three at most", ls.length === 3 && ls.at(-1).url === "https://youtu.be/AAAAAAAAAAA" && ls.at(-1).from === "Maya" && !ls.some((l) => /111|222/.test(l.url)), ls);
+const older = { question: "yeah but look at the link inspo he wanted to show me", history: [
+  { name: "Daniel", body: "this is cheqroom https://www.youtube.com/watch?v=PXj65Y4pjAa", created_at: "2026-11-23T12:00:00Z" },
+  { name: "Tariq", body: "ahhh ok we'll get on it", created_at: "2026-11-28T12:00:00Z" },
+  { name: "The table", by_ai: true, body: "about https://vimeo.com/999", created_at: "2026-11-29T11:00:00Z" },
+] };
+const back = linksIn(older, now);
+check("asked about the link or video with none in sight, the newest one a person sent comes, however old", back.length === 1 && /PXj65Y4pjA/.test(back[0].url) && back[0].from === "Daniel", back);
+check("a request not about a video never reaches back for an old link", linksIn({ ...older, question: "can you fix the booking page" }, now).length === 0);
 check("a request with no links fetches nothing", linksIn({ question: "hi", history: [] }, now).length === 0);
 const told = attachedPrompt({ here: [{ kind: "video", from: "Daniel", link: "https://youtu.be/BBBBBBBBBBB", name: "Cheqroom demo", by: "Cheqroom", watched: { seconds: 125, transcript: join(home, "j", "links", "1", "what-is-said.txt"), frames: join(home, "j", "links", "1", "frames"), count: 120, every: 2 } }], not: [{ kind: "video", from: "Sam", link: "https://vimeo.com/333", name: "https://vimeo.com/333", why: "the video could not be fetched: the video is private" }] }, join(home, "j"));
 check("the AI is told a linked video's words and pictures are there, and which link could not come", /Daniel shared a link to a video, https:\/\/youtu\.be\/BBBBBBBBBBB, "Cheqroom demo" by Cheqroom \(a video, 2:05 long\)/.test(told) && /links\/1\/what-is-said\.txt/.test(told) && /Sam shared a link to a video, https:\/\/vimeo\.com\/333, which is NOT here for you: the video could not be fetched: the video is private/.test(told), told);

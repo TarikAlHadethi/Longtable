@@ -12,8 +12,10 @@
 
 import { readFileSync, realpathSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { basename, delimiter, dirname, extname, resolve, sep } from "node:path";
+import { basename, delimiter, dirname, extname, join, resolve, sep } from "node:path";
 import { refused } from "./pointed.mjs";
+import { videoLinks, watchLink } from "./media.mjs";
+import { watchedLine } from "./extras.mjs";
 import { client } from "./api.mjs";
 
 const NL = String.fromCharCode(10);
@@ -167,6 +169,23 @@ async function shareFile(path) {
   return `${name} is on your answer: the team sees it there.`;
 }
 
+// Watching a video from its link, as the connection does for links typed in the chat: for one it finds anywhere else
+// (an older message, or written in a picture). Fetched only from the known video sites, into a folder beside the job.
+const WATCH_ABOUT = "Watch a video from its link (YouTube, Vimeo, Loom, TikTok, Instagram, X, Facebook and the like): it is fetched and made into pictures, one a second, and the words said in it written out with their times, for you to open with Read. Use it for a video link you find anywhere: in an older message, or written in a picture or screenshot (type the address out exactly as it reads there). One link a call; it can take a minute or two.";
+export async function watchVideo(url) {
+  const link = videoLinks(String(url || ""))[0];
+  if (!link) return "That is not a link to a video on a site Longtable fetches from (YouTube, Vimeo, Loom, TikTok, Instagram, X, Facebook, Dailymotion, Streamable, Twitch, Wistia). Say so instead.";
+  const into = process.env.LT_WATCH_INTO;
+  if (!into) return "Videos cannot be fetched in this run. Say so instead.";
+  try {
+    const got = await watchLink(link, join(into, String(Date.now())));
+    return watchedLine({ kind: "video", from: "Someone", link, name: got.title || link, by: got.by, watched: got.watched }, (p) => p).replace(/^- Someone shared a link to a video/, "The video");
+  } catch (e) {
+    process.stderr.write(`watch_video: ${e.message}\n`);
+    return `The video could not be fetched: ${String(e.message).slice(0, 180)}. Say so instead.`;
+  }
+}
+
 // The MCP side: JSON-RPC over stdin and stdout, one message a line.
 function serve() {
   let buf = "";
@@ -194,7 +213,13 @@ function serve() {
             options: { type: "array", minItems: 2, maxItems: 6, items: { type: "object", properties: { label: { type: "string", description: "A short choice." }, description: { type: "string", description: "One line on what choosing it means." } }, required: ["label"] } } },
           required: ["question", "options"] } },
         { name: "share_file", description: SHARE_ABOUT,
-          inputSchema: { type: "object", properties: { path: { type: "string", description: "The file's path." } }, required: ["path"] } }] });
+          inputSchema: { type: "object", properties: { path: { type: "string", description: "The file's path." } }, required: ["path"] } },
+        { name: "watch_video", description: WATCH_ABOUT,
+          inputSchema: { type: "object", properties: { url: { type: "string", description: "The video's address." } }, required: ["url"] } }] });
+      } else if (m.method === "tools/call" && m.params?.name === "watch_video") {
+        watchVideo(m.params?.arguments?.url).then(
+          (text) => reply({ content: [{ type: "text", text }] }),
+          () => reply({ content: [{ type: "text", text: "The video could not be fetched. Say so instead." }] }));
       } else if (m.method === "tools/call" && m.params?.name === "share_file") {
         shareFile(m.params?.arguments?.path).then(
           (text) => reply({ content: [{ type: "text", text }] }),

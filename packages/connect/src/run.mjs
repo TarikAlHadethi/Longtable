@@ -683,7 +683,7 @@ async function work(rpc, seat, engines, raw) {
     // One of their own commands or skills, when their message runs one.
     const cmd = job.command?.mine ? loadCommand(seat, job.question) : null;
     if (cmd) log(`job ${job.job_id}: running their /${cmd.name}`);
-    if (full) { fullRun = await fullSetup(rpc, seat, job, !!folder, dir); log(`job ${job.job_id}: running as their full Claude Code in ${folder ? "their own folder" : opened.dir}`); }
+    if (full) { if (seat.source && !folder) neverCommit(seat.table_id, YOURS); fullRun = await fullSetup(rpc, seat, job, !!folder, dir, join(handed, YOURS, "watched")); log(`job ${job.job_id}: running as their full Claude Code in ${folder ? "their own folder" : opened.dir}`); }
     const before = folder ? folderState(folder) : null;
     // Their own Claude Code is at work in the same folder right now: said to both, never stopped.
     const folderInUse = folder ? folderBusy(folder) : false;
@@ -821,7 +821,7 @@ export function browserServer(out) {
   return npxCli ? { command: process.execPath, args: [npxCli, ...args] } : { command: "npx", args };
 }
 
-async function fullSetup(rpc, seat, job, inFolder = false, workDir = null) {
+async function fullSetup(rpc, seat, job, inFolder = false, workDir = null, watchInto = null) {
   const key = await rpc("runner_job_key", { token: seat.token, job: job.job_id });
   const always = join(home, "allow", `${safeTable(seat.table_id)}.json`);
   const dir = join(home, "tmp");
@@ -833,7 +833,9 @@ async function fullSetup(rpc, seat, job, inFolder = false, workDir = null) {
   const browser = job.browser === true ? browserServer(browserDir) : null;
   writeWhole(mcp, JSON.stringify({ mcpServers: { longtable: { command: process.execPath, args: [server],
     // What it may put on its answer: files in the folder it works in, and its own screenshots. Nothing else.
-    env: { LT_SUPABASE_URL: rpc.base, LT_KEY: rpc.key, LT_JOB_KEY: key, LT_ALWAYS: always, LT_SHARE_ROOTS: [workDir, browser ? browserDir : null].filter(Boolean).join(delimiter) } }, ...(browser ? { playwright: browser } : {}) } }));
+    env: { LT_SUPABASE_URL: rpc.base, LT_KEY: rpc.key, LT_JOB_KEY: key, LT_ALWAYS: always, LT_SHARE_ROOTS: [workDir, browser ? browserDir : null].filter(Boolean).join(delimiter),
+      // Videos it fetches from links go beside the job, where it reads them; the programs that fetch them stay in ~/.longtable.
+      ...(watchInto ? { LT_WATCH_INTO: watchInto } : {}), ...(process.env.LONGTABLE_HOME ? { LONGTABLE_HOME: process.env.LONGTABLE_HOME } : {}) } }, ...(browser ? { playwright: browser } : {}) } }));
   // In their own folder Claude Code reads the project's settings itself, as at home. With their browser on, its tools
   // are theirs to use without asking each time, as they turned it on.
   return { mcp, browserDir: browser ? browserDir : null, allow: [...alwaysRules(always), ...(browser ? ["mcp__playwright"] : [])], project: inFolder ? {} : projectSettings(seat) };

@@ -132,6 +132,11 @@ const folder = await exchange("share_file", { path: work }, roots, "share_file")
 check("never a file from elsewhere, the person's own notes, a secret file or a folder", /Only a file from the folder/.test(outside) && /Only a file from the folder/.test(notes) && /never shares/.test(secret) && /not a file/.test(folder) && uploaded === null, { outside, notes, secret, folder });
 writeFileSync(join(work, "big.bin"), Buffer.alloc(16 * 1024 * 1024));
 check("never a file over 15 MB", /over 15 MB/.test(await exchange("share_file", { path: join(work, "big.bin") }, roots, "share_file")));
+// Watching a video from a link it found itself: only from the known video sites, only where the run says to put it.
+const notVideo = await exchange("watch_video", { url: "https://example.com/x" }, roots, "watch_video");
+check("a link that is not to a known video site is not fetched", /not a link to a video/.test(notVideo), notVideo);
+const nowhere = await exchange("watch_video", { url: "https://www.youtube.com/watch?v=PXj65Y4pjAa" }, roots, "watch_video");
+check("a run with no place for videos says so instead of fetching", /cannot be fetched in this run/.test(nowhere), nowhere);
 longtable.close();
 
 console.log(JSON.stringify({ checks: results }, null, 2));

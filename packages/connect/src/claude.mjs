@@ -238,7 +238,7 @@ function askOnce({ claude, cwd, prompt, system, schema, model, tools = "Read,Gre
     const no = ["AskUserQuestion", ...(full.folder && !full.noPush ? [] : ["Bash(git push:*)", "Bash(git push)"]), ...(edit ? [] : ["Edit", "Write", "NotebookEdit"]), ...(full.mode === "plan" ? ["ExitPlanMode"] : [])];
     if (no.length) args.push("--disallowedTools", ...no);
     // Asking its person a question, or putting a file on its answer, is never itself something to ask permission for.
-    args.push("--allowedTools", "mcp__longtable__ask", "mcp__longtable__share_file", ...(full.allow || []));
+    args.push("--allowedTools", "mcp__longtable__ask", "mcp__longtable__share_file", "mcp__longtable__watch_video", ...(full.allow || []));
   }
   // A person's own chat in their own folder keeps one session, as at home: kept by Claude Code, picked up next time.
   if (session && full) {
