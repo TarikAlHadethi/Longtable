@@ -65,17 +65,19 @@
 button.picture { padding: 0; background: none; font: inherit; cursor: zoom-in; }
 
 /* A picture opened on the site: dimmed page, the picture as large as the screen allows, its name and tools at the top. */
-.viewer { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 64px 72px 32px; background: oklch(0.16 0.01 70 / 0.82); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); cursor: zoom-out; animation: at-fade 0.18s ease both; }
+.viewer { position: fixed; inset: 0; z-index: 70; overflow: hidden; display: grid; place-items: center; padding: 64px 72px 32px; background: oklch(0.16 0.01 70 / 0.82); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); animation: at-fade 0.18s ease both; }
 .viewerShut { animation: at-fade-out 0.17s ease both; }
 .viewerShut .viewerPicture { animation: at-zoom-out 0.17s ease both; }
-.viewerPicture { max-width: 100%; max-height: calc(100dvh / var(--zoom, 1) - 96px); object-fit: contain; border-radius: 10px; box-shadow: 0 24px 70px oklch(0 0 0 / 0.45); cursor: default; animation: at-zoom 0.26s var(--ease-out) both; }
-.viewerBar { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 6px; padding: 12px 14px 12px 22px; color: oklch(0.96 0.005 70); cursor: default; }
+.viewerPicture { max-width: 100%; max-height: calc(100dvh / var(--zoom, 1) - 96px); object-fit: contain; border-radius: 10px; box-shadow: 0 24px 70px oklch(0 0 0 / 0.45); cursor: zoom-in; touch-action: none; user-select: none; transition: transform 0.28s var(--ease-out); animation: at-zoom 0.26s var(--ease-out) backwards; }
+.viewerPicture[data-state=zoomed] { cursor: zoom-out; }
+.viewerPicture[data-state=dragging] { cursor: grabbing; transition: none; }
+.viewerBar { position: absolute; z-index: 1; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 6px; padding: 12px 14px 12px 22px; color: oklch(0.96 0.005 70); cursor: default; }
 .viewerName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14.5px; }
 .viewerCount { margin-left: 10px; opacity: 0.65; }
 .viewerTool { display: inline-grid; place-items: center; width: 38px; height: 38px; border: 0; border-radius: 999px; background: oklch(1 0 0 / 0.08); color: oklch(0.96 0.005 70); cursor: pointer; transition: background-color 0.15s ease, transform 0.12s var(--ease-out); }
 .viewerTool:hover { background: oklch(1 0 0 / 0.18); }
 .viewerTool:active { transform: scale(0.92); }
-.viewerPrev, .viewerNext { position: absolute; top: 50%; translate: 0 -50%; width: 44px; height: 44px; }
+.viewerPrev, .viewerNext { position: absolute; z-index: 1; top: 50%; translate: 0 -50%; width: 44px; height: 44px; }
 .viewerPrev { left: 16px; }
 .viewerPrev svg { transform: rotate(180deg); }
 .viewerNext { right: 16px; }

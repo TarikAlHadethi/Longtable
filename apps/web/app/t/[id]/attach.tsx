@@ -320,6 +320,77 @@ function downloading(url: string, name: string) {
   return `${url}${url.includes("?") ? "&" : "?"}download=${encodeURIComponent(name)}`;
 }
 
+// An opened picture that zooms like any picture viewer: a press zooms in on the spot pressed (to its full size, at least
+// twice), a drag moves it around, a press zooms back out, and the wheel zooms in steps on the spot under the pointer.
+const MAX_ZOOM = 8;
+function Zoomable({ url, name }: { url: string; name: string }) {
+  const img = useRef<HTMLImageElement>(null);
+  const [view, setView] = useState({ s: 1, x: 0, y: 0 });
+  const [dragging, setDragging] = useState(false);
+  const press = useRef<{ x: number; y: number; ox: number; oy: number; moved: boolean } | null>(null);
+  // Screen units per CSS pixel of the picture as drawn at fit size (the site zooms itself on wide screens).
+  const unit = () => { const el = img.current!; return el.getBoundingClientRect().width / (el.offsetWidth * view.s) || 1; };
+  // Never lets the picture leave a gap at an edge it could cover.
+  const kept = (s: number, x: number, y: number) => {
+    const el = img.current!;
+    const room = el.parentElement!.getBoundingClientRect();
+    const k = unit();
+    const mx = Math.max(0, (el.offsetWidth * s - room.width / k) / 2);
+    const my = Math.max(0, (el.offsetHeight * s - room.height / k) / 2);
+    return { s, x: Math.min(mx, Math.max(-mx, x)), y: Math.min(my, Math.max(-my, y)) };
+  };
+  // Zooms to `s`, keeping the point under the pointer where it is.
+  const zoomAt = (s: number, cx: number, cy: number) => {
+    const el = img.current!;
+    const r = el.getBoundingClientRect();
+    const k = unit();
+    const ux = (cx - (r.left + r.width / 2)) / k / view.s;
+    const uy = (cy - (r.top + r.height / 2)) / k / view.s;
+    const next = Math.min(MAX_ZOOM, Math.max(1, s));
+    setView(next === 1 ? { s: 1, x: 0, y: 0 } : kept(next, view.x + (view.s - next) * ux, view.y + (view.s - next) * uy));
+  };
+  const full = () => { const el = img.current!; return Math.min(MAX_ZOOM, Math.max(2, el.naturalWidth / el.offsetWidth)); };
+  return (
+    <img
+      ref={img}
+      className={s.viewerPicture}
+      src={url}
+      alt={name}
+      draggable={false}
+      data-testid="viewer-picture"
+      data-zoom={view.s.toFixed(2)}
+      data-state={view.s > 1 ? (dragging ? "dragging" : "zoomed") : undefined}
+      style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})` }}
+      onClick={(e) => e.stopPropagation()}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.stopPropagation();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        press.current = { x: e.clientX, y: e.clientY, ox: view.x, oy: view.y, moved: false };
+      }}
+      onPointerMove={(e) => {
+        const p = press.current;
+        if (!p) return;
+        if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > 4) p.moved = true;
+        if (!p.moved || view.s === 1) return;
+        setDragging(true);
+        const k = unit();
+        setView(kept(view.s, p.ox + (e.clientX - p.x) / k, p.oy + (e.clientY - p.y) / k));
+      }}
+      onPointerUp={(e) => {
+        const p = press.current;
+        press.current = null;
+        setDragging(false);
+        if (!p || p.moved) return;
+        if (view.s > 1) setView({ s: 1, x: 0, y: 0 });
+        else zoomAt(full(), e.clientX, e.clientY);
+      }}
+      onPointerCancel={() => { press.current = null; setDragging(false); }}
+      onWheel={(e) => zoomAt(view.s * Math.exp(-e.deltaY * 0.0025), e.clientX, e.clientY)}
+    />
+  );
+}
+
 // A picture opened on the site, over everything, as large as the screen allows: the arrows (and the keys) go through the
 // message's other pictures, Escape or a press outside it closes it, and it can be saved from here.
 function Viewer({ pictures, at, index, onPick, onClose }: {
@@ -346,7 +417,7 @@ function Viewer({ pictures, at, index, onPick, onClose }: {
         {url && <a className={s.viewerTool} href={downloading(url, f.name)} download={f.name} aria-label="Save" title="Save" data-testid="viewer-save"><DownloadIcon size={18} /></a>}
         <button type="button" className={s.viewerTool} onClick={close} aria-label="Close" title="Close" data-testid="viewer-close"><CloseIcon size={18} /></button>
       </div>
-      {url && <img key={f.path} className={s.viewerPicture} src={url} alt={f.name} onClick={(e) => e.stopPropagation()} />}
+      {url && <Zoomable key={f.path} url={url} name={f.name} />}
       {many && <>
         <button type="button" className={`${s.viewerTool} ${s.viewerPrev}`} onClick={(e) => { e.stopPropagation(); go(-1); }} aria-label="Previous picture" data-testid="viewer-prev"><Chevron size={20} /></button>
         <button type="button" className={`${s.viewerTool} ${s.viewerNext}`} onClick={(e) => { e.stopPropagation(); go(1); }} aria-label="Next picture" data-testid="viewer-next"><Chevron size={20} /></button>

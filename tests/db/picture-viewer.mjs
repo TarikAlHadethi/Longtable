@@ -83,6 +83,38 @@ try {
   // Measured against the viewer itself, which covers the window: both in the same units whatever the page's zoom.
   const fit = await p.$eval("[data-testid=viewer]", (v) => { const o = v.getBoundingClientRect(); const r = v.querySelector("img").getBoundingClientRect(); return { top: r.top - o.top, bottom: o.bottom - r.bottom, left: r.left - o.left, right: o.right - r.right, z: Number(getComputedStyle(document.body).zoom) || 1 }; });
   check("on a wide screen the whole picture is in the window", fit.z > 1 && fit.top >= 0 && fit.bottom >= 0 && fit.left >= 0 && fit.right >= 0, fit);
+
+  // Zooming like any picture viewer: the zoom-in cursor, a press zooms in on that spot, a drag moves it around (with
+  // the grabbing cursor), a press zooms back out, and the wheel zooms too.
+  const pic = "[data-testid=viewer-picture]";
+  const state = () => p.$eval(pic, (i) => ({ zoom: Number(i.dataset.zoom), cursor: getComputedStyle(i).cursor, transform: i.style.transform }));
+  check("over an opened picture the cursor is a zoom in", (await state()).cursor === "zoom-in");
+  const at = await p.$eval(pic, (i) => { const r = i.getBoundingClientRect(); return { x: r.left + r.width * 0.3, y: r.top + r.height * 0.3 }; });
+  await p.mouse.click(at.x, at.y);
+  await sleep(400);
+  const zoomed = await state();
+  check("a press zooms in on the spot pressed, and the cursor turns to zoom out", zoomed.zoom >= 2 && zoomed.cursor === "zoom-out" && /translate\((?!0px, 0px)/.test(zoomed.transform) && !!(await p.$("[data-testid=viewer]")), zoomed);
+  await p.mouse.move(at.x, at.y);
+  await p.mouse.down();
+  await p.mouse.move(at.x + 60, at.y + 40, { steps: 6 });
+  const mid = await state();
+  await p.mouse.move(at.x + 120, at.y + 80, { steps: 6 });
+  await p.mouse.up();
+  await sleep(300);
+  const moved = await state();
+  check("a drag moves it around, with the grabbing cursor while it moves, and stays zoomed", mid.cursor === "grabbing" && moved.zoom === zoomed.zoom && moved.transform !== zoomed.transform, { mid, moved, zoomed });
+  await p.mouse.click(at.x + 120, at.y + 80);
+  await sleep(400);
+  const out = await state();
+  check("a press zooms back out to the whole picture", out.zoom === 1 && /translate\(0px, 0px\)/.test(out.transform) && out.cursor === "zoom-in", out);
+  await p.mouse.move(at.x, at.y);
+  await p.mouse.wheel(0, -400);
+  await sleep(400);
+  check("the wheel zooms in", (await state()).zoom > 1.5, await state());
+  await p.mouse.wheel(0, 2000);
+  await sleep(400);
+  check("and back out, never smaller than the whole picture", (await state()).zoom === 1, await state());
+  check("the opened picture never left the window or closed while zooming", !!(await p.$("[data-testid=viewer]")));
   await p.click("[data-testid=viewer-close]");
   await p.waitForSelector("[data-testid=viewer]", { state: "detached", timeout: 3000 }).catch(() => {});
   check("the close button closes it", !(await p.$("[data-testid=viewer]")));
