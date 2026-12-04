@@ -68,7 +68,7 @@ button.picture { padding: 0; background: none; font: inherit; cursor: zoom-in; }
 .viewer { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 64px 72px 32px; background: oklch(0.16 0.01 70 / 0.82); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); cursor: zoom-out; animation: at-fade 0.18s ease both; }
 .viewerShut { animation: at-fade-out 0.17s ease both; }
 .viewerShut .viewerPicture { animation: at-zoom-out 0.17s ease both; }
-.viewerPicture { max-width: 100%; max-height: calc(100dvh - 96px); object-fit: contain; border-radius: 10px; box-shadow: 0 24px 70px oklch(0 0 0 / 0.45); cursor: default; animation: at-zoom 0.26s var(--ease-out) both; }
+.viewerPicture { max-width: 100%; max-height: calc(100dvh / var(--zoom, 1) - 96px); object-fit: contain; border-radius: 10px; box-shadow: 0 24px 70px oklch(0 0 0 / 0.45); cursor: default; animation: at-zoom 0.26s var(--ease-out) both; }
 .viewerBar { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 6px; padding: 12px 14px 12px 22px; color: oklch(0.96 0.005 70); cursor: default; }
 .viewerName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14.5px; }
 .viewerCount { margin-left: 10px; opacity: 0.65; }

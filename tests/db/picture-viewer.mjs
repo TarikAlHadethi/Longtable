@@ -18,6 +18,10 @@ const blue = path(stuff, "after.png");
 writeFileSync(red, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==", "base64"));
 writeFileSync(blue, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPj/HwADBwIAMCbHYQAAAABJRU5ErkJggg==", "base64"));
 
+// A picture taller than any window, as a before-and-after sheet is.
+const tall = path(stuff, "sheet.svg");
+writeFileSync(tall, '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1300"><rect width="1600" height="1300" fill="teal"/></svg>');
+
 const browser = await launch();
 try {
   const owner = await startTable(browser, `viewer-${run}@example.test`, "Pictures", "Maya");
@@ -64,6 +68,21 @@ try {
   await p.mouse.click(box.x, box.y);
   await sleep(300);
   check("a press on the picture itself keeps it open", !!(await p.$("[data-testid=viewer]")));
+  // On a wide screen the site scales itself up (body zoom 1.25): a tall picture still fits the window whole.
+  await p.click("[data-testid=viewer-close]");
+  await p.waitForSelector("[data-testid=viewer]", { state: "detached", timeout: 3000 }).catch(() => {});
+  await p.setViewportSize({ width: 1920, height: 1000 });
+  await p.setInputFiles("[data-testid=attach-input]", [tall]);
+  await p.fill("textarea", "a tall one");
+  await p.press("textarea", "Enter");
+  await p.waitForFunction(() => document.querySelectorAll("[data-testid=picture]").length === 3, null, { timeout: 20000 });
+  await sleep(500);
+  await p.click("[data-testid=picture] >> nth=2");
+  await p.waitForSelector("[data-testid=viewer] img");
+  await sleep(500);
+  // Measured against the viewer itself, which covers the window: both in the same units whatever the page's zoom.
+  const fit = await p.$eval("[data-testid=viewer]", (v) => { const o = v.getBoundingClientRect(); const r = v.querySelector("img").getBoundingClientRect(); return { top: r.top - o.top, bottom: o.bottom - r.bottom, left: r.left - o.left, right: o.right - r.right, z: Number(getComputedStyle(document.body).zoom) || 1 }; });
+  check("on a wide screen the whole picture is in the window", fit.z > 1 && fit.top >= 0 && fit.bottom >= 0 && fit.left >= 0 && fit.right >= 0, fit);
   await p.click("[data-testid=viewer-close]");
   await p.waitForSelector("[data-testid=viewer]", { state: "detached", timeout: 3000 }).catch(() => {});
   check("the close button closes it", !(await p.$("[data-testid=viewer]")));
