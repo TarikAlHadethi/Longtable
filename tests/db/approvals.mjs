@@ -231,6 +231,20 @@ try {
   const teamSees = await rest(tok.sam, `attachments?select=id&message_id=eq.${answerMsg}`);
   const clientSees = await rest(tok.elena, `attachments?select=id&message_id=eq.${answerMsg}`);
   check("the team sees it, a client does not", teamSees.body?.length === 1 && Array.isArray(clientSees.body) && clientSees.body.length === 0, { teamSees: teamSees.body, clientSees: clientSees.body });
+  // A question the AIs talked over is answered by the asker's own look, which carries the round: its files reach the
+  // answer too, while a part writing to the back room still waits for the round's answer.
+  const roundId = crypto.randomUUID();
+  const viewJob = sql(`insert into public.jobs (table_id, member_id, kind, chat_id, status, round) values ('${tableId}', '${mayaId}', 'view', '${chatId}', 'done', '${roundId}') returning id`).split(/\r?\n/)[0];
+  const lookJob = sql(`insert into public.jobs (table_id, member_id, kind, chat_id, status, round) values ('${tableId}', '${mayaId}', 'look', '${chatId}', 'done', '${roundId}') returning id`).split(/\r?\n/)[0];
+  const viewMsg = sql(`insert into public.messages (table_id, chat_id, member_id, body, by_ai, kind) values ('${tableId}', '${chatId}', '${mayaId}', 'My view.', true, 'view') returning id`).split(/\r?\n/)[0];
+  const lookMsg = sql(`insert into public.messages (table_id, chat_id, member_id, body, by_ai, kind) values ('${tableId}', '${chatId}', '${mayaId}', 'Before and after.', true, 'answer') returning id`).split(/\r?\n/)[0];
+  sql(`update public.jobs set result_message_id = '${viewMsg}' where id = '${viewJob}'`);
+  sql(`update public.jobs set result_message_id = '${lookMsg}' where id = '${lookJob}'`);
+  sql(`insert into public.attachments (table_id, member_id, path, name, kind, job_id) values ('${tableId}', '${mayaId}', '${tableId}/ai-${"1".repeat(32)}/a-before.png', 'before.png', 'image', '${lookJob}'), ('${tableId}', '${mayaId}', '${tableId}/ai-${"2".repeat(32)}/b-view.png', 'view.png', 'image', '${viewJob}')`);
+  const viewPlaced = (await anon("runner_attach_answer", { token: device.maya, job: viewJob })).body;
+  const lookPlaced = (await anon("runner_attach_answer", { token: device.maya, job: lookJob })).body;
+  const onLook = JSON.parse(sql(`select meta -> 'files' from public.messages where id = '${lookMsg}'`) || "[]");
+  check("a talked-over answer gets its own files and the round's, a view's message none", viewPlaced === 0 && lookPlaced === 2 && onLook.map((f) => f.name).sort().join() === "before.png,view.png", { viewPlaced, lookPlaced, onLook });
 
   // Text she pasted is marked where it sits, on her own message only, and reaches her AI marked.
   const pastedMsg = sql(`insert into public.messages (table_id, chat_id, member_id, body) values ('${tableId}', '${chatId}', '${mayaId}', 'see this: LOG LINE ONE') returning id`).split(/\r?\n/)[0];

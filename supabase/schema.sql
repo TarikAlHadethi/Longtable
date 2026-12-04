@@ -4023,6 +4023,7 @@ CREATE FUNCTION public.runner_attach_answer(token text, job uuid) RETURNS intege
 declare
   c public.connections := public.connection_for(token);
   j public.jobs;
+  answers boolean;
   files jsonb;
 begin
   select * into j from public.jobs where id = job and member_id = c.member_id;
@@ -4031,19 +4032,20 @@ begin
   end if;
   -- A part of a round (its work, a view, a review) writes to the back room: its files wait for the round's one answer,
   -- which takes the files of every part of the round.
-  if j.round is not null and j.kind <> 'combine' then
+  select m.kind <> 'view' into answers from public.messages m where m.id = j.result_message_id;
+  if j.round is not null and not coalesce(answers, false) then
     return 0;
   end if;
   select coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'name', a.name, 'mime', a.mime, 'size', a.size, 'path', a.path, 'kind', a.kind) order by a.created_at), '[]'::jsonb)
     into files from public.attachments a
    where a.message_id is null and a.table_id = j.table_id
-     and (a.job_id = j.id or (j.kind = 'combine' and j.round is not null and a.job_id in (select rj.id from public.jobs rj where rj.round = j.round)));
+     and (a.job_id = j.id or (j.round is not null and a.job_id in (select rj.id from public.jobs rj where rj.round = j.round)));
   if jsonb_array_length(files) = 0 then
     return 0;
   end if;
   update public.attachments a set message_id = j.result_message_id
    where a.message_id is null and a.table_id = j.table_id
-     and (a.job_id = j.id or (j.kind = 'combine' and j.round is not null and a.job_id in (select rj.id from public.jobs rj where rj.round = j.round)));
+     and (a.job_id = j.id or (j.round is not null and a.job_id in (select rj.id from public.jobs rj where rj.round = j.round)));
   update public.messages set meta = coalesce(meta, '{}'::jsonb) || jsonb_build_object('files', coalesce(meta -> 'files', '[]'::jsonb) || files)
    where id = j.result_message_id;
   return jsonb_array_length(files);

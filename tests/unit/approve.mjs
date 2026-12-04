@@ -132,6 +132,12 @@ const folder = await exchange("share_file", { path: work }, roots, "share_file")
 check("never a file from elsewhere, the person's own notes, a secret file or a folder", /Only a file from the folder/.test(outside) && /Only a file from the folder/.test(notes) && /never shares/.test(secret) && /not a file/.test(folder) && uploaded === null, { outside, notes, secret, folder });
 writeFileSync(join(work, "big.bin"), Buffer.alloc(16 * 1024 * 1024));
 check("never a file over 15 MB", /over 15 MB/.test(await exchange("share_file", { path: join(work, "big.bin") }, roots, "share_file")));
+// A picture it made in Longtable's own folder (beside the job) is not shared from there, and it is told to copy it.
+const ltHome = join(dir, "lthome");
+mkdirSync(join(ltHome, "side", "j1"), { recursive: true });
+writeFileSync(join(ltHome, "side", "j1", "shot.png"), "x");
+const inOwn = await exchange("share_file", { path: join(ltHome, "side", "j1", "shot.png") }, { ...roots, LONGTABLE_HOME: ltHome }, "share_file");
+check("a file in Longtable's own folder is not shared, and it is told to copy it into its folder", /copy it into the folder you work in/.test(inOwn) && uploaded === null, inOwn);
 // Watching a video from a link it found itself: only from the known video sites, only where the run says to put it.
 const notVideo = await exchange("watch_video", { url: "https://example.com/x" }, roots, "watch_video");
 check("a link that is not to a known video site is not fetched", /not a link to a video/.test(notVideo), notVideo);

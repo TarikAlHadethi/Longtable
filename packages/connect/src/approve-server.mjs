@@ -16,6 +16,7 @@ import { basename, delimiter, dirname, extname, join, resolve, sep } from "node:
 import { refused } from "./pointed.mjs";
 import { videoLinks, watchLink } from "./media.mjs";
 import { watchedLine } from "./extras.mjs";
+import { home } from "./store.mjs";
 import { client } from "./api.mjs";
 
 const NL = String.fromCharCode(10);
@@ -146,6 +147,11 @@ async function shareFile(path) {
   let st;
   try { st = statSync(where); } catch { return `There is no file at ${path}.`; }
   if (!st.isFile()) return "That is not a file: share one file at a time.";
+  // Longtable's own folders (what it laid beside the job, its sign-ins) are never shared as they are; a picture made
+  // there is shared by copying it into the folder it works in first.
+  const fold0 = (p) => (process.platform === "win32" ? p.toLowerCase() : p);
+  const own = realpathSync(home);
+  if (fold0(realpathSync(where)).startsWith(fold0(own.endsWith(sep) ? own : own + sep))) return "Files in Longtable's own folder are never shared from there. If you made it (a screenshot, a report), copy it into the folder you work in and share the copy.";
   if (refused(where) || refused(realpathSync(where))) return "That file is one Longtable never shares (keys, passwords, sign-ins). Say so instead.";
   // Only from the folder it works in (never the person's own notes laid beside it) or a screenshot it took: anything
   // else on the computer is never put in front of the team by a tool that does not ask.
