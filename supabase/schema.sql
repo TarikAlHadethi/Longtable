@@ -2965,6 +2965,7 @@ begin
         continue;
       end if;
       select coalesce(bool_or(char_length(m.body) >= 40
+                 or m.meta ? 'files'
                  or public.has_command(m.body) or m.body ~* '\?|@|\m(ai|ais|claude|claudes|chatgpt|gpt|gpts|codex|table|longtable)\M'
                  or regexp_replace(m.body, '^\s*((ok|okay|so|alright|right|and|also|now|yo|hey)[\s,.!]+)+', '', 'i') ~* '^\s*(can|could|would|will|please|pls|make|add|fix|change|update|remove|delete|build|write|check|look|why|how|what|where|when|which|who|should|is|are|does|do|did|implement|create|refactor|rename|move|review|explain|tell|show|find|lets|let''s|try|use|set|put|run|test|ship|revert|undo|continue|resume|pick|carry|keep|finish|retry|restart|redo|start|stop)\M'), false),
              coalesce(bool_or(m.body ~* '^\s*(yes|yeah|yep|no|nah|ok|okay|sure|go)\M'), false)
@@ -4119,7 +4120,10 @@ begin
 
   select coalesce(jsonb_agg(x order by x.created_at), '[]'::jsonb) into history from (
     -- Each message's id, and for an AI's answer the job that wrote it, so a session can tell what it already has.
-    select m.id, m.created_at, m.body, m.by_ai, m.kind = 'client' as client, case when m.kind = 'github' then 'GitHub' else mem.display_name end as name,
+    select m.id, m.created_at,
+           -- The listener sees what was attached to each message, by name, or a short "what about this" reads as nothing.
+           case when j.kind = 'listen' and m.meta ? 'files' then concat_ws(' ', nullif(m.body, ''), '[attached: ' || (select string_agg(f ->> 'name', ', ') from jsonb_array_elements(m.meta -> 'files') f) || ']') else m.body end as body,
+           m.by_ai, m.kind = 'client' as client, case when m.kind = 'github' then 'GitHub' else mem.display_name end as name,
            (select jj.id from public.jobs jj where jj.result_message_id = m.id limit 1) as job_id,
            m.meta -> 'pasted' as pasted
       from public.messages m join public.members mem on mem.id = m.member_id
@@ -4203,7 +4207,7 @@ begin
     -- The person runs their AI as their full Claude Code (their own rules, approvals on their screen), and only for
     -- their own request: a teammate's or a client's message never drives their full Claude Code.
     'full', coalesce(c.kind = 'claude' and c.full_claude and q.member_id = c.member_id and j.kind not in ('intro', 'combine'), false),
-    'question', q.body, 'question_pasted', q.meta -> 'pasted',
+    'question', case when j.kind = 'listen' and q.meta ? 'files' then concat_ws(' ', nullif(q.body, ''), '[attached: ' || (select string_agg(f ->> 'name', ', ') from jsonb_array_elements(q.meta -> 'files') f) || ']') else q.body end, 'question_pasted', q.meta -> 'pasted',
     'history', history,
     'views', views,
     'stage', j.stage,

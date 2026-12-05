@@ -38,6 +38,11 @@ const cases = [
   ["look", { ...base, people: solo, question: "booking page feels really slow on my phone" }],
   ["silent", { ...base, people: duo, question: "ok im heading out, talk tomorrow" }],
   ["silent", { ...base, people: duo, history: [{ name: "Sam", body: "i'll take the login page this week" }], question: "cool, i'll do the reminder emails then" }],
+  // A file attached is shown to the listener by name (runner_claim): "what ab this" with a document is asking.
+  ["look", { ...base, people: duo, question: "what ab this [attached: Notes For SAMS - CS.docx]" }],
+  ["look", { ...base, people: duo, question: "thoughts [attached: screenshot.png]" }],
+  ["silent", { ...base, people: duo, question: "sam heres the doc you asked for [attached: handover.docx]" }],
+  ["silent", { ...base, asker: "Sam", people: duo, history: [{ name: "Maya", body: "sam can you send me the logo" }], question: "here u go [attached: logo.png]" }],
   ["work", { ...base, people: solo, question: "make the book button green on the booking page" }],
   ["work", { ...base, people: solo, history: [{ name: "Maya", by_ai: true, body: "I can move the search box above the list if you want." }], question: "yes do it" }],
 ];
