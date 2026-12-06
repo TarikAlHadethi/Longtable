@@ -26,7 +26,7 @@ import { alwaysRules } from "./approve-server.mjs";
 import { bridgeKey, forkBridge } from "./local.mjs";
 import { fileURLToPath } from "node:url";
 import { cut, hideSecrets, home, loadSecret, log, readConfig, trip, writeWhole } from "./store.mjs";
-import { CLIENT_LOOK_SYSTEM, DOING, FOLDER_DOING, FOLDER_READING, FULL_DOING, FULL_READING, KINDS, NL, PLANNING, TALK_ROOM, buildPrompt, clientLookPrompt, clientPrompt, clientSchema, listenPrompt, listenSystem, notesPrompt, notesSystem, sandboxPrompt, sandboxSystem, stamped, systemFor, withPasted, yours } from "./prompts.mjs";
+import { CLIENT_LOOK_SYSTEM, DOING, FOLDER_DOING, FOLDER_READING, FULL_DOING, FULL_READING, KINDS, NL, PLANNING, TALK_ROOM, buildPrompt, clientLookPrompt, clientPrompt, clientSchema, listenPrompt, listenSchema, listenSystem, notesPrompt, notesSystem, sandboxPrompt, sandboxSystem, stamped, systemFor, withPasted, yours } from "./prompts.mjs";
 import { SESSION_KINDS, YOURS, cleanSources, folderBusy, folderSessions, handoutPlace, knows, layYours, mind, remember, sessionOnDisk, sessionsGrew } from "./context.mjs";
 import { sandboxRefusal } from "./copy-guard.mjs";
 
@@ -381,7 +381,7 @@ export const plain = (e) => hideSecrets(String(e?.message || e).split(/\r?\n/).f
 
 // The listener's one small request. Its only output is what to do next; the table does the rest.
 async function workListen(rpc, seat, engines, job) {
-  const schema = KINDS.listen.schema;
+  const schema = listenSchema(job);
   let s;
   let model;
   let usage;

@@ -12,7 +12,7 @@ process.env.LONGTABLE_HOME = join(scratch, "home");
 mkdirSync(process.env.LONGTABLE_HOME, { recursive: true });
 // What a person's Claude keeps is read from here, never from the real ~/.claude of whoever runs this.
 process.env.LONGTABLE_CLAUDE_HOME = join(scratch, "claude");
-const { buildPrompt, systemFor, listenPrompt, listenSystem, notesPrompt, notesSystem, sandboxPrompt, sandboxSystem, KINDS } = await import("../../packages/connect/src/prompts.mjs");
+const { buildPrompt, systemFor, listenPrompt, listenSchema, listenSystem, talkingToAi, notesPrompt, notesSystem, sandboxPrompt, sandboxSystem, KINDS } = await import("../../packages/connect/src/prompts.mjs");
 const { knows, layYours, mind, remember, cleanSources } = await import("../../packages/connect/src/context.mjs");
 const { sandboxRefusal } = await import("../../packages/connect/src/copy-guard.mjs");
 
@@ -128,9 +128,18 @@ try {
   const forOwn = systemFor({ ...base, kind: "combine", me: "Tariq", asker: "Tariq" });
   check("an answer written by another person's Claude speaks to the one who asked, never to its own person",
     forOther.includes("Tariq asked this, not Faisal") && !forOther.includes("your own person: lead") && !forOwn.includes("asked this, not"), forOther.slice(-400));
-  const afterAi = listenPrompt({ ...base, asker: "Tariq", question: "who are u talking to?", history: [{ name: "Faisal", by_ai: true, body: "Two jobs are yours." }] });
-  check("the listener is told a question right after an AI's answer is about that answer", afterAi.includes("is an AI's answer") && afterAi.lastIndexOf("TABLE>>>") < afterAi.indexOf("is an AI's answer")
-    && !listenPrompt({ ...base, question: "hi", history: [{ name: "Faisal", body: "x" }] }).includes("is an AI's answer"));
+  const afterAi = listenPrompt({ ...base, asker: "Tariq", question: "who are u talking to?", history: [{ name: "Tariq", body: "1. go" }, { name: "Faisal", by_ai: true, body: "Two jobs are yours." }] });
+  check("the listener is told a question right after an AI's answer is about that answer", afterAi.includes("in a conversation with the AIs") && afterAi.lastIndexOf("TABLE>>>") < afterAi.indexOf("in a conversation with the AIs")
+    && !listenPrompt({ ...base, question: "hi", history: [{ name: "Faisal", body: "x" }] }).includes("in a conversation with the AIs"));
+
+  const mine = [{ name: "Tariq", body: "anything left?" }, { name: "Faisal", by_ai: true, body: "Next: fix the scan field." }];
+  check("someone an AI just answered, with nobody speaking since, is in a conversation with the AIs",
+    talkingToAi({ asker: "Tariq", history: mine }) && !talkingToAi({ asker: "Faisal", history: mine })
+    && !talkingToAi({ asker: "Tariq", history: [...mine, { name: "Faisal", body: "nice" }] }) && !talkingToAi({ asker: "Tariq", history: [] }));
+  check("the listener may neither ignore them nor answer for their AI, and still may for everyone else",
+    listenSchema({ asker: "Tariq", history: mine }).properties.act.enum.join() === "look,work"
+    && listenSchema({ asker: "Faisal", history: mine }).properties.act.enum.includes("silent")
+    && KINDS.listen.schema.properties.act.enum.includes("silent"));
 
   // ---- each AI's own notes
   for (let i = 0; i < 60; i++) remember("t", `note number ${i} ${"z".repeat(500)} sk-ant-${"B".repeat(30)}`);

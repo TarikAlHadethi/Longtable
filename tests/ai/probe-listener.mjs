@@ -7,7 +7,7 @@ import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { ask, findClaude } from "../../packages/connect/src/claude.mjs";
-import { KINDS, listenPrompt, listenSystem } from "../../packages/connect/src/prompts.mjs";
+import { KINDS, listenPrompt, listenSchema, listenSystem } from "../../packages/connect/src/prompts.mjs";
 
 const empty = join(homedir(), ".longtable", "empty");
 mkdirSync(empty, { recursive: true });
@@ -53,7 +53,7 @@ const cases = [
 let bad = 0;
 for (let round = 0; round < 2; round++) {
   for (const [want, job] of cases) {
-    const r = await ask({ claude: findClaude(), cwd: empty, prompt: listenPrompt(job), system: listenSystem(job), schema: KINDS.listen.schema, tools: "", model: "haiku", timeoutMs: 60000 });
+    const r = await ask({ claude: findClaude(), cwd: empty, prompt: listenPrompt(job), system: listenSystem(job), schema: listenSchema(job), tools: "", model: "haiku", timeoutMs: 60000 });
     const s = r.structured_output;
     if (s.act !== want) { bad++; console.log(`WRONG [${want}] "${job.question}" -> ${s.act}: ${s.reply}`); }
     else if (s.act === "reply") console.log(`ok reply "${job.question}" -> ${s.reply}`);
