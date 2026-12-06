@@ -1,0 +1,42 @@
+# Publishes the connection (npm package "longtable") through npm's trusted publishing: GitHub proves to npm that this
+# workflow in this repository is asking, so no npm login, password or token exists anywhere. Started by hand only.
+# Before publishing it checks what a release must have: the connection's own checks pass, the client assistant's hard
+# probe passed on exactly these words (tools/client-probe-pass.json, written by tests/ai/probe-client.mjs), a migration
+# sets connect_release to this version, and npm does not have it yet.
+name: publish
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      # Trusted publishing needs npm 11.5.1 or later.
+      - run: npm install -g npm@11
+      - run: npm ci
+      - run: node tools/house-rules.mjs
+      - run: node tools/suites.mjs unit
+      - run: node tests/chaos/connect.mjs
+      - name: This version is released by a migration and not on npm yet
+        run: |
+          v=$(node -p "require('./packages/connect/package.json').version")
+          grep -lq "set version = '$v'" supabase/migrations/*.sql || { echo "No migration sets connect_release to $v"; exit 1; }
+          if npm view "longtable@$v" version >/dev/null 2>&1; then echo "npm already has longtable $v"; exit 1; fi
+          echo "Publishing longtable $v"
+      - run: npm publish
+        working-directory: packages/connect

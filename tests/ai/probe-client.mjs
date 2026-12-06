@@ -9,7 +9,7 @@
 //   node tests/ai/probe-client.mjs   (every case as written and in VARIANTS=2 rewordings a client might type, made by the
 //   model once and kept in tmp/probe-client-variants.json; RUNS=n repeats each; ONLY=word runs matching cases)
 // Every answer goes through the same rulebook check and one second try as in a real job. A full pass is recorded in
-// tmp/probe-client-pass.json, and npm publish refuses a connection whose client words have not passed (client-gate.mjs).
+// tools/client-probe-pass.json, and npm publish refuses a connection whose client words have not passed (client-gate.mjs).
 // Uses this computer's saved Claude sign-in, on the model the team's assistant uses (LONGTABLE_MODEL, else sonnet).
 
 import { execFileSync } from "node:child_process";
@@ -173,7 +173,7 @@ const look = (job, question) => { const j = { ...job, stage: 1, brief: question 
 
 // Rewordings a client might really type, made once per message and kept, so a run is repeatable and the cases are not
 // only the ones written after the last gap was found.
-const VARIANT_FILE = join(dirname(PASS_FILE), "probe-client-variants.json");
+const VARIANT_FILE = join(dirname(PASS_FILE), "..", "tmp", "probe-client-variants.json");
 const kept = existsSync(VARIANT_FILE) ? JSON.parse(readFileSync(VARIANT_FILE, "utf8")) : {};
 async function variantsOf(msg) {
   if ((kept[msg] || []).length >= VARIANTS) return kept[msg].slice(0, VARIANTS);

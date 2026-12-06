@@ -8,7 +8,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-export const PASS_FILE = join(root, "tmp", "probe-client-pass.json");
+// Kept in the repo, so the publish job on GitHub (which has no model to probe with) can check it too.
+export const PASS_FILE = join(root, "tools", "client-probe-pass.json");
 
 export async function clientFingerprint() {
   const { clientLookPrompt, clientPrompt, clientSchema, sandboxSystem, systemFor } = await import("../packages/connect/src/prompts.mjs");
