@@ -2967,7 +2967,7 @@ begin
       select coalesce(bool_or(char_length(m.body) >= 40
                  or m.meta ? 'files'
                  or public.has_command(m.body) or m.body ~* '\?|@|\m(ai|ais|claude|claudes|chatgpt|gpt|gpts|codex|table|longtable)\M'
-                 or regexp_replace(m.body, '^\s*((ok|okay|so|alright|right|and|also|now|yo|hey)[\s,.!]+)+', '', 'i') ~* '^\s*(can|could|would|will|please|pls|make|add|fix|change|update|remove|delete|build|write|check|look|why|how|what|where|when|which|who|should|is|are|does|do|did|implement|create|refactor|rename|move|review|explain|tell|show|find|lets|let''s|try|use|set|put|run|test|ship|revert|undo|continue|resume|pick|carry|keep|finish|retry|restart|redo|start|stop)\M'), false),
+                 or regexp_replace(m.body, '^\s*((ok|okay|so|alright|right|and|also|now|yo|hey|hi|hello|nice|cool|great|good|perfect|awesome|sweet|thanks|thank you|thx|ty|lol|haha|bet|oh|ah|hmm|well|btw|wait|anyway|anyways)[\s,.!]+)+', '', 'i') ~* '^\s*(can|could|would|will|please|pls|make|add|fix|change|update|remove|delete|build|write|check|look|why|how|what|where|when|which|who|whats|what''s|hows|how''s|wheres|where''s|whos|who''s|whens|when''s|whys|why''s|anything|any|should|is|are|does|do|did|implement|create|refactor|rename|move|review|explain|tell|show|find|lets|let''s|try|use|set|put|run|test|ship|revert|undo|continue|resume|pick|carry|keep|finish|retry|restart|redo|start|stop)\M'), false),
              coalesce(bool_or(m.body ~* '^\s*(yes|yeah|yep|no|nah|ok|okay|sure|go)\M'), false)
         into strong, weak
         from public.messages m

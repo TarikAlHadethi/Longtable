@@ -59,6 +59,11 @@ try {
   check("the AIs named in the plural are heard", hello.heard, hello);
   const carry = await said("ok pick up where u left off");
   check("carrying on after a stop is heard", carry.heard, carry);
+  // 6 Dec 2026, live: a question behind "nice", with "whats" run together.
+  const nice = await said("nice so whats left for either of us");
+  check("a question after nice, with whats, is heard", nice.heard, nice);
+  const cool = await said("cool thanks, hows the build doing");
+  check("a question after cool thanks, with hows, is heard", cool.heard, cool);
   const ok = await said("ok");
   check("a plain ok is still not heard on its own", !ok.heard, ok);
   const chat = await said("lol nice");

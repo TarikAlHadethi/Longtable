@@ -31,8 +31,8 @@ function SaidSoFar({ said }: { said: { at: string; text: string }[] }) {
 const hasCommand = (body: string) => /^\s*\/[A-Za-z]/.test(body) || /\s\/[A-Za-z][A-Za-z0-9:_-]*([\s.,!?;:]|$)/.test(body);
 const AI_NAMED = /\b(ai|ais|claude|claudes|chatgpt|gpt|gpts|codex|table|longtable)\b/i;
 // A request word, read after a leading "ok", "so", "also" and the like ("ok pick up where you left off").
-const FILLER = /^\s*((ok|okay|so|alright|right|and|also|now|yo|hey)[\s,.!]+)+/i;
-const ASKS = /^\s*(can|could|would|will|please|pls|make|add|fix|change|update|remove|delete|build|write|check|look|why|how|what|where|when|which|who|should|is|are|does|do|did|implement|create|refactor|rename|move|review|explain|tell|show|find|lets|let's|try|use|set|put|run|test|ship|revert|undo|continue|resume|pick|carry|keep|finish|retry|restart|redo|start|stop)\b/i;
+const FILLER = /^\s*((ok|okay|so|alright|right|and|also|now|yo|hey|hi|hello|nice|cool|great|good|perfect|awesome|sweet|thanks|thank you|thx|ty|lol|haha|bet|oh|ah|hmm|well|btw|wait|anyway|anyways)[\s,.!]+)+/i;
+const ASKS = /^\s*(can|could|would|will|please|pls|make|add|fix|change|update|remove|delete|build|write|check|look|why|how|what|where|when|which|who|whats|what's|hows|how's|wheres|where's|whos|who's|whens|when's|whys|why's|anything|any|should|is|are|does|do|did|implement|create|refactor|rename|move|review|explain|tell|show|find|lets|let's|try|use|set|put|run|test|ship|revert|undo|continue|resume|pick|carry|keep|finish|retry|restart|redo|start|stop)\b/i;
 
 // The table thinking, from the moment someone says something it will hear until its reply or an AI's own work line
 // takes over, so a reply on its way is never a blank. "Will hear" is the server's own free check (listen_now), mirrored:
