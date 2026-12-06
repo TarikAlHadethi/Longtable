@@ -124,6 +124,14 @@ try {
   check("the listener's and every kind's system text is far under a command line's limit",
     [listenSystem(base), systemFor({ ...base, kind: "client" }), systemFor({ ...base, kind: "view", packed: true }), systemFor({ ...base, kind: "plan" })].every((s) => s.length < 4000));
 
+  const forOther = systemFor({ ...base, kind: "combine", me: "Faisal", asker: "Tariq" });
+  const forOwn = systemFor({ ...base, kind: "combine", me: "Tariq", asker: "Tariq" });
+  check("an answer written by another person's Claude speaks to the one who asked, never to its own person",
+    forOther.includes("Tariq asked this, not Faisal") && !forOther.includes("your own person: lead") && !forOwn.includes("asked this, not"), forOther.slice(-400));
+  const afterAi = listenPrompt({ ...base, asker: "Tariq", question: "who are u talking to?", history: [{ name: "Faisal", by_ai: true, body: "Two jobs are yours." }] });
+  check("the listener is told a question right after an AI's answer is about that answer", afterAi.includes("is an AI's answer") && afterAi.lastIndexOf("TABLE>>>") < afterAi.indexOf("is an AI's answer")
+    && !listenPrompt({ ...base, question: "hi", history: [{ name: "Faisal", body: "x" }] }).includes("is an AI's answer"));
+
   // ---- each AI's own notes
   for (let i = 0; i < 60; i++) remember("t", `note number ${i} ${"z".repeat(500)} sk-ant-${"B".repeat(30)}`);
   remember("t", "short");

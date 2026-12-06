@@ -33,6 +33,8 @@ const cases = [
   ["look", { ...base, asker: "Sam", people: duo, history: [{ name: "Sam", body: "can i not turn enable data api off, just incase" }, { name: "Maya", by_ai: true, body: "Yes, leave it on. Nothing breaks either way. The errors are noise in the log, not a fault." }], question: "because when we handover the system later to the department they might need that on for some reason" }],
   ["look", { ...base, people: solo, history: [{ name: "Maya", by_ai: true, body: "Use Postgres's own full-text search for this; no extra service needed." }], question: "but we might move off postgres next year" }],
   ["silent", { ...base, people: duo, history: [{ name: "Maya", by_ai: true, body: "The reminder text goes out at 6 pm the day before." }], question: "lol nice" }],
+  ["look", { ...base, people: duo, history: [{ name: "Maya", body: "1. go 2. check 3. until he makes an account" }, { name: "Sam", by_ai: true, body: "Nothing is finished yet. Two jobs are yours: send the invite and check the preview. Maya's answers were go and check." }], question: "who are u talking to?" }],
+  ["look", { ...base, people: duo, history: [{ name: "Maya", by_ai: true, body: "Turn the cache off for the preview build." }], question: "wait what do you mean by that" }],
   ["look", { ...base, people: duo, question: "the vercel build keeps failing since this morning" }],
   ["look", { ...base, people: duo, question: "not sure how we should handle the handover to the department" }],
   ["look", { ...base, people: solo, question: "booking page feels really slow on my phone" }],
