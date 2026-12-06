@@ -35,6 +35,8 @@ const cases = [
   ["silent", { ...base, people: duo, history: [{ name: "Maya", by_ai: true, body: "The reminder text goes out at 6 pm the day before." }], question: "lol nice" }],
   ["look", { ...base, people: duo, history: [{ name: "Maya", body: "1. go 2. check 3. until he makes an account" }, { name: "Sam", by_ai: true, body: "Nothing is finished yet. Two jobs are yours: send the invite and check the preview. Maya's answers were go and check." }], question: "who are u talking to?" }],
   ["look", { ...base, people: duo, history: [{ name: "Maya", by_ai: true, body: "Turn the cache off for the preview build." }], question: "wait what do you mean by that" }],
+  ["work", { ...base, people: duo, history: [{ name: "Maya", body: "anything left for me or sam?" }, { name: "Maya", by_ai: true, body: "Next:\n1. Fix the booking page's code field: typed text searches on Enter. The cause is in components/scanner.tsx.\n2. Merge Sam's note first.\nYou: change the test account's password." }], question: "go" }],
+  ["work", { ...base, people: solo, history: [{ name: "Maya", by_ai: true, body: "The reminder text is sent twice because the job runs on two servers. Moving it to one queue fixes it." }], question: "ok do it" }],
   ["look", { ...base, people: duo, question: "the vercel build keeps failing since this morning" }],
   ["look", { ...base, people: duo, question: "not sure how we should handle the handover to the department" }],
   ["look", { ...base, people: solo, question: "booking page feels really slow on my phone" }],

@@ -274,7 +274,7 @@ export function listenPrompt(job) {
   return ["<<<TABLE", fenced(inert([facts(job), "", `Work the AIs have taken on lately:${NL}${tasks || "(none)"}`, "", before || "(nothing earlier)", `${job.asker}: ${short(withPasted(job.question, job.question_pasted), 6000)}`,
     ...(job.command ? ["", `That message runs ${job.asker}'s own AI command /${job.command.name}${job.command.about ? `, which is for: ${job.command.about}` : ""}. Running a command is asking for it to be done: choose look, or work when the command is about changing the project. Never silent, never reply.`] : [])].join(NL))), "TABLE>>>",
     // A question right after an AI's answer is nearly always about that answer, which only its writer can explain.
-    ...(job.history?.at(-1)?.by_ai ? ["", `The message before ${job.asker}'s is an AI's answer. If ${job.asker} is asking about that answer (who it was talking to, what it meant, why it said it), that is look, never reply.`] : [])].join(NL);
+    ...(job.history?.at(-1)?.by_ai ? ["", `The message before ${job.asker}'s is an AI's answer. If ${job.asker} is asking about that answer (who it was talking to, what it meant, why it said it), that is look, never reply. A short go-ahead to it (go, do it, yes, go ahead, ok do that, start) is never silent: it is work on what that answer said to do next, or look when it named nothing to change.`] : [])].join(NL);
 }
 export function listenSystem(job) {
   return [
