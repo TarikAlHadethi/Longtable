@@ -22,7 +22,8 @@ export async function clientFingerprint() {
   const parts = shapes.flatMap((j) => [clientPrompt(j), systemFor(j), JSON.stringify(clientSchema(j)), clientLookPrompt({ ...j, stage: 1, brief: "B" }),
     JSON.stringify(clientFields(j, { look: true }))]);
   parts.push(sandboxSystem({ client: "C", table_name: "T" }));
-  parts.push(readFileSync(join(root, "packages/connect/src/client-rules.mjs"), "utf8"));
+  // Line endings differ between a Windows checkout and GitHub's Linux one; the words are what count.
+  parts.push(readFileSync(join(root, "packages/connect/src/client-rules.mjs"), "utf8").replace(/\r\n/g, "\n"));
   return createHash("sha256").update(parts.join("\u0000")).digest("hex");
 }
 
