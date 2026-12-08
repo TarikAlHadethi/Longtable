@@ -684,6 +684,7 @@ async function work(rpc, seat, engines, raw) {
     const cmd = job.command?.mine ? loadCommand(seat, job.question) : null;
     if (cmd) log(`job ${job.job_id}: running their /${cmd.name}`);
     files = !full && seat.kind === "claude" && ["look", "answer", "work", "combine"].includes(job.kind) ? await lockedFiles(rpc, seat, job, dir) : null;
+    if (files) log(`job ${job.job_id}: can make PDFs and put files on its answer`);
     if (full) { if (seat.source && !folder) neverCommit(seat.table_id, YOURS); fullRun = await fullSetup(rpc, seat, job, !!folder, dir, join(handed, YOURS, "watched")); log(`job ${job.job_id}: running as their full Claude Code in ${folder ? "their own folder" : opened.dir}`); }
     const before = folder ? folderState(folder) : null;
     // Their own Claude Code is at work in the same folder right now: said to both, never stopped.
@@ -850,7 +851,8 @@ async function fullSetup(rpc, seat, job, inFolder = false, workDir = null, watch
 // connection cannot give it a job key (full Claude Code switched off).
 async function lockedFiles(rpc, seat, job, workDir) {
   let key;
-  try { key = await rpc("runner_job_key", { token: seat.token, job: job.job_id }); } catch { return null; }
+  try { key = await rpc("runner_job_key", { token: seat.token, job: job.job_id }); }
+  catch (e) { log(`job ${job.job_id}: no PDFs or files on its answer this time: ${String(e.message || e).slice(0, 160)}`); return null; }
   const dir = join(home, "tmp");
   mkdirSync(dir, { recursive: true });
   const mcp = join(dir, `mcp-${String(job.job_id).replace(/[^a-f0-9-]/gi, "")}.json`);
