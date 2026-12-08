@@ -54,6 +54,7 @@ export function whyOf(tool, input) {
   if (said) return said.slice(0, 1000);
   const file = String(i.file_path || i.notebook_path || "").split(/[\\/]/).pop();
   if (["Edit", "Write", "MultiEdit", "NotebookEdit"].includes(tool) && file) return `Change ${file}`;
+  if (tool === "share_file" && i.file) return `Put ${String(i.file).split(/[\\/]/).pop()} on its answer for the team`;
   return null;
 }
 
@@ -137,7 +138,7 @@ async function askPerson(question, options) {
 // A file or picture for its answer, as Claude in the app can send one: uploaded into the table's attachments (only into
 // this job's own place) and shown on the answer. Never a secret file Longtable would refuse to open, never a folder,
 // never over 15 MB.
-const SHARE_ABOUT = "Put a file or a picture into your answer, the way you would send one in the Claude app: a screenshot you took, a spreadsheet or report you made. Give its path; it shows on your answer in Longtable for the team. Never keys or secret files.";
+const SHARE_ABOUT = "Put a file or a picture into your answer, the way you would send one in the Claude app: a screenshot you took, a spreadsheet or report you made. Give its path; it shows on your answer in Longtable for the team. A file outside the folder you work in (one you made in a temporary folder, say) is shown to your person first and goes on only if they say yes. Never keys or secret files.";
 const MIME = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
   ".pdf": "application/pdf", ".csv": "text/csv", ".txt": "text/plain", ".md": "text/markdown", ".json": "application/json", ".html": "text/html",
   ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -153,13 +154,15 @@ async function shareFile(path) {
   const own = realpathSync(home);
   if (fold0(realpathSync(where)).startsWith(fold0(own.endsWith(sep) ? own : own + sep))) return "Files in Longtable's own folder are never shared from there. If you made it (a screenshot, a report), copy it into the folder you work in and share the copy.";
   if (refused(where) || refused(realpathSync(where))) return "That file is one Longtable never shares (keys, passwords, sign-ins). Say so instead.";
-  // Only from the folder it works in (never the person's own notes laid beside it) or a screenshot it took: anything
-  // else on the computer is never put in front of the team by a tool that does not ask.
+  // From the folder it works in or a screenshot it took, as it is. Anything else on the computer (a PDF it rendered in a
+  // temporary folder, a file elsewhere) goes in front of the team only once the person says yes to that file.
   const real = realpathSync(where);
   const fold = (p) => (process.platform === "win32" ? p.toLowerCase() : p);
   const roots = String(process.env.LT_SHARE_ROOTS || "").split(delimiter).filter(Boolean).map((r) => { try { return realpathSync(r); } catch { return resolve(r); } });
-  if (!roots.some((r) => fold(real).startsWith(fold(r.endsWith(sep) ? r : r + sep))) || /[\\/]\.longtable-yours([\\/]|$)/.test(real)) {
-    return "Only a file from the folder you work in, or a screenshot you took, can go on your answer. Say where the file is instead.";
+  if (/[\\/]\.longtable-yours([\\/]|$)/.test(real)) return "Those are your person's own notes laid beside the job: they are never shared.";
+  if (!roots.some((r) => fold(real).startsWith(fold(r.endsWith(sep) ? r : r + sep)))) {
+    const asked = await decide("share_file", { file: real });
+    if (asked.behavior !== "allow") return asked.message;
   }
   if (st.size > 15 * 1024 * 1024) return "That file is over 15 MB, too big to put in the answer. Say where it is instead.";
   const name = basename(where).replace(/[^\w.\- ()]/g, "_").slice(0, 120) || "file";

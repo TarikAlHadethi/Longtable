@@ -125,11 +125,18 @@ const roots = { LT_SHARE_ROOTS: work };
 const ok = await exchange("share_file", { path: join(work, "report.csv") }, roots, "share_file");
 check("a file from the folder it works in goes on its answer, into its own job's place", /report\.csv is on your answer/.test(ok) && /\/storage\/v1\/object\/attachments\/t1\/ai-a{32}\/.+-report\.csv$/.test(uploaded || "") && attached?.name === "report.csv", { ok, uploaded, attached });
 uploaded = null;
+// A file from elsewhere (a PDF rendered in a temporary folder) is asked about first: no, and it stays; yes, and it goes.
+answer = "denied"; asked = null;
 const outside = await exchange("share_file", { path: join(dir, "elsewhere.txt") }, roots, "share_file");
+check("a file from elsewhere is shown to the person first, and a no keeps it off", asked?.tool === "share_file" && /elsewhere\.txt on its answer/.test(asked?.why || "") && /said no/.test(outside) && uploaded === null, { asked, outside });
+answer = "allowed";
+const outsideYes = await exchange("share_file", { path: join(dir, "elsewhere.txt") }, roots, "share_file");
+check("and a yes puts it on the answer", /elsewhere\.txt is on your answer/.test(outsideYes) && /elsewhere\.txt$/.test(uploaded || ""), outsideYes);
+uploaded = null;
 const notes = await exchange("share_file", { path: join(work, ".longtable-yours", "recent-conversation.md") }, roots, "share_file");
 const secret = await exchange("share_file", { path: join(work, ".env") }, roots, "share_file");
 const folder = await exchange("share_file", { path: work }, roots, "share_file");
-check("never a file from elsewhere, the person's own notes, a secret file or a folder", /Only a file from the folder/.test(outside) && /Only a file from the folder/.test(notes) && /never shares/.test(secret) && /not a file/.test(folder) && uploaded === null, { outside, notes, secret, folder });
+check("never the person's own notes, a secret file or a folder", /own notes/.test(notes) && /never shares/.test(secret) && /not a file/.test(folder) && uploaded === null, { notes, secret, folder });
 writeFileSync(join(work, "big.bin"), Buffer.alloc(16 * 1024 * 1024));
 check("never a file over 15 MB", /over 15 MB/.test(await exchange("share_file", { path: join(work, "big.bin") }, roots, "share_file")));
 // A picture it made in Longtable's own folder (beside the job) is not shared from there, and it is told to copy it.
