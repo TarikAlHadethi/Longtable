@@ -1,0 +1,29 @@
+/* A PDF in Longtable's own window: its pages on the paper colour, centred, each a white sheet. */
+.name { cursor: default; }
+.name:hover { background: none; }
+.pages { font-size: 13px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.zoom { display: inline-flex; align-items: center; gap: 2px; }
+.percent { min-width: 46px; text-align: center; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.scroll { flex: 1; min-width: 0; overflow: auto; background: var(--paper); padding: 24px; display: flex; flex-direction: column; align-items: center; gap: 18px; }
+.page {
+  position: relative; flex: none; background: white; border-radius: 6px; overflow: hidden;
+  box-shadow: 0 1px 2px oklch(0.2 0.01 70 / 0.06), 0 10px 30px oklch(0.2 0.01 70 / 0.08); animation: lt-fade 0.25s ease both;
+}
+.canvas { display: block; width: 100%; height: 100%; }
+
+/* The page's words, laid invisibly over it so they can be picked and copied: pdf.js's own text layer rules. */
+.text {
+  color-scheme: only light; position: absolute; inset: 0; overflow: clip; opacity: 1; line-height: 1; text-align: initial;
+  letter-spacing: normal; word-spacing: normal; text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; z-index: 0;
+  --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+.text :global(span), .text :global(br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; user-select: text; }
+.text > :global(:not(.markedContent)), .text :global(.markedContent span:not(.markedContent)) {
+  z-index: 1; --font-height: 0; font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1; --rotate: 0deg; transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+.text :global(.markedContent) { display: contents; }
+.text :global(span)::selection { background: color-mix(in oklch, var(--sage) 35%, transparent); }
+.text :global(.endOfContent) { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; user-select: none; }
+
+@media (max-width: 640px) { .scroll { padding: 12px; gap: 12px; } .pages { display: none; } }

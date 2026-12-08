@@ -8,6 +8,7 @@ import { createPortal } from "react-dom";
 import { useClosing } from "@/components/use-escape";
 import { Chevron, Cross as CloseIcon, DownloadIcon, External } from "@/components/icons";
 import { FRAME_SANDBOX, frameDoc } from "@/lib/page-frame.mjs";
+import { PdfWindow } from "./pdf-window";
 import s from "./attach.module.css";
 
 // Things attached to a message before it is sent: pictures, files, video, a voice note. They are uploaded when the
@@ -286,9 +287,11 @@ export function Files({ supabase, files }: { supabase: SupabaseClient; files?: F
   const list = files ?? [];
   const at = useShown(supabase, list);
   const [open, setOpen] = useState<number | null>(null);
+  const [pdf, setPdf] = useState<FileRef | null>(null);
   if (!list.length) return null;
-  // Everything that can be read on the site opens there, in one viewer the arrows go through.
-  const pictures = list.filter((f) => shownAs(f) !== null);
+  // Everything that can be read on the site opens there: a PDF in its own window, like a handout; pictures, pages and
+  // text in one viewer the arrows go through.
+  const pictures = list.filter((f) => { const as = shownAs(f); return as !== null && as !== "pdf"; });
   return (
     <div className={s.files} data-testid="files">
       {list.map((f) => {
@@ -304,7 +307,7 @@ export function Files({ supabase, files }: { supabase: SupabaseClient; files?: F
           </div>
         );
         if (shownAs(f)) return (
-          <button key={f.id} type="button" className={s.file} onClick={() => setOpen(pictures.indexOf(f))} aria-label={`Open ${f.name}`} data-testid="file-open">
+          <button key={f.id} type="button" className={s.file} onClick={() => (shownAs(f) === "pdf" ? setPdf(f) : setOpen(pictures.indexOf(f)))} aria-label={`Open ${f.name}`} data-testid="file-open">
             <span className={s.fileName}>{f.name}</span>
             <span className={s.fileSize}>{bytes(f.size)}</span>
           </button>
@@ -316,6 +319,7 @@ export function Files({ supabase, files }: { supabase: SupabaseClient; files?: F
           </a>
         );
       })}
+      {pdf && at(pdf.path) && <PdfWindow url={at(pdf.path)!} saveUrl={downloading(at(pdf.path)!, pdf.name)} name={pdf.name} onClose={() => setPdf(null)} />}
       {open !== null && pictures[open] && (
         <Viewer pictures={pictures} at={at} index={open} onPick={setOpen} onClose={() => setOpen(null)} />
       )}
@@ -323,7 +327,7 @@ export function Files({ supabase, files }: { supabase: SupabaseClient; files?: F
   );
 }
 
-// How a file opens on the site: a picture zooms, a PDF shows in the browser's own reader, a page runs in the locked frame
+// How a file opens on the site: a picture zooms, a PDF opens in its own window (pdf-window.tsx), a page runs in the locked frame
 // handouts use, and text reads as text. Anything else (a Word file, a zip) is saved instead.
 const TEXT = /\.(txt|md|markdown|csv|tsv|json|log|ya?ml|xml|ini|toml|sql|js|mjs|cjs|ts|tsx|jsx|py|rb|go|rs|java|c|h|cpp|cs|php|sh|ps1|css|scss)$/i;
 export function shownAs(f: { name: string; mime: string; kind: FileRef["kind"] }): "image" | "pdf" | "page" | "text" | null {
@@ -357,7 +361,6 @@ function Opened({ f, url }: { f: FileRef; url: string }) {
   const { text, failed } = useText(as === "page" || as === "text" ? url : null);
   const [key] = useState(() => crypto.randomUUID());
   if (as === "image") return <Zoomable key={f.path} url={url} name={f.name} />;
-  if (as === "pdf") return <iframe key={f.path} className={s.viewerSheet} src={url} title={f.name} data-testid="viewer-pdf" onClick={(e) => e.stopPropagation()} />;
   if (failed) return <p className={s.viewerNote} onClick={(e) => e.stopPropagation()}>This file could not be opened here. Save it or open it in the browser.</p>;
   if (text === null) return <p className={s.viewerNote}>Opening...</p>;
   if (as === "page") return <iframe key={f.path} className={s.viewerSheet} sandbox={FRAME_SANDBOX} srcDoc={frameDoc(text, { key, me: "" })} referrerPolicy="no-referrer" title={f.name} data-testid="viewer-page" onClick={(e) => e.stopPropagation()} />;
