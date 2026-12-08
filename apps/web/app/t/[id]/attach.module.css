@@ -71,6 +71,11 @@ button.picture { padding: 0; background: none; font: inherit; cursor: zoom-in; }
 .viewerPicture { max-width: 100%; max-height: calc(100dvh / var(--zoom, 1) - 96px); object-fit: contain; border-radius: 10px; box-shadow: 0 24px 70px oklch(0 0 0 / 0.45); cursor: zoom-in; touch-action: none; user-select: none; transition: transform 0.28s var(--ease-out); animation: at-zoom 0.26s var(--ease-out) backwards; }
 .viewerPicture[data-state=zoomed] { cursor: zoom-out; }
 .viewerPicture[data-state=dragging] { cursor: grabbing; transition: none; }
+.viewerSheet { width: min(1000px, 100%); height: calc(100dvh / var(--zoom, 1) - 96px); border: 0; border-radius: 10px; background: #fff; box-shadow: 0 24px 70px oklch(0 0 0 / 0.45); animation: at-zoom 0.26s var(--ease-out) backwards; }
+.viewerText { overflow: auto; padding: 28px 32px; color: oklch(0.25 0.01 70); font-size: 14.5px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; cursor: text; user-select: text; }
+.viewerNote { color: oklch(0.96 0.005 70); font-size: 15px; }
+.viewerShut .viewerSheet { animation: at-zoom-out 0.17s ease both; }
+button.file { font: inherit; cursor: pointer; text-align: left; }
 .viewerBar { position: absolute; z-index: 1; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 6px; padding: 12px 14px 12px 22px; color: oklch(0.96 0.005 70); cursor: default; }
 .viewerName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14.5px; }
 .viewerCount { margin-left: 10px; opacity: 0.65; }

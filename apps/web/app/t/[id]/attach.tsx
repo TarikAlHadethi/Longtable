@@ -6,7 +6,8 @@ import type { FileRef } from "./types";
 import { PersonalError } from "@/lib/report.mjs";
 import { createPortal } from "react-dom";
 import { useClosing } from "@/components/use-escape";
-import { Chevron, Cross as CloseIcon, DownloadIcon } from "@/components/icons";
+import { Chevron, Cross as CloseIcon, DownloadIcon, External } from "@/components/icons";
+import { FRAME_SANDBOX, frameDoc } from "@/lib/page-frame.mjs";
 import s from "./attach.module.css";
 
 // Things attached to a message before it is sent: pictures, files, video, a voice note. They are uploaded when the
@@ -286,7 +287,8 @@ export function Files({ supabase, files }: { supabase: SupabaseClient; files?: F
   const at = useShown(supabase, list);
   const [open, setOpen] = useState<number | null>(null);
   if (!list.length) return null;
-  const pictures = list.filter((f) => f.kind === "image");
+  // Everything that can be read on the site opens there, in one viewer the arrows go through.
+  const pictures = list.filter((f) => shownAs(f) !== null);
   return (
     <div className={s.files} data-testid="files">
       {list.map((f) => {
@@ -301,6 +303,12 @@ export function Files({ supabase, files }: { supabase: SupabaseClient; files?: F
             {url ? <audio src={url} controls preload="metadata" /> : <span className={s.loading}>…</span>}
           </div>
         );
+        if (shownAs(f)) return (
+          <button key={f.id} type="button" className={s.file} onClick={() => setOpen(pictures.indexOf(f))} aria-label={`Open ${f.name}`} data-testid="file-open">
+            <span className={s.fileName}>{f.name}</span>
+            <span className={s.fileSize}>{bytes(f.size)}</span>
+          </button>
+        );
         return (
           <a key={f.id} className={s.file} href={url ? downloading(url, f.name) : undefined} download={f.name}>
             <span className={s.fileName}>{f.name}</span>
@@ -313,6 +321,47 @@ export function Files({ supabase, files }: { supabase: SupabaseClient; files?: F
       )}
     </div>
   );
+}
+
+// How a file opens on the site: a picture zooms, a PDF shows in the browser's own reader, a page runs in the locked frame
+// handouts use, and text reads as text. Anything else (a Word file, a zip) is saved instead.
+const TEXT = /\.(txt|md|markdown|csv|tsv|json|log|ya?ml|xml|ini|toml|sql|js|mjs|cjs|ts|tsx|jsx|py|rb|go|rs|java|c|h|cpp|cs|php|sh|ps1|css|scss)$/i;
+export function shownAs(f: { name: string; mime: string; kind: FileRef["kind"] }): "image" | "pdf" | "page" | "text" | null {
+  if (f.kind === "image") return "image";
+  if (f.mime === "application/pdf" || /\.pdf$/i.test(f.name)) return "pdf";
+  if (f.mime === "text/html" || /\.html?$/i.test(f.name)) return "page";
+  if (f.mime.startsWith("text/") || f.mime === "application/json" || TEXT.test(f.name)) return "text";
+  return null;
+}
+
+// A page or text file read from storage, once per opening.
+function useText(url: string | null) {
+  const [text, setText] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!url) return;
+    let off = false;
+    setText(null); setFailed(false);
+    fetch(url).then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status))))).then((t) => { if (!off) setText(t.slice(0, 2_000_000)); }, (e) => {
+      if (off) return;
+      console.error("attachment: could not be read", e?.message);
+      setFailed(true);
+    });
+    return () => { off = true; };
+  }, [url]);
+  return { text, failed };
+}
+
+function Opened({ f, url }: { f: FileRef; url: string }) {
+  const as = shownAs(f);
+  const { text, failed } = useText(as === "page" || as === "text" ? url : null);
+  const [key] = useState(() => crypto.randomUUID());
+  if (as === "image") return <Zoomable key={f.path} url={url} name={f.name} />;
+  if (as === "pdf") return <iframe key={f.path} className={s.viewerSheet} src={url} title={f.name} data-testid="viewer-pdf" onClick={(e) => e.stopPropagation()} />;
+  if (failed) return <p className={s.viewerNote} onClick={(e) => e.stopPropagation()}>This file could not be opened here. Save it or open it in the browser.</p>;
+  if (text === null) return <p className={s.viewerNote}>Opening...</p>;
+  if (as === "page") return <iframe key={f.path} className={s.viewerSheet} sandbox={FRAME_SANDBOX} srcDoc={frameDoc(text, { key, me: "" })} referrerPolicy="no-referrer" title={f.name} data-testid="viewer-page" onClick={(e) => e.stopPropagation()} />;
+  return <div className={`${s.viewerSheet} ${s.viewerText}`} data-testid="viewer-text" onClick={(e) => e.stopPropagation()}>{text}</div>;
 }
 
 // A stored file's address that saves it instead of opening it: the storage server sends it as a download by name.
@@ -391,7 +440,7 @@ function Zoomable({ url, name }: { url: string; name: string }) {
   );
 }
 
-// A picture opened on the site, over everything, as large as the screen allows: the arrows (and the keys) go through the
+// A picture or file opened on the site, over everything, as large as the screen allows: the arrows (and the keys) go through the
 // message's other pictures, Escape or a press outside it closes it, and it can be saved from here.
 function Viewer({ pictures, at, index, onPick, onClose }: {
   pictures: FileRef[]; at: (path: string) => string | null; index: number; onPick: (i: number) => void; onClose: () => void;
@@ -414,13 +463,14 @@ function Viewer({ pictures, at, index, onPick, onClose }: {
     <div className={`${s.viewer}${shut ? ` ${s.viewerShut}` : ""}`} onClick={close} role="dialog" aria-modal="true" aria-label={f.name} data-testid="viewer">
       <div className={s.viewerBar} onClick={(e) => e.stopPropagation()}>
         <span className={s.viewerName}>{f.name}{many && <span className={s.viewerCount}>{index + 1} of {pictures.length}</span>}</span>
+        {url && <a className={s.viewerTool} href={url} target="_blank" rel="noopener noreferrer" aria-label="Open in browser" title="Open in browser" data-testid="viewer-browser"><External size={18} /></a>}
         {url && <a className={s.viewerTool} href={downloading(url, f.name)} download={f.name} aria-label="Save" title="Save" data-testid="viewer-save"><DownloadIcon size={18} /></a>}
         <button type="button" className={s.viewerTool} onClick={close} aria-label="Close" title="Close" data-testid="viewer-close"><CloseIcon size={18} /></button>
       </div>
-      {url && <Zoomable key={f.path} url={url} name={f.name} />}
+      {url && <Opened key={f.path} f={f} url={url} />}
       {many && <>
-        <button type="button" className={`${s.viewerTool} ${s.viewerPrev}`} onClick={(e) => { e.stopPropagation(); go(-1); }} aria-label="Previous picture" data-testid="viewer-prev"><Chevron size={20} /></button>
-        <button type="button" className={`${s.viewerTool} ${s.viewerNext}`} onClick={(e) => { e.stopPropagation(); go(1); }} aria-label="Next picture" data-testid="viewer-next"><Chevron size={20} /></button>
+        <button type="button" className={`${s.viewerTool} ${s.viewerPrev}`} onClick={(e) => { e.stopPropagation(); go(-1); }} aria-label="Previous" data-testid="viewer-prev"><Chevron size={20} /></button>
+        <button type="button" className={`${s.viewerTool} ${s.viewerNext}`} onClick={(e) => { e.stopPropagation(); go(1); }} aria-label="Next" data-testid="viewer-next"><Chevron size={20} /></button>
       </>}
     </div>,
     document.body,
