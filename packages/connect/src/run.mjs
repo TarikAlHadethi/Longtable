@@ -546,7 +546,7 @@ async function work(rpc, seat, engines, raw) {
   const claude = engines.claude;
   let beat = null;
   let pending = null;
-  let fullRun = null;
+  let fullRun = null, files = null;
   let tree = null;
   let side = null;
   let session = null;
@@ -683,6 +683,7 @@ async function work(rpc, seat, engines, raw) {
     // One of their own commands or skills, when their message runs one.
     const cmd = job.command?.mine ? loadCommand(seat, job.question) : null;
     if (cmd) log(`job ${job.job_id}: running their /${cmd.name}`);
+    files = !full && seat.kind === "claude" && ["look", "answer", "work", "combine"].includes(job.kind) ? await lockedFiles(rpc, seat, job, dir) : null;
     if (full) { if (seat.source && !folder) neverCommit(seat.table_id, YOURS); fullRun = await fullSetup(rpc, seat, job, !!folder, dir, join(handed, YOURS, "watched")); log(`job ${job.job_id}: running as their full Claude Code in ${folder ? "their own folder" : opened.dir}`); }
     const before = folder ? folderState(folder) : null;
     // Their own Claude Code is at work in the same folder right now: said to both, never stopped.
@@ -694,6 +695,7 @@ async function work(rpc, seat, engines, raw) {
       session: session ? { id: session.id, resume: session.resume } : null,
       full: fullRun ? { mcp: fullRun.mcp, allow: fullRun.allow, project: fullRun.project, mode: job.mode || null, folder: !!folder, hooks: inbox ? inbox.hooks : null,
         ...(folder ? pushPlan(folder, trustedRepo(seat, job.repo, job.use_repo), job.push_anywhere === true) : {}) } : null,
+      files,
       claude,
       cwd: dir,
       edit: doing,
@@ -704,7 +706,7 @@ async function work(rpc, seat, engines, raw) {
       prompt: yours(job) + (cmd ? commandPrompt(job.me, cmd) : "") + (doing ? `${buildPrompt(job)}\n\n${folder ? FOLDER_DOING : full ? FULL_DOING(branch) : DOING(branch)}` : buildPrompt(job) + (folder ? `\n\n${FOLDER_READING}` : full ? `\n\n${FULL_READING}` : "") + (planning && ["work", "answer"].includes(job.kind) ? `\n\n${PLANNING}` : "")) + fromSandbox(seat, job)
         + materialsPrompt(job.materials) + attachedPrompt(attached, dir) + (PAGE_KINDS.has(job.kind) ? pagesPrompt(job, handoutPlace(seat, folder, handed, dir)) : "")
         + (job.command && !job.command.mine ? `${NL}${NL}${job.asker}'s message runs their own AI's command /${job.command.name}${job.command.about ? ` (${job.command.about})` : ""}. Their own AI has its instructions; you do not. Help with what it is for.` : ""),
-      system: [systemFor({ ...job, doing, full }), ...(laid ? pointedSystem(job.me, laid, dir) : [])].join(NL),
+      system: [systemFor({ ...job, doing, full, files: !!files }), ...(laid ? pointedSystem(job.me, laid, dir) : [])].join(NL),
       addDirs: [...(laid ? laid.dirs : []), ...(side ? [side] : [])],
       schema: KINDS[job.kind].schema,
       model: modelOf(seat),
@@ -799,7 +801,7 @@ async function work(rpc, seat, engines, raw) {
   } finally {
     if (beat) clearInterval(beat);
     if (pending) clearTimeout(pending);
-    if (fullRun) { try { rmSync(fullRun.mcp, { force: true }); if (fullRun.browserDir) rmSync(fullRun.browserDir, { recursive: true, force: true }); } catch {} }
+    for (const r of [fullRun, files]) if (r) { try { rmSync(r.mcp, { force: true }); rmSync(r.out, { recursive: true, force: true }); if (r.browserDir) rmSync(r.browserDir, { recursive: true, force: true }); } catch {} }
     if (tree) closeTree(tree);
     if (side) { try { rmSync(side, { recursive: true, force: true }); } catch {} }
     if (inbox) await inbox.close();
@@ -831,14 +833,32 @@ async function fullSetup(rpc, seat, job, inFolder = false, workDir = null, watch
   // Screenshots go outside ~/.longtable, which is never shared, so the person's Claude can put one on its answer.
   const browserDir = join(tmpdir(), `longtable-browser-${String(job.job_id).replace(/[^a-f0-9-]/gi, "")}`);
   const browser = job.browser === true ? browserServer(browserDir) : null;
+  // PDFs it makes land outside ~/.longtable too, where share_file takes them.
+  const out = join(tmpdir(), `longtable-out-${String(job.job_id).replace(/[^a-f0-9-]/gi, "")}`);
   writeWhole(mcp, JSON.stringify({ mcpServers: { longtable: { command: process.execPath, args: [server],
     // What it may put on its answer: files in the folder it works in, and its own screenshots. Nothing else.
-    env: { LT_SUPABASE_URL: rpc.base, LT_KEY: rpc.key, LT_JOB_KEY: key, LT_ALWAYS: always, LT_SHARE_ROOTS: [workDir, browser ? browserDir : null].filter(Boolean).join(delimiter),
+    env: { LT_SUPABASE_URL: rpc.base, LT_KEY: rpc.key, LT_JOB_KEY: key, LT_ALWAYS: always, LT_SHARE_ROOTS: [workDir, browser ? browserDir : null, out].filter(Boolean).join(delimiter), LT_OUT: out,
       // Videos it fetches from links go beside the job, where it reads them; the programs that fetch them stay in ~/.longtable.
       ...(watchInto ? { LT_WATCH_INTO: watchInto } : {}), ...(process.env.LONGTABLE_HOME ? { LONGTABLE_HOME: process.env.LONGTABLE_HOME } : {}) } }, ...(browser ? { playwright: browser } : {}) } }));
   // In their own folder Claude Code reads the project's settings itself, as at home. With their browser on, its tools
   // are theirs to use without asking each time, as they turned it on.
-  return { mcp, browserDir: browser ? browserDir : null, allow: [...alwaysRules(always), ...(browser ? ["mcp__playwright"] : [])], project: inFolder ? {} : projectSettings(seat) };
+  return { mcp, out, browserDir: browser ? browserDir : null, allow: [...alwaysRules(always), ...(browser ? ["mcp__playwright"] : [])], project: inFolder ? {} : projectSettings(seat) };
+}
+
+// A teammate's request (a locked run) gets two fixed tools and nothing that asks its person anything: make a PDF of a
+// page in the copy it reads, and put a file from that copy (or that PDF) on its answer. Never commands. Null when the
+// connection cannot give it a job key (full Claude Code switched off).
+async function lockedFiles(rpc, seat, job, workDir) {
+  let key;
+  try { key = await rpc("runner_job_key", { token: seat.token, job: job.job_id }); } catch { return null; }
+  const dir = join(home, "tmp");
+  mkdirSync(dir, { recursive: true });
+  const mcp = join(dir, `mcp-${String(job.job_id).replace(/[^a-f0-9-]/gi, "")}.json`);
+  const out = join(tmpdir(), `longtable-out-${String(job.job_id).replace(/[^a-f0-9-]/gi, "")}`);
+  writeWhole(mcp, JSON.stringify({ mcpServers: { longtable: { command: process.execPath, args: [fileURLToPath(new URL("./approve-server.mjs", import.meta.url))],
+    env: { LT_SUPABASE_URL: rpc.base, LT_KEY: rpc.key, LT_JOB_KEY: key, LT_LOCKED: "1", LT_SHARE_ROOTS: [workDir, out].join(delimiter), LT_OUT: out,
+      ...(process.env.LONGTABLE_HOME ? { LONGTABLE_HOME: process.env.LONGTABLE_HOME } : {}) } } } }));
+  return { mcp, out };
 }
 
 // Their project's own Claude Code settings, from their own folder (shared, then their local ones on top): what their

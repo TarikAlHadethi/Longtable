@@ -10,7 +10,8 @@
 // connection's device token: a key that can only ask about this job, and dies when it ends), and the file where this
 // person's "always allow" answers are kept on this computer.
 
-import { readFileSync, realpathSync, statSync, writeFileSync, mkdirSync } from "node:fs";
+import { readFileSync, realpathSync, rmSync, statSync, writeFileSync, mkdirSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
 import { basename, delimiter, dirname, extname, join, resolve, sep } from "node:path";
 import { refused } from "./pointed.mjs";
@@ -26,6 +27,8 @@ const alwaysFile = process.env.LT_ALWAYS;
 // No limit unless a test sets one.
 const WAIT_MS = Number(process.env.LT_WAIT_MS || 0);
 const POLL_MS = Number(process.env.LT_POLL_MS || 1500);
+// A run that is not its person's own (a teammate's request, locked): files and PDFs only, nobody to ask anything.
+const LOCKED = process.env.LT_LOCKED === "1";
 
 // What the person is asked: exactly what would be done. A command is shown whole; any other tool shows its whole
 // input. Nothing is ever cut short: a request too long to show in full is refused instead (null).
@@ -161,6 +164,7 @@ async function shareFile(path) {
   const roots = String(process.env.LT_SHARE_ROOTS || "").split(delimiter).filter(Boolean).map((r) => { try { return realpathSync(r); } catch { return resolve(r); } });
   if (/[\\/]\.longtable-yours([\\/]|$)/.test(real)) return "Those are your person's own notes laid beside the job: they are never shared.";
   if (!roots.some((r) => fold(real).startsWith(fold(r.endsWith(sep) ? r : r + sep)))) {
+    if (LOCKED) return "Only a file from the folder you work in, or a PDF you made with make_pdf, can go on your answer here. Say where the file is instead.";
     const asked = await decide("share_file", { file: real });
     if (asked.behavior !== "allow") return asked.message;
   }
@@ -180,6 +184,54 @@ async function shareFile(path) {
 
 // Watching a video from its link, as the connection does for links typed in the chat: for one it finds anywhere else
 // (an older message, or written in a picture). Fetched only from the known video sites, into a folder beside the job.
+// A PDF of a page in the folder it works in, printed by the computer's own Chrome or Edge with no window and a
+// profile of its own (never the person's): the one thing a run that cannot run commands needs to hand over a PDF.
+const PDF_ABOUT = "Make a PDF, printed as a browser prints it (colours kept, no headers or footers): give `html`, a whole HTML page you write (a guide, a report, a handout's page), with `name` for the file, or `path`, an HTML or SVG file in the folder you work in. Returns the PDF's path; put it on your answer with share_file.";
+export function findBrowser(env = process.env, exists = (p) => { try { return statSync(p).isFile(); } catch { return false; } }) {
+  const list = process.platform === "win32"
+    ? [join(env["ProgramFiles(x86)"] || "C:\\Program Files (x86)", "Microsoft", "Edge", "Application", "msedge.exe"), join(env.ProgramFiles || "C:\\Program Files", "Microsoft", "Edge", "Application", "msedge.exe"),
+      join(env.ProgramFiles || "C:\\Program Files", "Google", "Chrome", "Application", "chrome.exe"), join(env["ProgramFiles(x86)"] || "C:\\Program Files (x86)", "Google", "Chrome", "Application", "chrome.exe"),
+      join(env.LOCALAPPDATA || "", "Google", "Chrome", "Application", "chrome.exe")]
+    : process.platform === "darwin"
+      ? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "/Applications/Chromium.app/Contents/MacOS/Chromium"]
+      : ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/microsoft-edge", "/snap/bin/chromium"];
+  return list.find(exists) || null;
+}
+function insideRoots(real) {
+  const fold = (p) => (process.platform === "win32" ? p.toLowerCase() : p);
+  const roots = String(process.env.LT_SHARE_ROOTS || "").split(delimiter).filter(Boolean).map((r) => { try { return realpathSync(r); } catch { return resolve(r); } });
+  return roots.some((r) => fold(real).startsWith(fold(r.endsWith(sep) ? r : r + sep)));
+}
+export async function makePdf(path, html = null, name = null) {
+  if (typeof html === "string" && html.trim()) {
+    if (!process.env.LT_OUT) return "PDFs cannot be made in this run. Say so instead.";
+    if (html.length > 2_000_000) return "That page is too big to print.";
+    const page = join(process.env.LT_OUT, "pages", (String(name || "page").replace(/\.pdf$/i, "").replace(/[^\w .-]+/g, "").trim().slice(0, 80) || "page") + ".html");
+    mkdirSync(dirname(page), { recursive: true });
+    writeFileSync(page, html);
+    path = page;
+  }
+  const where = resolve(String(path || ""));
+  let real;
+  try { real = realpathSync(where); } catch { return `There is no file at ${path}.`; }
+  if (!/\.(html?|svg)$/i.test(real)) return "Only an HTML or SVG file can be made into a PDF here.";
+  if (!insideRoots(real) || /[\\/]\.longtable-yours([\\/]|$)/.test(real)) return "Only a file in the folder you work in can be made into a PDF.";
+  const out = process.env.LT_OUT;
+  if (!out) return "PDFs cannot be made in this run. Say so instead.";
+  const browser = findBrowser();
+  if (!browser) return "This computer has no Chrome or Edge to print a PDF with. Say so instead.";
+  mkdirSync(out, { recursive: true });
+  const pdf = join(out, basename(real).replace(/\.(html?|svg)$/i, "") + ".pdf");
+  const profile = join(out, `.profile-${randomUUID()}`);
+  const { spawnSync } = await import("node:child_process");
+  const r = spawnSync(browser, ["--headless=new", "--disable-gpu", "--no-first-run", "--no-pdf-header-footer", `--user-data-dir=${profile}`, "--virtual-time-budget=15000",
+    `--print-to-pdf=${pdf}`, pathToFileURL(real).href], { timeout: 90 * 1000, windowsHide: true, encoding: "utf8" });
+  try { rmSync(profile, { recursive: true, force: true }); } catch {}
+  try { if (statSync(pdf).size > 0) return `Made ${pdf}. Put it on your answer with share_file.`; } catch {}
+  process.stderr.write(`make_pdf: ${String(r.error?.message || r.stderr || "").slice(0, 300)}\n`);
+  return "The PDF could not be made. Say so instead.";
+}
+
 const WATCH_ABOUT = "Watch a video from its link (YouTube, Vimeo, Loom, TikTok, Instagram, X, Facebook and the like): it is fetched and made into pictures, one a second, and the words said in it written out with their times, for you to open with Read. Use it for a video link you find anywhere: in an older message, or written in a picture or screenshot (type the address out exactly as it reads there). One link a call; it can take a minute or two.";
 export async function watchVideo(url) {
   const link = videoLinks(String(url || ""))[0];
@@ -215,6 +267,9 @@ function serve() {
       if (m.method === "initialize") {
         reply({ protocolVersion: m.params?.protocolVersion || "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "longtable", version: "1" } });
       } else if (m.method === "tools/list") {
+        const pdfTool = { name: "make_pdf", description: PDF_ABOUT, inputSchema: { type: "object", properties: { html: { type: "string", description: "A whole HTML page to print." }, name: { type: "string", description: "The PDF's name, without .pdf." }, path: { type: "string", description: "Or: an HTML file's path." } } } };
+        const shareTool = { name: "share_file", description: SHARE_ABOUT, inputSchema: { type: "object", properties: { path: { type: "string", description: "The file's path." } }, required: ["path"] } };
+        if (LOCKED) { reply({ tools: [shareTool, pdfTool] }); continue; }
         reply({ tools: [{ name: "approve", description: "Asks the person in Longtable whether their Claude may do this.",
           inputSchema: { type: "object", properties: { tool_name: { type: "string" }, input: { type: "object" }, tool_use_id: { type: "string" } }, required: ["tool_name", "input"] } },
         { name: "ask", description: ASK_ABOUT,
@@ -224,7 +279,13 @@ function serve() {
         { name: "share_file", description: SHARE_ABOUT,
           inputSchema: { type: "object", properties: { path: { type: "string", description: "The file's path." } }, required: ["path"] } },
         { name: "watch_video", description: WATCH_ABOUT,
-          inputSchema: { type: "object", properties: { url: { type: "string", description: "The video's address." } }, required: ["url"] } }] });
+          inputSchema: { type: "object", properties: { url: { type: "string", description: "The video's address." } }, required: ["url"] } }, pdfTool] });
+      } else if (m.method === "tools/call" && m.params?.name === "make_pdf") {
+        makePdf(m.params?.arguments?.path, m.params?.arguments?.html, m.params?.arguments?.name).then(
+          (text) => reply({ content: [{ type: "text", text }] }),
+          () => reply({ content: [{ type: "text", text: "The PDF could not be made. Say so instead." }] }));
+      } else if (m.method === "tools/call" && LOCKED && m.params?.name !== "share_file") {
+        reply({ content: [{ type: "text", text: "Not in this run." }] });
       } else if (m.method === "tools/call" && m.params?.name === "watch_video") {
         watchVideo(m.params?.arguments?.url).then(
           (text) => reply({ content: [{ type: "text", text }] }),

@@ -8,9 +8,9 @@ import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { alwaysRules, describe, ruleFor, SHOW_MAX, whyOf } from "../../packages/connect/src/approve-server.mjs";
+import { alwaysRules, describe, findBrowser, ruleFor, SHOW_MAX, whyOf } from "../../packages/connect/src/approve-server.mjs";
 
 const results = {};
 const check = (name, ok, detail) => { results[name] = ok ? "pass" : `FAIL ${JSON.stringify(detail ?? "").slice(0, 300)}`; };
@@ -78,7 +78,7 @@ async function exchange(tool, input, extra = {}, name = "approve") {
   const send = (m) => child.stdin.write(JSON.stringify(m) + NL);
   send({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } });
   send({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: name === "approve" ? { tool_name: tool, input } : input } });
-  for (let i = 0; i < 100 && !out.includes('"id":2'); i++) await new Promise((r) => setTimeout(r, 50));
+  for (let i = 0; i < 1200 && !out.includes('"id":2'); i++) await new Promise((r) => setTimeout(r, 50));
   child.kill();
   const line = out.split(NL).find((l) => l.includes('"id":2'));
   const text = JSON.parse(line).result.content[0].text;
@@ -150,6 +150,31 @@ const notVideo = await exchange("watch_video", { url: "https://example.com/x" },
 check("a link that is not to a known video site is not fetched", /not a link to a video/.test(notVideo), notVideo);
 const nowhere = await exchange("watch_video", { url: "https://www.youtube.com/watch?v=PXj65Y4pjAa" }, roots, "watch_video");
 check("a run with no place for videos says so instead of fetching", /cannot be fetched in this run/.test(nowhere), nowhere);
+// A teammate's request (a locked run): only share_file and make_pdf, nothing that asks its person.
+const locked = { ...roots, LT_LOCKED: "1", LT_OUT: join(dir, "out"), LT_SHARE_ROOTS: [work, join(dir, "out")].join(delimiter) };
+const listed = await new Promise((done) => {
+  const child = spawn(process.execPath, [server], { env: { ...process.env, LT_SUPABASE_URL: url, LT_KEY: "k", LT_JOB_KEY: "job-key", ...locked } });
+  let out = "";
+  child.stdout.on("data", (d) => { out += d; if (out.includes('"id":2')) { child.kill(); done(JSON.parse(out.split(NL).find((l) => l.includes('"id":2'))).result.tools.map((t) => t.name)); } });
+  child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }) + NL + JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }) + NL);
+});
+check("a locked run is offered only share_file and make_pdf", listed.join() === "share_file,make_pdf", listed);
+const lockedOut = await exchange("share_file", { path: join(dir, "elsewhere.txt") }, locked, "share_file");
+asked = null;
+const lockedOut2 = lockedOut;
+check("a locked run never asks about a file from elsewhere", /Only a file from the folder you work in/.test(lockedOut2), lockedOut2);
+const lockedAsk = await exchange("ask", { question: "x", options: [{ label: "a" }, { label: "b" }] }, locked, "ask");
+check("a locked run cannot ask its person anything", /Not in this run/.test(lockedAsk), lockedAsk);
+const noPage = await exchange("make_pdf", { path: join(dir, "elsewhere.txt") }, locked, "make_pdf");
+check("make_pdf takes no file from outside its folder", /Only an HTML|Only a file in the folder/.test(noPage), noPage);
+if (findBrowser()) {
+  uploaded = null;
+  const made = await exchange("make_pdf", { html: "<h1>Study guide</h1><p>Week one.</p>", name: "Study guide" }, locked, "make_pdf");
+  const pdf = (made.match(/^Made (.+\.pdf)\./) || [])[1];
+  check("make_pdf prints a page it was given to a PDF", !!pdf && readFileSync(pdf).subarray(0, 4).toString() === "%PDF", made);
+  const put = pdf ? await exchange("share_file", { path: pdf }, locked, "share_file") : "";
+  check("the PDF it made goes on its answer", /is on your answer/.test(put) && uploaded !== null, put);
+} else check("no Chrome or Edge here: make_pdf says so", /no Chrome or Edge/.test(await exchange("make_pdf", { html: "<p>x</p>" }, locked, "make_pdf")));
 longtable.close();
 
 console.log(JSON.stringify({ checks: results }, null, 2));

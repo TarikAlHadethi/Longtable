@@ -205,7 +205,7 @@ export function ask(opts) {
   });
 }
 
-function askOnce({ claude, cwd, prompt, system, schema, model, tools = "Read,Grep,Glob", edit = false, long = false, onNote, onSaid, control, apiKey, timeoutMs = 4 * 60 * 1000, addDirs = [], effort = null, fast = false, full = null, session = null }) {
+function askOnce({ claude, cwd, prompt, system, schema, model, tools = "Read,Grep,Glob", edit = false, long = false, onNote, onSaid, control, apiKey, timeoutMs = 4 * 60 * 1000, addDirs = [], effort = null, fast = false, full = null, session = null, files = null }) {
   // Work a person asked for takes as long as it takes: no time limit, and steps to match. It ends when it is done,
   // when someone presses Stop, or when the connection itself goes away.
   if (edit) { tools = "Read,Grep,Glob,Edit,Write"; timeoutMs = long ? 0 : 10 * 60 * 1000; }
@@ -222,7 +222,9 @@ function askOnce({ claude, cwd, prompt, system, schema, model, tools = "Read,Gre
       "--permission-prompt-tool", "mcp__longtable__approve",
       "--mcp-config", full.mcp, "--max-turns", edit && !long ? "200" : "10000"]
     : ["-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--restricted", "--permission-mode", edit ? "acceptEdits" : "dontAsk",
-      "--strict-mcp-config", "--max-turns", edit ? (long ? "10000" : "60") : tools ? "25" : "4", "--tools", tools];
+      "--strict-mcp-config", "--max-turns", edit ? (long ? "10000" : "60") : tools ? "25" : "4", "--tools", tools,
+      // A locked run's only extras: making a PDF of a page in its copy and putting a file on its answer (run.mjs lockedFiles).
+      ...(files ? ["--mcp-config", files.mcp, "--allowedTools", "mcp__longtable__make_pdf", "mcp__longtable__share_file"] : [])];
   if (full) {
     // Their own settings come from their own computer: their user settings, and their project's settings read from
     // their own folder (full.project), never from the branch being worked on, which other people's AIs push to.
@@ -238,7 +240,7 @@ function askOnce({ claude, cwd, prompt, system, schema, model, tools = "Read,Gre
     const no = ["AskUserQuestion", ...(full.folder && !full.noPush ? [] : ["Bash(git push:*)", "Bash(git push)"]), ...(edit ? [] : ["Edit", "Write", "NotebookEdit"]), ...(full.mode === "plan" ? ["ExitPlanMode"] : [])];
     if (no.length) args.push("--disallowedTools", ...no);
     // Asking its person a question, or putting a file on its answer, is never itself something to ask permission for.
-    args.push("--allowedTools", "mcp__longtable__ask", "mcp__longtable__share_file", "mcp__longtable__watch_video", ...(full.allow || []));
+    args.push("--allowedTools", "mcp__longtable__ask", "mcp__longtable__share_file", "mcp__longtable__watch_video", "mcp__longtable__make_pdf", ...(full.allow || []));
   }
   // A person's own chat in their own folder keeps one session, as at home: kept by Claude Code, picked up next time.
   if (session && full) {
