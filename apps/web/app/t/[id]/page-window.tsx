@@ -3,6 +3,7 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 import { useClosing, useEscape } from "@/components/use-escape";
+import { useFrameStays } from "@/components/frame-stays";
 import { Select } from "@/components/select";
 import { Face } from "@/components/face";
 import { Time } from "@/components/time";
@@ -170,6 +171,7 @@ export function PageWindow({ supabase, page, me, owner, members, versions, comme
   const saveRef = useRef<(t: string) => void>(() => {});
   const nameRef = useRef("handout");
   const doc = useMemo(() => (html === null ? null : frameDoc(html, { key, me: firstName(me.display_name) })), [html, key, me.display_name]);
+  const stays = useFrameStays(frame, key, doc);
 
   // What the page asks of the table, answered as the person looking, and only for this frame.
   const valuesRef = useRef(values);
@@ -449,8 +451,8 @@ export function PageWindow({ supabase, page, me, owner, members, versions, comme
         <div className={s.body}>
           <div className={`${s.stage} ${mode !== "view" ? s.stageMode : ""}`} ref={stage}>
             {doc === null ? <div className={s.loading}>Opening…</div>
-              : <iframe key={reload} ref={frame} className={s.frame} title={page.title} sandbox={FRAME_SANDBOX} srcDoc={doc} referrerPolicy="no-referrer" data-testid="page-frame"
-                  onLoad={() => { toFrame({ op: "marks", list: markList }); toFrame({ op: "cursors", list: cursorList }); toFrame({ op: "pins", list: pinList }); toFrame({ op: "mode", m: mode }); }} />}
+              : <iframe key={`${reload}-${stays.again}`} ref={frame} className={s.frame} title={page.title} sandbox={FRAME_SANDBOX} srcDoc={doc} referrerPolicy="no-referrer" data-testid="page-frame"
+                  onLoad={() => { if (!stays.loaded()) return; toFrame({ op: "marks", list: markList }); toFrame({ op: "cursors", list: cursorList }); toFrame({ op: "pins", list: pinList }); toFrame({ op: "mode", m: mode }); }} />}
             {/* Someone writing a comment shows over the page, whether or not the comments are open. */}
             {Object.keys(writing).length > 0 && (
               <div className={`${s.writing} ${s.writingOver}`} data-testid="page-writing">{Object.keys(writing).map((id) => firstName(name(id))).join(", ")} {Object.keys(writing).length > 1 ? "are" : "is"} writing a comment<span className={s.dots}><i /><i /><i /></span></div>

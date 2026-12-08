@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { FileRef } from "./types";
 import { PersonalError } from "@/lib/report.mjs";
@@ -9,6 +9,7 @@ import { useClosing } from "@/components/use-escape";
 import { Chevron, Cross as CloseIcon, DownloadIcon, External } from "@/components/icons";
 import { FRAME_SANDBOX, frameDoc } from "@/lib/page-frame.mjs";
 import { PdfWindow } from "./pdf-window";
+import { useFrameStays } from "@/components/frame-stays";
 import s from "./attach.module.css";
 
 // Things attached to a message before it is sent: pictures, files, video, a voice note. They are uploaded when the
@@ -360,10 +361,13 @@ function Opened({ f, url }: { f: FileRef; url: string }) {
   const as = shownAs(f);
   const { text, failed } = useText(as === "page" || as === "text" ? url : null);
   const [key] = useState(() => crypto.randomUUID());
+  const frame = useRef<HTMLIFrameElement>(null);
+  const doc = useMemo(() => (text === null ? null : frameDoc(text, { key, me: "" })), [text, key]);
+  const stays = useFrameStays(frame, key, doc);
   if (as === "image") return <Zoomable key={f.path} url={url} name={f.name} />;
   if (failed) return <p className={s.viewerNote} onClick={(e) => e.stopPropagation()}>This file could not be opened here. Save it or open it in the browser.</p>;
   if (text === null) return <p className={s.viewerNote}>Opening...</p>;
-  if (as === "page") return <iframe key={f.path} className={s.viewerSheet} sandbox={FRAME_SANDBOX} srcDoc={frameDoc(text, { key, me: "" })} referrerPolicy="no-referrer" title={f.name} data-testid="viewer-page" onClick={(e) => e.stopPropagation()} />;
+  if (as === "page") return <iframe key={`${f.path}-${stays.again}`} ref={frame} onLoad={stays.loaded} className={s.viewerSheet} sandbox={FRAME_SANDBOX} srcDoc={doc ?? ""} referrerPolicy="no-referrer" title={f.name} data-testid="viewer-page" onClick={(e) => e.stopPropagation()} />;
   return <div className={`${s.viewerSheet} ${s.viewerText}`} data-testid="viewer-text" onClick={(e) => e.stopPropagation()}>{text}</div>;
 }
 

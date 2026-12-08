@@ -21,6 +21,15 @@ export const FRAME_POLICY = [
   "worker-src blob:",
 ].join("; ");
 
+// An address a page asked to open: only the web and mail, in a new tab with no way back to this page.
+export function openOutside(url) {
+  let u;
+  try { u = new URL(String(url)); } catch { return false; }
+  if (!["https:", "http:", "mailto:"].includes(u.protocol)) return false;
+  window.open(u.href, "_blank", "noopener,noreferrer");
+  return true;
+}
+
 // A value written into the bridge's script, so no name can close the script it sits in.
 const js = (v) => JSON.stringify(v).split("<").join(String.fromCharCode(92) + "u003c");
 
@@ -86,6 +95,14 @@ while((node=it.nextNode())){var k=node.nodeValue.indexOf(w);if(k<0)continue;var 
 function focus(id){var ms=document.querySelectorAll("mark[data-lt-mark]");for(var i=0;i<ms.length;i++)ms[i].classList.toggle("lt-on",ms[i].getAttribute("data-lt-mark")===id);var m=document.querySelector('mark[data-lt-mark="'+String(id||"").replace(/[^0-9a-f-]/g,"")+'"]');if(m&&m.scrollIntoView)m.scrollIntoView({block:"nearest",behavior:"smooth"});}
 document.addEventListener("click",function(e){var m=e.target&&e.target.closest&&e.target.closest("mark[data-lt-mark]");if(m)parent.postMessage({lt:K,op:"mark",a:m.getAttribute("data-lt-mark")},"*");});
 document.addEventListener("mouseup",function(){if(MODE==="edit")return;var s=String(getSelection()||"").trim();if(s)parent.postMessage({lt:K,op:"picked",a:s.slice(0,300)},"*");});
+// Links never move the frame. The frame has no address of its own, so the browser reads "#part" and "notes.html"
+// against Longtable's address and would load the site inside the page. A link within the page scrolls there; a web or
+// mail address opens in a new tab through Longtable; anything else does nothing. Registered on window in the capture
+// phase before the page's own scripts run, so no page can take it over.
+addEventListener("click",function(e){var a=e.target&&e.target.closest&&e.target.closest("a[href],area[href]");if(!a)return;e.preventDefault();if(MODE!=="view")return;
+var h=String(a.getAttribute("href")||"").trim();if(h.charAt(0)==="#"){var id=h.slice(1);try{id=decodeURIComponent(id)}catch(_){}
+var t=id?(document.getElementById(id)||document.getElementsByName(id)[0]):null;if(t&&t.scrollIntoView)t.scrollIntoView({behavior:"smooth",block:"start"});else if(!id||id==="top")scrollTo({top:0,behavior:"smooth"});return;}
+var u;try{u=new URL(h,"https://x.invalid/")}catch(_){return;}if((u.protocol==="https:"||u.protocol==="http:")&&u.host!=="x.invalid"||u.protocol==="mailto:")parent.postMessage({lt:K,op:"open",a:u.href},"*");},true);
 window.longtable=Object.freeze({me:${js(me)},
 get:function(k){return call("get",{key:String(k)});},
 set:function(k,v){return call("set",{key:String(k),value:v===undefined?null:v});},
