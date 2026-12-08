@@ -512,9 +512,9 @@
 /* Under an AI's answer: copy and the time, in the gap below it, shown when you point at it. On a touch screen, where
    nothing is pointed at, they are always there and take their own line. */
 .aiMessage .messageBody { position: relative; }
-.aiFoot { position: absolute; z-index: 2; top: calc(100% - 1px); left: -5px; height: 20px; display: flex; align-items: center; gap: 4px; padding-right: 6px; border-radius: 6px; background: var(--paper); font-size: 12.5px; line-height: 1; color: var(--faint); opacity: 0; transition: opacity 0.2s ease; }
+.aiFoot { position: absolute; z-index: 2; top: calc(100% + 1px); left: -5px; height: 16px; display: flex; align-items: center; gap: 4px; padding-right: 6px; font-size: 12.5px; line-height: 1; color: var(--faint); opacity: 0; transition: opacity 0.2s ease; }
 .aiMessage:hover .aiFoot, .aiMessage:focus-within .aiFoot { opacity: 1; }
-.aiFoot :global(.icon-tool) { width: 24px; height: 20px; }
+.aiFoot :global(.icon-tool) { width: 24px; height: 16px; }
 .follow.aiMessage { margin-top: 0; }
 @media (hover: none) { .aiFoot { position: static; opacity: 1; margin-top: 4px; } }
 
