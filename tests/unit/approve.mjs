@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { alwaysRules, describe, findBrowser, ruleFor, SHOW_MAX, whyOf } from "../../packages/connect/src/approve-server.mjs";
+import { printProblems, printScale } from "../../packages/connect/src/print.mjs";
 
 const results = {};
 const check = (name, ok, detail) => { results[name] = ok ? "pass" : `FAIL ${JSON.stringify(detail ?? "").slice(0, 300)}`; };
@@ -174,7 +175,19 @@ if (findBrowser()) {
   check("make_pdf prints a page it was given to a PDF", !!pdf && readFileSync(pdf).subarray(0, 4).toString() === "%PDF", made);
   const put = pdf ? await exchange("share_file", { path: pdf }, locked, "share_file") : "";
   check("the PDF it made goes on its answer", /is on your answer/.test(put) && uploaded !== null, put);
+  // A cheat sheet as one came out on 8 Dec 2026: a page box of its own size, maths with KaTeX's hidden MathML copy
+  // (placed far outside its box, it made the browser shrink the whole page to 79%), and more text than the box holds.
+  const sheet = (more) => `<style>@page{size:8.5in 11in;margin:.22in}body{margin:0}.page{width:8.06in;height:10.54in;overflow:hidden;column-count:2}
+    .mathml{position:absolute;left:1100px;width:1px;height:1px;overflow:hidden;clip:rect(1px,1px,1px,1px)}</style>
+    <div class="page"><p>Fick's law<span class="mathml">J = -D dc/dx</span></p>${more}</div>`;
+  const full = await exchange("make_pdf", { html: sheet("<p>Week one.</p>"), name: "sheet" }, locked, "make_pdf");
+  const fullPdf = (full.match(/^Made (.+\.pdf)\./) || [])[1];
+  const scale = fullPdf ? printScale(readFileSync(fullPdf)) : null;
+  check("a page with text only screen readers get is printed at its full size, nothing said against it", /^Made .+\.pdf\. Put it on/.test(full) && scale > 0.97 && scale < 1.03, { full, scale });
+  const over = await exchange("make_pdf", { html: sheet("<p>" + "Too much to fit on one page. ".repeat(900) + "</p><p>The last line.</p>"), name: "over" }, locked, "make_pdf");
+  check("text a box cuts off is told to the AI, with where, before it shares the PDF", /not right yet: text does not fit in div\.page and is cut off/.test(over) && /make the PDF again/.test(over), over);
 } else check("no Chrome or Edge here: make_pdf says so", /no Chrome or Edge/.test(await exchange("make_pdf", { html: "<p>x</p>" }, locked, "make_pdf")));
+check("a page the browser shrank is told as such", /shrank the whole page to 79%/.test(printProblems({ scale: 0.787 })) && printProblems({ scale: 1, cut: [] }) === "");
 longtable.close();
 
 console.log(JSON.stringify({ checks: results }, null, 2));

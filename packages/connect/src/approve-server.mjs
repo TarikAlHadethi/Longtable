@@ -18,6 +18,7 @@ import { refused } from "./pointed.mjs";
 import { videoLinks, watchLink } from "./media.mjs";
 import { watchedLine } from "./extras.mjs";
 import { home } from "./store.mjs";
+import { printPage, printProblems } from "./print.mjs";
 import { client } from "./api.mjs";
 
 const NL = String.fromCharCode(10);
@@ -186,7 +187,7 @@ async function shareFile(path) {
 // (an older message, or written in a picture). Fetched only from the known video sites, into a folder beside the job.
 // A PDF of a page in the folder it works in, printed by the computer's own Chrome or Edge with no window and a
 // profile of its own (never the person's): the one thing a run that cannot run commands needs to hand over a PDF.
-const PDF_ABOUT = "Make a PDF, printed as a browser prints it (colours kept, no headers or footers): give `html`, a whole HTML page you write (a guide, a report, a handout's page), with `name` for the file, or `path`, an HTML or SVG file in the folder you work in. Returns the PDF's path; put it on your answer with share_file.";
+const PDF_ABOUT = "Make a PDF, printed as a browser prints it (colours kept, no headers or footers): give `html`, a whole HTML page you write (a guide, a report, a handout's page), with `name` for the file, or `path`, an HTML or SVG file in the folder you work in. Returns the PDF's path; put it on your answer with share_file. It checks the page as it prints: when it says text is cut off or the page was shrunk to fit, fix the page and make the PDF again before sharing it.";
 export function findBrowser(env = process.env, exists = (p) => { try { return statSync(p).isFile(); } catch { return false; } }) {
   const list = process.platform === "win32"
     ? [join(env["ProgramFiles(x86)"] || "C:\\Program Files (x86)", "Microsoft", "Edge", "Application", "msedge.exe"), join(env.ProgramFiles || "C:\\Program Files", "Microsoft", "Edge", "Application", "msedge.exe"),
@@ -223,13 +224,29 @@ export async function makePdf(path, html = null, name = null) {
   mkdirSync(out, { recursive: true });
   const pdf = join(out, basename(real).replace(/\.(html?|svg)$/i, "") + ".pdf");
   const profile = join(out, `.profile-${randomUUID()}`);
-  const { spawnSync } = await import("node:child_process");
-  const r = spawnSync(browser, ["--headless=new", "--disable-gpu", "--no-first-run", "--no-pdf-header-footer", `--user-data-dir=${profile}`, "--virtual-time-budget=15000",
-    `--print-to-pdf=${pdf}`, pathToFileURL(real).href], { timeout: 90 * 1000, windowsHide: true, encoding: "utf8" });
-  try { rmSync(profile, { recursive: true, force: true }); } catch {}
-  try { if (statSync(pdf).size > 0) return `Made ${pdf}. Put it on your answer with share_file.`; } catch {}
-  process.stderr.write(`make_pdf: ${String(r.error?.message || r.stderr || "").slice(0, 300)}\n`);
-  return "The PDF could not be made. Say so instead.";
+  // Printed and checked (print.mjs); if the browser cannot be spoken to, printed the plain way, unchecked.
+  let checked = null, why = "";
+  try {
+    checked = await printPage(browser, pathToFileURL(real).href, profile);
+    writeFileSync(pdf, checked.pdf);
+  } catch (e) {
+    process.stderr.write(`make_pdf: printing with checks failed, printing plainly: ${String(e?.message || e).slice(0, 200)}\n`);
+    try { rmSync(profile, { recursive: true, force: true }); } catch {}
+    const { spawnSync } = await import("node:child_process");
+    const r = spawnSync(browser, ["--headless=new", "--disable-gpu", "--no-first-run", "--no-pdf-header-footer", `--user-data-dir=${profile}`, "--virtual-time-budget=15000",
+      `--print-to-pdf=${pdf}`, pathToFileURL(real).href], { timeout: 90 * 1000, windowsHide: true, encoding: "utf8" });
+    why = String(r.error?.message || r.stderr || "").slice(0, 300);
+  }
+  for (let i = 0; i < 5; i++) { try { rmSync(profile, { recursive: true, force: true }); break; } catch { await new Promise((r) => setTimeout(r, 300)); } }
+  let made = false;
+  try { made = statSync(pdf).size > 0; } catch {}
+  if (!made) {
+    process.stderr.write(`make_pdf: ${why}\n`);
+    return "The PDF could not be made. Say so instead.";
+  }
+  const wrong = checked ? printProblems(checked) : "";
+  if (wrong) return `Made ${pdf}, but it is not right yet: ${wrong}. Fix the page (less on it, smaller type, or another page) and make the PDF again before you share it. Never tell anyone it looks right while make_pdf says this.`;
+  return `Made ${pdf}. Put it on your answer with share_file.`;
 }
 
 const WATCH_ABOUT = "Watch a video from its link (YouTube, Vimeo, Loom, TikTok, Instagram, X, Facebook and the like): it is fetched and made into pictures, one a second, and the words said in it written out with their times, for you to open with Read. Use it for a video link you find anywhere: in an older message, or written in a picture or screenshot (type the address out exactly as it reads there). One link a call; it can take a minute or two.";
