@@ -47,7 +47,8 @@ try {
   people.Kai = await joinTable(browser, await inviteLink(owner.page, "developer"), `kai-${run}@example.test`, "Kai");
   for (const p of Object.values(people)) p.token = await accessToken(p.context);
   for (const m of (await rest(people.Maya.token, `members?select=id,display_name&table_id=eq.${table}`)).body) people[m.display_name].id = m.id;
-  const owners = () => JSON.parse(sql(`select coalesce(json_agg(json_build_object('id', id, 'removed', removed_at is not null)), '[]') from public.members where table_id = '${table}' and role = 'owner'`));
+  // The main owner: a hand-over leaves the one handing over as a co-owner, so "one owner" is one main owner who is an owner.
+  const owners = () => JSON.parse(sql(`select coalesce(json_agg(json_build_object('id', m.id, 'removed', m.removed_at is not null)), '[]') from public.members m join public.tables t on t.main_owner = m.id and m.role = 'owner' where t.id = '${table}'`));
   const ownerName = () => Object.keys(people).find((n) => people[n].id === owners()[0]?.id);
 
   async function pair(name) {
@@ -92,6 +93,8 @@ try {
   check("one of the two went through and the other was refused", [give, take].filter((r) => r.status < 300).length === 1, [give.status, take.status, give.body, take.body]);
   check("the owner is Maya again before the rounds", ownerName() === "Maya", owners());
   check("and she is the main owner again", sql(`select main_owner from public.tables where id = '${table}'`) === people.Maya.id);
+  // Everyone who held it on the way is a co-owner now; the rounds below are about developers again.
+  sql(`update public.members set role = 'developer' where table_id = '${table}' and role = 'owner' and id <> '${people.Maya.id}'`);
 
   await pair("Maya");
   await pair("Sam");

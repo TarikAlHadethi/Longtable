@@ -109,6 +109,15 @@ export function PersonWindow({ table, me, person, connections, here, seen, edit 
     close();
   }
 
+  async function coOwner(co: boolean) {
+    setBusy(true);
+    setError("");
+    const { error } = await supabase.rpc("set_co_owner", { m: person.id, co });
+    setBusy(false);
+    if (error) return setError(error.message);
+    onSaved({ ...person, role: co ? "owner" : "developer" });
+  }
+
   async function run(fn: "transfer_ownership" | "remove_member") {
     setBusy(true);
     setError("");
@@ -217,7 +226,7 @@ export function PersonWindow({ table, me, person, connections, here, seen, edit 
             {error && <div className="error" role="alert">{error}</div>}
             {me.role === "owner" && !isMe && asking === "owner" && (
               <div className={s.ask}>
-                <p>{first} becomes the owner and you become a developer. Only {first} can hand it back.</p>
+                <p>{first} becomes the main owner and you stay a co-owner. {first} can hand it back.</p>
                 <div className={s.row}>
                   <button className="btn" disabled={busy} onClick={() => run("transfer_ownership")}>Make {first} the owner</button>
                   <button className="btn btn-quiet" onClick={() => setAsking(null)}>Keep it</button>
@@ -239,10 +248,15 @@ export function PersonWindow({ table, me, person, connections, here, seen, edit 
                   onClick={async () => { const p = await downloadExport("export_mine", table.id, table.name); if (p) setError(p); }}>Download what&apos;s mine</button>
               )}
               {/* What can be changed about them lives in Settings; the window only points there. */}
-              {!isMe && !asking && (onSettings || (mainOwner && person.role === "developer")) && (
+              {!isMe && !asking && (onSettings || (mainOwner && person.role !== "client")) && (
                 <div className={s.row} style={{ marginRight: "auto" }}>
                   {onSettings && <button className="btn btn-quiet" onClick={onSettings} data-testid="person-settings">Settings</button>}
-                  {mainOwner && person.role === "developer" && <button className="btn btn-quiet" onClick={() => setAsking("owner")}><Crown size={15} />Make owner</button>}
+                  {mainOwner && person.role !== "client" && <button className="btn btn-quiet" onClick={() => setAsking("owner")}><Crown size={15} />Make owner</button>}
+                  {mainOwner && person.role !== "client" && (
+                    <button className="btn btn-quiet" disabled={busy} onClick={() => coOwner(person.role !== "owner")} data-testid="co-owner">
+                      {person.role === "owner" ? "Make developer" : "Make co-owner"}
+                    </button>
+                  )}
                 </div>
               )}
               <button className="btn btn-quiet" onClick={close}>Close</button>

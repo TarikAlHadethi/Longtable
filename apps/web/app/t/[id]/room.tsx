@@ -137,6 +137,8 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
   // Whose side is being looked at, when there is more than one client.
   const [clientId, setClientId] = useState<string | null>(null);
   const [tableName, setTableName] = useState(table.name);
+  // Who the main owner is changes with a hand-over: read again whenever someone's role changes.
+  const [mainOwnerId, setMainOwnerId] = useState<string | null>(table.main_owner ?? null);
   const [inviting, setInviting] = useState(false);
   // The model the table's own answer is written on; null leaves it to the AI that writes it.
   const [tableModel, setTableModel] = useState(initialTableModel);
@@ -486,6 +488,8 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
           return;
         }
         known.current.add(id);
+        supabase.from("tables").select("main_owner").eq("id", table.id).maybeSingle()
+          .then(({ data }: { data: { main_owner: string | null } | null }) => { if (data) setMainOwnerId(data.main_owner); });
         // What a person may change comes with the change too; anything the record leaves out keeps what was known, so
         // a change to someone never wipes their access from the screen.
         const access = Object.fromEntries((["can_settings", "can_invite", "can_clients"] as const)
@@ -1199,7 +1203,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
 
         {view === "table" && (
           <main className={`${styles.main} ${styles.stage}`}>
-            <TableView table={{ id: table.id, name: tableName, main_owner: table.main_owner ?? null }} me={self} members={members} connections={connections} jobs={jobs} online={online} messages={messages}
+            <TableView table={{ id: table.id, name: tableName, main_owner: mainOwnerId }} me={self} members={members} connections={connections} jobs={jobs} online={online} messages={messages}
               chats={chats} onOpenChat={openChat} onConnect={() => setConnectOpen(true)}
               tableModel={tableModel}
               onTableModel={(model) => setTableModelKept(model)}
@@ -1233,7 +1237,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
               </div>
               {view === "settings" && maySettings
                 ? <SettingsForm part={settingsTabs.includes(setTab) ? setTab : settingsTabs[0]} table={{ id: table.id, name: tableName }} me={me.id} people={members} chats={chats} data={settings} onData={setSettings}
-                    mainOwner={table.main_owner ?? null} myRole={self.role} focus={settingsFocus}
+                    mainOwner={mainOwnerId} myRole={self.role} focus={settingsFocus}
                     joins={joins} onJoinAnswered={(id) => { setJoins((prev) => prev.filter((j) => j.id !== id)); refreshMembers(); }}
                     onChanged={(id, patch) => setMembers((prev) => prev.map((m) => (m.id === id ? { ...m, ...patch } : m)))}
                     onRenamed={setTableName} onRemoved={(id) => setMembers((prev) => prev.filter((m) => m.id !== id))} />
@@ -1345,7 +1349,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
         <PersonWindow table={{ id: table.id, name: tableName }} me={self} person={byId.get(personId)!} connections={connections} here={online.has(personId)} seen={seen.get(personId)} edit={editingMe && personId === me.id} members={members}
           onClose={() => setPersonId(null)}
           onSaved={(m) => setMembers((prev) => prev.map((x) => (x.id === m.id ? { ...x, ...m } : x)))}
-          onGone={(id) => setMembers((prev) => prev.filter((x) => x.id !== id))} onSandbox={openSandbox} mainOwner={me.id === table.main_owner}
+          onGone={(id) => setMembers((prev) => prev.filter((x) => x.id !== id))} onSandbox={openSandbox} mainOwner={me.id === mainOwnerId}
           onSettings={(() => { const p = byId.get(personId); if (!p || p.id === me.id) return undefined; const tab = p.role === "client" ? "clients" : "people";
             return settingsTabs.includes(tab) ? () => { setPersonId(null); openSettings(tab, p.id); } : undefined; })()}
           waiting={changes.filter((c) => c.member_id === personId && c.status === "ready" && !c.verdict && !c.test).length} />
@@ -1393,7 +1397,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
       })()}
       {tableOpen && (() => {
         const onNow = connections.filter((c) => isOnline(c) && byId.get(c.member_id)?.role !== "client");
-        const w = onNow.find((c) => c.member_id === table.main_owner) ?? onNow.find((c) => byId.get(c.member_id)?.role === "owner") ?? onNow[0];
+        const w = onNow.find((c) => c.member_id === mainOwnerId) ?? onNow.find((c) => byId.get(c.member_id)?.role === "owner") ?? onNow[0];
         return (
           <TableWindow me={self} tableName={tableName} writer={w && byId.get(w.member_id) ? { person: byId.get(w.member_id)!, conn: w } : null}
             tableModel={tableModel} people={members.filter((m) => m.role !== "client").length} aisOn={onNow.length}

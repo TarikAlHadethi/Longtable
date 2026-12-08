@@ -100,11 +100,13 @@ try {
   await dev.page.click("[data-testid=me-menu]");
   check("the owner hands the table to a developer, who gets Table settings at once", (await dev.page.locator("[data-testid=gear][aria-label='Table settings']").count()) === 1);
   await p.click("[data-testid=me-menu]");
-  check("and the old owner no longer has it", (await p.locator("[data-testid=gear][aria-label='Table settings']").count()) === 0);
+  // The one who handed it over stays a co-owner, so a hand-over by mistake can be handed straight back.
+  check("and the old owner keeps it, as a co-owner", (await p.locator("[data-testid=gear][aria-label='Table settings']").count()) === 1);
   const again = await rpc(await accessToken(owner.context), "transfer_ownership", { m: owner.tableId });
   check("someone who is not the owner cannot hand it over", again.status >= 400);
   const owners = (await rest(await accessToken(dev.context), `members?select=role&table_id=eq.${owner.tableId}&role=eq.owner`)).body;
-  check("there is exactly one owner", owners.length === 1, JSON.stringify(owners));
+  const main = (await rest(await accessToken(dev.context), `tables?select=main_owner&id=eq.${owner.tableId}`)).body;
+  check("Sam is the main owner and the old owner a co-owner", owners.length === 2 && !!main[0]?.main_owner, JSON.stringify({ owners, main }));
 } finally {
   await browser.close();
 }

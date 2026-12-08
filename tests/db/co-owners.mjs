@@ -61,6 +61,22 @@ try {
   check("asking the table works with two owners", ok(await rpc(tok.maya, "ask_table", { c: chat, body: "Does anything break with two owners?" })));
   check("the main owner makes Lee a developer again", ok(await rpc(tok.maya, "set_co_owner", { m: leeId, co: false })) && sql(`select role from public.members where id = '${leeId}'`) === "developer");
 
+  // A hand-over made by mistake is undone by handing it back: the one who handed it over stays a co-owner.
+  const main = () => sql(`select main_owner from public.tables where id = '${T}'`);
+  const role = (m) => sql(`select role from public.members where id = '${m}'`);
+  check("the main owner hands the table to Lee and stays a co-owner", ok(await rpc(tok.maya, "transfer_ownership", { m: leeId })) && main() === leeId && role(mayaId) === "owner" && role(leeId) === "owner");
+  check("Maya cannot hand it on any more", !ok(await rpc(tok.maya, "transfer_ownership", { m: samId })));
+  // Lee's open room learns he is the main owner without a reload, so Maya's window offers to hand it back.
+  await lee.page.click("aside[aria-label=Menu] [data-member^='Maya']");
+  await lee.page.waitForSelector("[data-testid=person-window] button:has-text('Make owner')", { timeout: 10000 }).catch(() => {});
+  const offers = await lee.page.textContent("[data-testid=person-window]");
+  check("the new main owner's window offers Make owner and Make developer on the co-owner", /Make owner/.test(offers) && /Make developer/.test(offers), offers.slice(0, 300));
+  await lee.page.click("[data-testid=person-window] button:has-text('Make owner')");
+  await lee.page.click("[data-testid=person-window] button:has-text('the owner')");
+  await lee.page.waitForSelector("[data-testid=person-window]", { state: "detached", timeout: 10000 }).catch(() => {});
+  check("Lee hands it straight back from that window", main() === mayaId && role(leeId) === "owner", { main: main(), lee: role(leeId) });
+  check("and Maya makes Lee a developer again", ok(await rpc(tok.maya, "set_co_owner", { m: leeId, co: false })) && role(leeId) === "developer");
+
   // On the screen: a switch the owner turns on stays on once the live change comes back (it used to be wiped by it).
   const p = owner.page;
   await p.goto(`${p.url().split("?")[0].replace(/\/settings.*$/, "")}/settings`);

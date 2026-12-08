@@ -6307,10 +6307,11 @@ begin
   if who.id = me then
     raise exception 'you already own this table';
   end if;
-  if who.removed_at is not null or who.role <> 'developer' then
-    raise exception 'the table can only be handed to a developer who is at it';
+  if who.removed_at is not null or who.role not in ('developer', 'owner') then
+    raise exception 'the table can only be handed to a developer or co-owner who is at it';
   end if;
-  update public.members set role = 'developer' where id = me;
+  -- The one handing over stays an owner (a co-owner), so a hand-over made by mistake is one press to undo.
+  update public.members set role = 'owner' where id = me;
   update public.members set role = 'owner' where id = who.id;
   update public.tables set main_owner = who.id where id = who.table_id;
   perform public.log_activity(who.table_id, me, 'table.handed_over', who.id, jsonb_build_object('name', who.display_name));
