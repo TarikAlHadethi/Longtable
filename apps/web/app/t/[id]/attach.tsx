@@ -21,6 +21,11 @@ export type Uploaded = { path: string; name: string; mime: string; size: number;
 const MAX_BYTES = 25 * 1024 * 1024;
 const MAX_FILES = 10;
 const kindOf = (mime: string): FileRef["kind"] => (mime.startsWith("image/") ? "image" : mime.startsWith("video/") ? "video" : mime.startsWith("audio/") ? "audio" : "file");
+// Code and plain-text files of every kind (the same list the connection uses for what its AIs attach). Uploaded as text
+// whatever the browser calls them (Windows calls a .ts file a video), so they reach the AIs as files and open as text.
+const TEXT = /(\.(txt|text|log|md|markdown|rst|adoc|tex|bib|csv|tsv|json|jsonl|ndjson|geojson|ipynb|ya?ml|toml|ini|cfg|conf|env\.example|properties|xml|xsd|xsl|plist|sql|graphql|gql|prisma|proto|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|py|pyi|rb|go|rs|java|kt|kts|scala|groovy|gradle|swift|m|mm|c|h|cc|cpp|cxx|hpp|hh|cs|fs|vb|php|pl|pm|r|jl|lua|dart|ex|exs|erl|hs|clj|elm|ml|nim|zig|sol|v|sv|vhd|asm|s|sh|bash|zsh|fish|ps1|psm1|bat|cmd|awk|sed|css|scss|sass|less|styl|lock|diff|patch|srt|vtt|ics|vcf)|(^|[\/])(dockerfile|makefile|procfile|gemfile|rakefile|vagrantfile|readme|license|changelog|\.gitignore|\.gitattributes|\.dockerignore|\.editorconfig|\.prettierrc|\.eslintrc|\.npmrc|\.nvmrc))$/i;
+export const mimeFor = (name: string, type: string) =>
+  TEXT.test(name) && !/^text\/|^application\/(json|xml)/.test(type) ? "text/plain" : type || "application/octet-stream";
 // A name that is safe as part of a storage path and still reads as itself.
 const safe = (name: string) => name.normalize("NFKD").replace(/[^A-Za-z0-9._ -]/g, "_").replace(/\s+/g, " ").trim().slice(0, 120) || "file";
 export const bytes = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(n >= 10485760 ? 0 : 1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`);
@@ -45,7 +50,7 @@ export function useAttach(supabase: SupabaseClient, tableId: string, folder: str
         if (next.length >= MAX_FILES) { setError(`Up to ${MAX_FILES} things in one message.`); break; }
         if (file.size > MAX_BYTES) { setError(`"${file.name}" is over 25 MB, which is the most one attachment can be.`); continue; }
         if (file.size === 0) continue;
-        const kind = kindOf(file.type || "");
+        const kind = kindOf(mimeFor(file.name, file.type || ""));
         next.push({ id: crypto.randomUUID(), file, kind, preview: kind === "image" ? URL.createObjectURL(file) : null });
       }
       return next;
@@ -67,8 +72,9 @@ export function useAttach(supabase: SupabaseClient, tableId: string, folder: str
     try {
       for (const p of pending) {
         const path = `${tableId}/${folder}/${crypto.randomUUID()}-${safe(p.file.name)}`;
-        const mime = p.file.type || "application/octet-stream";
-        const up = await supabase.storage.from("attachments").upload(path, p.file, { contentType: mime, upsert: false });
+        const mime = mimeFor(p.file.name, p.file.type || "");
+        // Sent under its right type: storage takes a file's own type over the one it is told.
+        const up = await supabase.storage.from("attachments").upload(path, p.file.slice(0, p.file.size, mime), { contentType: mime, upsert: false });
         if (up.error) throw new PersonalError(`"${p.file.name}" could not be uploaded.`);
         // The address an AI at this table fetches it from. People are shown a fresh one each time they look.
         const signed = await supabase.storage.from("attachments").createSignedUrl(path, 60 * 60 * 24);
@@ -330,7 +336,6 @@ export function Files({ supabase, files }: { supabase: SupabaseClient; files?: F
 
 // How a file opens on the site: a picture zooms, a PDF opens in its own window (pdf-window.tsx), a page runs in the locked frame
 // handouts use, and text reads as text. Anything else (a Word file, a zip) is saved instead.
-const TEXT = /\.(txt|md|markdown|csv|tsv|json|log|ya?ml|xml|ini|toml|sql|js|mjs|cjs|ts|tsx|jsx|py|rb|go|rs|java|c|h|cpp|cs|php|sh|ps1|css|scss)$/i;
 export function shownAs(f: { name: string; mime: string; kind: FileRef["kind"] }): "image" | "pdf" | "page" | "text" | null {
   if (f.kind === "image") return "image";
   if (f.mime === "application/pdf" || /\.pdf$/i.test(f.name)) return "pdf";

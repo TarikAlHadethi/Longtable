@@ -44,7 +44,7 @@ check("a missing or broken file is no rules", alwaysRules(join(dir, "none.json")
 
 // The whole exchange, against a stand-in Longtable that answers the person's way.
 let asked = null;
-let uploaded = null;
+let uploaded = null, upType = null, upBody = null;
 let attached = null;
 let answer = "allowed";
 let replyWords = "Blue, the darker one";
@@ -53,7 +53,13 @@ const longtable = createServer((req, res) => {
   req.on("data", (d) => (body += d));
   req.on("end", () => {
     // A file put into its job's place in storage.
-    if (req.url.includes("/storage/v1/object/attachments/")) { uploaded = decodeURIComponent(req.url); res.setHeader("Content-Type", "application/json"); return res.end("{}"); }
+    if (req.url.includes("/storage/v1/object/attachments/")) {
+      uploaded = decodeURIComponent(req.url);
+      upType = req.headers["content-type"];
+      upBody = body;
+      res.setHeader("Content-Type", "application/json");
+      return res.end("{}");
+    }
     const args = JSON.parse(body || "{}");
     res.setHeader("Content-Type", "application/json");
     if (req.url.endsWith("/runner_ask_approval")) { asked = args; return res.end(JSON.stringify("a-1")); }
@@ -159,7 +165,7 @@ const listed = await new Promise((done) => {
   child.stdout.on("data", (d) => { out += d; if (out.includes('"id":2')) { child.kill(); done(JSON.parse(out.split(NL).find((l) => l.includes('"id":2'))).result.tools.map((t) => t.name)); } });
   child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }) + NL + JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }) + NL);
 });
-check("a locked run is offered only share_file and make_pdf", listed.join() === "share_file,make_pdf", listed);
+check("a locked run is offered only share_file, attach_file and make_pdf", listed.join() === "share_file,attach_file,make_pdf", listed);
 const lockedOut = await exchange("share_file", { path: join(dir, "elsewhere.txt") }, locked, "share_file");
 asked = null;
 const lockedOut2 = lockedOut;
@@ -187,6 +193,21 @@ if (findBrowser()) {
   const over = await exchange("make_pdf", { html: sheet("<p>" + "Too much to fit on one page. ".repeat(900) + "</p><p>The last line.</p>"), name: "over" }, locked, "make_pdf");
   check("text a box cuts off is told to the AI, with where, before it shares the PDF", /not right yet: text does not fit in div\.page and is cut off/.test(over) && /make the PDF again/.test(over), over);
 } else check("no Chrome or Edge here: make_pdf says so", /no Chrome or Edge/.test(await exchange("make_pdf", { html: "<p>x</p>" }, locked, "make_pdf")));
+// Files of any kind it writes, put on its answer at once (8 Dec 2026, his words: "if someone wants a py file attached
+// it should attach"), in a locked run too, as text the site opens, with keys hidden.
+uploaded = null;
+const fake = ["sk", "ant", "api03", "x".repeat(40)].join("-");
+const py = await exchange("attach_file", { name: "convert.py", content: `KEY = "${fake}"
+print("hello")
+` }, locked, "attach_file");
+await new Promise((r) => setTimeout(r, 200));
+check("a .py it writes goes on its answer as text, with keys hidden, even in a locked run", /convert\.py is on your answer/.test(py) && /-convert\.py$/.test(uploaded || "") && /^text\/plain/.test(upType || "") && /print\("hello"\)/.test(upBody || "") && !upBody.includes(fake), { py, uploaded, upType, upBody });
+const ts = await exchange("attach_file", { name: "../../types.ts", content: "export type A = 1;" }, locked, "attach_file");
+check("a name cannot climb out of its place, and a .ts is text, never a video", /types\.ts is on your answer/.test(ts) && /^text\/plain/.test(upType || ""), { ts, upType });
+const env = await exchange("attach_file", { name: ".env", content: "A=1" }, locked, "attach_file");
+check("a secret file's name is never attached", /never shares/.test(env), env);
+const noOut = await exchange("attach_file", { name: "a.txt", content: "x" }, roots, "attach_file");
+check("a run with no place for files says so", /cannot be attached in this run/.test(noOut), noOut);
 check("a page the browser shrank is told as such", /shrank the whole page to 79%/.test(printProblems({ scale: 0.787 })) && printProblems({ scale: 1, cut: [] }) === "");
 longtable.close();
 

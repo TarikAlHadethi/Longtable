@@ -26,6 +26,8 @@ const notes = path(stuff, "notes.md");
 writeFileSync(notes, "# Week one\nRead chapter two.");
 const page = path(stuff, "study.html");
 writeFileSync(page, "<h1 id=t>Study guide</h1><script>document.getElementById('t').textContent += ' ran'; try { parent.document.title; document.body.append(' reached'); } catch { document.body.append(' walled'); }</script>");
+const code = path(stuff, "types.ts");
+writeFileSync(code, "export type Booking = { id: string };");
 const word = path(stuff, "brief.docx");
 writeFileSync(word, "PK not really a word file");
 
@@ -38,10 +40,10 @@ try {
   const crashes = [];
   p.on("pageerror", (e) => crashes.push(String(e).slice(0, 200)));
   await p.waitForSelector("[data-testid=attach-button]");
-  await p.setInputFiles("[data-testid=attach-input]", [pdf, notes, page, word]);
+  await p.setInputFiles("[data-testid=attach-input]", [pdf, notes, page, word, code]);
   await p.fill("textarea", "the files");
   await p.press("textarea", "Enter");
-  await p.waitForFunction(() => document.querySelectorAll("[data-testid=file-open]").length === 3, null, { timeout: 20000 });
+  await p.waitForFunction(() => document.querySelectorAll("[data-testid=file-open]").length === 4, null, { timeout: 20000 }).catch(async () => { throw new Error(await p.$eval("[data-testid=files]", (d) => d.outerHTML.slice(-900)).catch(() => "no files; " + (said.join(" / ")))); });
   check("a PDF, a page and a text file open on the site; a Word file is still a download", (await p.$$eval("[data-testid=files] a[download]", (a) => a.map((x) => x.textContent))).join().includes("brief.docx"));
 
   // A wide screen, where the site scales itself up (body zoom 1.25), as on his.
@@ -92,7 +94,7 @@ try {
   await p.waitForSelector("[data-testid=pdf-window]", { state: "detached", timeout: 3000 }).catch(() => {});
   check("Escape closes the PDF", !(await p.$("[data-testid=pdf-window]")));
   await sleep(300);
-  check("closing it leaves the chat whole, with nothing broken", crashes.length === 0 && (await p.$$("[data-testid=file-open]")).length === 3, crashes);
+  check("closing it leaves the chat whole, with nothing broken", crashes.length === 0 && (await p.$$("[data-testid=file-open]")).length === 4, crashes);
   await p.click("[data-testid=file-open] >> nth=1");
   await p.waitForSelector("[data-testid=viewer]");
   await p.waitForSelector("[data-testid=viewer-text]", { timeout: 5000 });
@@ -106,6 +108,10 @@ try {
   check("a page runs in the handouts' locked frame, walled off from the site", body === "Study guide ran| walled", body);
   check("the frame is sandboxed without the site's origin", !/allow-same-origin/.test(await p.$eval("[data-testid=viewer-page]", (f) => f.getAttribute("sandbox"))));
 
+  // A code file of any kind opens as its text; a .ts, which Windows calls a video, is never sent as one.
+  await p.keyboard.press("ArrowRight");
+  await p.waitForSelector("[data-testid=viewer-text]", { timeout: 5000 });
+  check("a .ts file opens as its code, never as a video", /export type Booking/.test(await p.$eval("[data-testid=viewer-text]", (d) => d.textContent)) && !(await p.$("[data-testid=files] video")));
   await p.keyboard.press("Escape");
   await p.waitForSelector("[data-testid=viewer]", { state: "detached", timeout: 3000 }).catch(() => {});
   check("Escape closes it", !(await p.$("[data-testid=viewer]")));

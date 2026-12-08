@@ -17,7 +17,7 @@ import { basename, delimiter, dirname, extname, join, resolve, sep } from "node:
 import { refused } from "./pointed.mjs";
 import { videoLinks, watchLink } from "./media.mjs";
 import { watchedLine } from "./extras.mjs";
-import { home } from "./store.mjs";
+import { hideSecrets, home } from "./store.mjs";
 import { printPage, printProblems } from "./print.mjs";
 import { client } from "./api.mjs";
 
@@ -144,9 +144,18 @@ async function askPerson(question, options) {
 // never over 15 MB.
 const SHARE_ABOUT = "Put a file or a picture into your answer, the way you would send one in the Claude app: a screenshot you took, a spreadsheet or report you made. Give its path; it shows on your answer in Longtable for the team. A file outside the folder you work in (one you made in a temporary folder, say) is shown to your person first and goes on only if they say yes. Never keys or secret files.";
 const MIME = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
-  ".pdf": "application/pdf", ".csv": "text/csv", ".txt": "text/plain", ".md": "text/markdown", ".json": "application/json", ".html": "text/html",
+  ".pdf": "application/pdf", ".html": "text/html", ".htm": "text/html", ".csv": "text/csv", ".json": "application/json", ".md": "text/markdown",
   ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  ".mp4": "video/mp4", ".webm": "video/webm", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".zip": "application/zip" };
+  ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation", ".xls": "application/vnd.ms-excel", ".doc": "application/msword",
+  ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4", ".ogg": "audio/ogg",
+  ".zip": "application/zip", ".gz": "application/gzip", ".tar": "application/x-tar" };
+// Code and plain-text files of every kind go up as text, so they open as text on the site (never as a video: Windows
+// calls a .ts file one).
+export const TEXT_NAME = /(\.(txt|text|log|md|markdown|rst|adoc|tex|bib|csv|tsv|json|jsonl|ndjson|geojson|ipynb|ya?ml|toml|ini|cfg|conf|env\.example|properties|xml|xsd|xsl|plist|sql|graphql|gql|prisma|proto|js|mjs|cjs|jsx|ts|mts|cts|tsx|vue|svelte|astro|py|pyi|rb|go|rs|java|kt|kts|scala|groovy|gradle|swift|m|mm|c|h|cc|cpp|cxx|hpp|hh|cs|fs|vb|php|pl|pm|r|jl|lua|dart|ex|exs|erl|hs|clj|elm|ml|nim|zig|sol|v|sv|vhd|asm|s|sh|bash|zsh|fish|ps1|psm1|bat|cmd|awk|sed|css|scss|sass|less|styl|lock|diff|patch|srt|vtt|ics|vcf)|(^|[\/])(dockerfile|makefile|procfile|gemfile|rakefile|vagrantfile|readme|license|changelog|\.gitignore|\.gitattributes|\.dockerignore|\.editorconfig|\.prettierrc|\.eslintrc|\.npmrc|\.nvmrc))$/i;
+export function mimeOf(name) {
+  const n = String(name || "").toLowerCase();
+  return MIME[extname(n)] || (TEXT_NAME.test(n) ? "text/plain; charset=utf-8" : "application/octet-stream");
+}
 async function shareFile(path) {
   const where = resolve(String(path || ""));
   let st;
@@ -175,12 +184,29 @@ async function shareFile(path) {
   try { prefix = await rpc("runner_upload_slot", { key }); } catch (e) { return `Longtable could not take the file (${e.message}). Say where it is instead.`; }
   const object = `${prefix}${randomUUID()}-${name}`;
   const res = await fetch(`${process.env.LT_SUPABASE_URL}/storage/v1/object/attachments/${object.split("/").map(encodeURIComponent).join("/")}`, {
-    method: "POST", headers: { apikey: process.env.LT_KEY, "Content-Type": MIME[extname(name).toLowerCase()] || "application/octet-stream", "x-upsert": "false" },
+    method: "POST", headers: { apikey: process.env.LT_KEY, "Content-Type": mimeOf(name), "x-upsert": "false" },
     body: readFileSync(where),
   }).catch((e) => ({ ok: false, status: e.message }));
   if (!res.ok) return `The file could not be uploaded (${res.status}). Say where it is instead.`;
   try { await rpc("runner_attach", { key, path: object, name }); } catch (e) { return `The file was not kept (${e.message}). Say where it is instead.`; }
   return `${name} is on your answer: the team sees it there.`;
+}
+
+// A file it writes, put on its answer in one go: the .py, the HTML, the CSV or the config someone asked for, as Claude
+// in the app hands over a file. Written beside the job (never into a project), keys hidden as in anything posted, then
+// shared like any other file. Text only: a spreadsheet or a Word file is made with its own tools and shared by path.
+const ATTACH_ABOUT = "Attach a file you write to your answer, the way Claude in the app hands over a file: give its `name` (with its extension: report.md, convert.py, index.html, data.csv, config.yaml) and its whole `content`. It shows on your answer in Longtable, where the team opens or saves it. Use it whenever someone asks for a file, and whenever a file is what they will actually use (a script to run, a page, data to open); not for a short snippet that reads fine in the answer itself. For a file that already exists, use share_file with its path.";
+export async function attachFile(name, content) {
+  if (!process.env.LT_OUT) return "Files cannot be attached in this run. Put it in your answer instead.";
+  if (typeof content !== "string") return "Give the file's whole content as text.";
+  if (Buffer.byteLength(content) > 15 * 1024 * 1024) return "That file is over 15 MB, too big to put in the answer.";
+  const clean = basename(String(name || "").replace(/\\/g, "/")).replace(/[^\w.\- ()]/g, "_").replace(/^\.+$/, "").trim().slice(0, 120);
+  if (!clean) return "Give the file a name, with its extension.";
+  const at = join(process.env.LT_OUT, "files", randomUUID().slice(0, 8), clean);
+  if (refused(at)) return "That is a name Longtable never shares (keys, passwords, sign-ins). Name it something else, and never put keys in it.";
+  mkdirSync(dirname(at), { recursive: true });
+  writeFileSync(at, hideSecrets(content));
+  return shareFile(at);
 }
 
 // Watching a video from its link, as the connection does for links typed in the chat: for one it finds anywhere else
@@ -286,7 +312,8 @@ function serve() {
       } else if (m.method === "tools/list") {
         const pdfTool = { name: "make_pdf", description: PDF_ABOUT, inputSchema: { type: "object", properties: { html: { type: "string", description: "A whole HTML page to print." }, name: { type: "string", description: "The PDF's name, without .pdf." }, path: { type: "string", description: "Or: an HTML file's path." } } } };
         const shareTool = { name: "share_file", description: SHARE_ABOUT, inputSchema: { type: "object", properties: { path: { type: "string", description: "The file's path." } }, required: ["path"] } };
-        if (LOCKED) { reply({ tools: [shareTool, pdfTool] }); continue; }
+        const attachTool = { name: "attach_file", description: ATTACH_ABOUT, inputSchema: { type: "object", properties: { name: { type: "string", description: "The file's name, with its extension." }, content: { type: "string", description: "The file's whole content." } }, required: ["name", "content"] } };
+        if (LOCKED) { reply({ tools: [shareTool, attachTool, pdfTool] }); continue; }
         reply({ tools: [{ name: "approve", description: "Asks the person in Longtable whether their Claude may do this.",
           inputSchema: { type: "object", properties: { tool_name: { type: "string" }, input: { type: "object" }, tool_use_id: { type: "string" } }, required: ["tool_name", "input"] } },
         { name: "ask", description: ASK_ABOUT,
@@ -296,11 +323,15 @@ function serve() {
         { name: "share_file", description: SHARE_ABOUT,
           inputSchema: { type: "object", properties: { path: { type: "string", description: "The file's path." } }, required: ["path"] } },
         { name: "watch_video", description: WATCH_ABOUT,
-          inputSchema: { type: "object", properties: { url: { type: "string", description: "The video's address." } }, required: ["url"] } }, pdfTool] });
+          inputSchema: { type: "object", properties: { url: { type: "string", description: "The video's address." } }, required: ["url"] } }, attachTool, pdfTool] });
       } else if (m.method === "tools/call" && m.params?.name === "make_pdf") {
         makePdf(m.params?.arguments?.path, m.params?.arguments?.html, m.params?.arguments?.name).then(
           (text) => reply({ content: [{ type: "text", text }] }),
           () => reply({ content: [{ type: "text", text: "The PDF could not be made. Say so instead." }] }));
+      } else if (m.method === "tools/call" && m.params?.name === "attach_file") {
+        attachFile(m.params?.arguments?.name, m.params?.arguments?.content).then(
+          (text) => reply({ content: [{ type: "text", text }] }),
+          () => reply({ content: [{ type: "text", text: "The file could not be attached. Put it in your answer instead." }] }));
       } else if (m.method === "tools/call" && LOCKED && m.params?.name !== "share_file") {
         reply({ content: [{ type: "text", text: "Not in this run." }] });
       } else if (m.method === "tools/call" && m.params?.name === "watch_video") {
