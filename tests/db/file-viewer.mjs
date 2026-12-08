@@ -44,6 +44,8 @@ try {
   await p.waitForFunction(() => document.querySelectorAll("[data-testid=file-open]").length === 3, null, { timeout: 20000 });
   check("a PDF, a page and a text file open on the site; a Word file is still a download", (await p.$$eval("[data-testid=files] a[download]", (a) => a.map((x) => x.textContent))).join().includes("brief.docx"));
 
+  // A wide screen, where the site scales itself up (body zoom 1.25), as on his.
+  await p.setViewportSize({ width: 1920, height: 1000 });
   const tabs = owner.context.pages().length;
   await p.click("[data-testid=file-open] >> nth=0");
   await p.waitForSelector("[data-testid=pdf-window] [data-testid=pdf-page] canvas", { timeout: 15000 });
@@ -56,6 +58,31 @@ try {
   await sleep(300);
   const z1 = await p.$eval("[data-testid=pdf-zoom]", (z) => z.textContent);
   check("it zooms in", parseInt(z1) > parseInt(z0), { z0, z1 });
+  // The browser's zoom keys and Ctrl + wheel zoom the PDF only, never the whole tab.
+  const zoomNow = async () => parseInt(await p.$eval("[data-testid=pdf-zoom]", (z) => z.textContent));
+  const keyTaken = await p.evaluate(() => { const e = new KeyboardEvent("keydown", { key: "=", ctrlKey: true, bubbles: true, cancelable: true }); document.body.dispatchEvent(e); return e.defaultPrevented; });
+  await sleep(200);
+  const z2 = await zoomNow();
+  check("Ctrl + zooms the PDF and is kept from zooming the tab", keyTaken && z2 > parseInt(z1), { keyTaken, z1, z2 });
+  await p.keyboard.press("Control+-");
+  await sleep(200);
+  check("Ctrl - zooms it back out", (await zoomNow()) < z2);
+  const box = await p.$eval("[data-testid=pdf-pages]", (d) => { const r = d.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+  await p.mouse.move(box.x, box.y);
+  const before = await zoomNow();
+  const wheelTaken = await p.evaluate(({ x, y }) => { const e = new WheelEvent("wheel", { deltaY: -100, ctrlKey: true, clientX: x, clientY: y, bubbles: true, cancelable: true }); document.querySelector("[data-testid=pdf-pages]").dispatchEvent(e); return e.defaultPrevented; }, box);
+  await sleep(200);
+  check("Ctrl + wheel zooms the PDF and is kept from zooming the tab", wheelTaken && (await zoomNow()) > before, { wheelTaken, before });
+  // Zoomed far in, every part of the page can still be scrolled to, the left edge too.
+  for (let i = 0; i < 12; i++) await p.keyboard.press("Control+=");
+  await sleep(500);
+  const edge = await p.$eval("[data-testid=pdf-pages]", (d) => { d.scrollLeft = 0; const pg = d.querySelector("[data-testid=pdf-page]"); return { pageLeft: Math.round(pg.getBoundingClientRect().left - d.getBoundingClientRect().left), wide: d.scrollWidth > d.clientWidth, zoom: d.parentElement.closest("[data-testid=pdf-window]").querySelector("[data-testid=pdf-zoom]").textContent }; });
+  check("zoomed in, the page's left edge is reachable by scrolling", edge.wide && edge.pageLeft >= 0 && edge.zoom === "300%", edge);
+  const right = await p.$eval("[data-testid=pdf-pages]", (d) => { d.scrollLeft = d.scrollWidth; const pg = d.querySelector("[data-testid=pdf-page]"); return Math.round(d.getBoundingClientRect().right - pg.getBoundingClientRect().right); });
+  check("and so is its right edge", right >= 0, right);
+  await p.keyboard.press("Control+0");
+  await sleep(300);
+  check("Ctrl 0 fits it to the window again", (await zoomNow()) === parseInt(z0), await zoomNow());
   const src = await p.$eval("[data-testid=pdf-browser]", (a) => a.getAttribute("href"));
   const head = await fetch(src).then((r) => ({ type: r.headers.get("content-type"), disp: r.headers.get("content-disposition") }));
   const open = await p.$eval("[data-testid=pdf-browser]", (a) => a.getAttribute("target"));

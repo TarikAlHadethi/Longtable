@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useClosing, useEscape } from "@/components/use-escape";
 import { Cross, DownloadIcon, External } from "@/components/icons";
@@ -43,7 +43,8 @@ export function PdfWindow({ url, name, saveUrl, onClose }: { url: string; name: 
       if (off) return;
       // Opens at the width of the window, never larger than one and a half times its own size.
       const room = (scroller.current?.clientWidth ?? 900) - 48;
-      setZoom(Math.min(1.5, Math.max(0.5, room / Math.max(...sizes.map((z) => z.w)))));
+      fit.current = Math.min(1.5, Math.max(0.5, room / Math.max(...sizes.map((z) => z.w))));
+      setZoom(fit.current);
       setDoc({ pdf, lib: lib as unknown as Lib, sizes });
     })().catch((e) => { console.error("pdf: could not be opened", e?.message); if (!off) setFailed(true); });
     return () => { off = true; task?.destroy().catch(() => {}); };
@@ -62,11 +63,53 @@ export function PdfWindow({ url, name, saveUrl, onClose }: { url: string; name: 
     return () => el.removeEventListener("scroll", on);
   }, [doc]);
 
-  const step = (d: number) => setZoom((z) => {
+  // Zooming keeps the spot it was asked about where it is: the pointer for the wheel, else the middle of the window.
+  const anchor = useRef<{ x: number; y: number; from: number } | null>(null);
+  const fit = useRef(1);
+  const zoomTo = useCallback((next: (z: number) => number, at?: { x: number; y: number }) => setZoom((z) => {
     if (z === null) return z;
+    const to = next(z);
+    const el = scroller.current;
+    if (to !== z && el) {
+      const r = el.getBoundingClientRect();
+      anchor.current = { x: at ? at.x - r.left : el.clientWidth / 2, y: at ? at.y - r.top : el.clientHeight / 2, from: z };
+    }
+    return to;
+  }), []);
+  const step = useCallback((d: number, at?: { x: number; y: number }) => zoomTo((z) => {
     const i = d > 0 ? ZOOMS.findIndex((v) => v > z + 0.001) : ZOOMS.findLastIndex((v) => v < z - 0.001);
     return i < 0 ? z : ZOOMS[i];
-  });
+  }, at), [zoomTo]);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    const a = anchor.current;
+    anchor.current = null;
+    if (!el || !a || zoom === null) return;
+    const k = zoom / a.from;
+    el.scrollLeft = (el.scrollLeft + a.x) * k - a.x;
+    el.scrollTop = (el.scrollTop + a.y) * k - a.y;
+  }, [zoom]);
+
+  // While a PDF is open, the browser's own zoom keys and Ctrl + wheel zoom the PDF, never the whole page.
+  useEffect(() => {
+    let last = 0;
+    const wheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      if (Date.now() - last < 70) return;
+      last = Date.now();
+      step(e.deltaY < 0 ? 1 : -1, { x: e.clientX, y: e.clientY });
+    };
+    const key = (e: KeyboardEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      if (e.key === "=" || e.key === "+") { e.preventDefault(); step(1); }
+      else if (e.key === "-" || e.key === "_") { e.preventDefault(); step(-1); }
+      else if (e.key === "0") { e.preventDefault(); zoomTo(() => fit.current); }
+    };
+    window.addEventListener("wheel", wheel, { passive: false, capture: true });
+    window.addEventListener("keydown", key, true);
+    return () => { window.removeEventListener("wheel", wheel, true); window.removeEventListener("keydown", key, true); };
+  }, [step, zoomTo]);
 
   return createPortal(
     <div className={`${s.back} ${shut ? s.closing : ""}`} onClick={close}>
@@ -86,8 +129,7 @@ export function PdfWindow({ url, name, saveUrl, onClose }: { url: string; name: 
           <button className={s.tool} onClick={close} title="Close" aria-label="Close"><Cross size={18} /></button>
         </div>
         <div className={s.body}>
-          <div ref={scroller} className={p.scroll} data-testid="pdf-pages"
-            onWheel={(e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); step(e.deltaY < 0 ? 1 : -1); } }}>
+          <div ref={scroller} className={p.scroll} data-testid="pdf-pages">
             {failed ? <div className={s.loading}>This PDF could not be opened here. Open it in the browser or save it.</div>
               : !doc || zoom === null ? <div className={s.loading}>Opening…</div>
               : doc.sizes.map((z, i) => <PdfPageView key={i} n={i + 1} doc={doc} size={z} zoom={zoom} root={scroller} />)}
