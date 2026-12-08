@@ -71,7 +71,8 @@ export function ConnectModal({ tableId, tableName, audience = "team", connected,
   const app = typeof window === "undefined" ? "" : window.location.origin;
   // The connection is the longtable package on npm, published from packages/connect. Longtable's own address is
   // its default, so the command only names the app when it is somewhere else (a test, a preview).
-  const command = process.env.NEXT_PUBLIC_CONNECT_COMMAND || "npx -y longtable@latest";
+  const version = process.env.NEXT_PUBLIC_CONNECT_VERSION;
+  const command = process.env.NEXT_PUBLIC_CONNECT_COMMAND || `npx -y longtable@${version || "latest"}`;
   const appFlag = app === "https://longtable.chat" ? "" : ` --app ${app}`;
   const name = kind ? AI_NAME[kind] : "AI";
   // The message is the person's own request to their own AI, in their voice: what they want, that they chose it,
@@ -83,15 +84,14 @@ export function ConnectModal({ tableId, tableName, audience = "team", connected,
           : `Connect my ${name} to my team's Longtable table "${tableName}". Please run this ${repo ? "in this project's own folder if it is on this computer" : "in this folder"} and keep it running in the background:`,
         `${command} connect ${code}${kind === "codex" ? " --ai codex" : ""}${repo ? ` --repo ${repo}` : ""}${appFlag}`,
         ...(kind === "codex" ? ["If Codex's command-line tool is missing, install it first with npm install -g @openai/codex."] : []),
-        // Claude Desktop keeps its own copy of Claude Code to itself on Windows, so the background connection needs one
-        // installed outside the app.
-        ...(kind === "claude" ? ["If Claude Code isn't installed outside the Claude app (no claude command), install it first with Anthropic's installer: irm https://claude.ai/install.ps1 | iex on Windows, or curl -fsSL https://claude.ai/install.sh | bash on Mac and Linux."] : []),
         audience === "client"
           ? `It lets my ${name} answer me there on my own plan. It gets no code and changes no files.`
           : kind === "claude"
             ? `It answers my team's questions on my own plan. My own requests there run as my Claude Code in this folder, with my settings, and ask me in Longtable before anything they do not already allow. My teammates' requests work in a separate copy and never change my files.`
             : `It answers my team's questions on my own plan, from its own copy of the committed code. Only its answers leave this computer, and it never changes my files.`,
-        "If you cannot run it yourself, reply with only the command and one line: Press run to finish connecting. No other explanation.",
+        // A careful AI checks what it is asked to run: say plainly what the package is and where to check it.
+        `It is Longtable's open-source connection: the npm package longtable${version ? ` (version ${version})` : ""}, published with provenance from github.com/TarikAlHadethi/Longtable (packages/connect), which you can read first. I chose to connect it.`,
+        "If you would rather not run it yourself, show me the command so I can run it.",
       ].join("\n")
     : "";
   const q = encodeURIComponent(message);
