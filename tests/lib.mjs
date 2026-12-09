@@ -150,3 +150,11 @@ export async function tableRepo(tableId, remotePath) {
      update public.connections set use_repo = repo_url from public.table_code where table_code.table_id = connections.table_id and connections.table_id = '${tableId}' and connections.revoked_at is null`]);
   return url;
 }
+
+// Connecting the older way (the Connect message): since 9 Dec 2026 a team member's Connect opens "Connect your AI"
+// with the Longtable extension first; the message is one link further. A client's Connect opens it directly.
+export async function olderWay(page) {
+  await page.waitForSelector("[data-testid=where-add], [data-testid=pick-claude]", { timeout: 30000 });
+  const link = page.getByRole("button", { name: "Use ChatGPT, or connect the older way" });
+  if (await link.count()) await link.click();
+}

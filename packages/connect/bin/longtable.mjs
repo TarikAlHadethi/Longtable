@@ -3,12 +3,16 @@
 //
 //   longtable connect <code> [--ai claude|codex] [--app <url>] [--repo <folder or git address>] [--model <name>]
 //                     [--no-autostart] [--no-run]
+//   longtable setup [--app <url>] [--now]
 //   longtable run
 //   longtable status
 //   longtable disconnect
 //
-// Nobody types these: Longtable's Connect button hands them to the person's own Claude or Codex, which runs them
-// after the person presses Send. A client's AI gets no copy of the code.
+// Nobody types these. The Longtable extension in Claude runs `setup` each time Claude starts: it links this computer
+// to the person's Longtable account once (their browser asks them), gives the connection its own Claude sign-in, and
+// keeps it running in the background; each table then asks which environment it works in. The older way, still
+// working: Longtable's Connect button hands `connect <code>` to the person's own Claude or Codex, which runs it after
+// the person presses Send. A client's AI gets no copy of the code.
 
 import { spawn } from "node:child_process";
 import { rmSync } from "node:fs";
@@ -22,7 +26,9 @@ import { folderFor, forgetCopies, freshCopy, gitCanJoin, resolveSource } from ".
 import { forgetTableSessions } from "../src/sessions.mjs";
 import { stopLeftovers } from "../src/procs.mjs";
 import { endConnection, runLoop, runningConnection } from "../src/run.mjs";
-import { handOffTo } from "../src/update.mjs";
+import { handOffTo, newer, ownVersion } from "../src/update.mjs";
+import { isLinked, linkDevice } from "../src/device.mjs";
+import { existsSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { forgetSecret, home, loadSecret, log, readConfig, saveSecret, writeConfig } from "../src/store.mjs";
 
@@ -144,6 +150,57 @@ async function connect() {
   }
 }
 
+// What the extension runs whenever Claude starts. Quick when everything is already in place; each missing piece asks
+// the person in their browser, never in a terminal. Lines it prints are what the extension shows.
+async function setup() {
+  const app = option("app") || readConfig().app || "https://longtable.chat";
+  let claude = findClaude();
+  if (!claude) {
+    say("Installing Claude Code for the background (Anthropic's own installer), one moment.");
+    claude = installClaude();
+  }
+  if (!claude) throw new Error("Claude Code couldn't be installed on this computer. Install it from claude.com/claude-code, then restart Claude.");
+  // Loaded only here: it needs a package the self-updating copy does not carry.
+  const { openInBrowser, signIn } = await import("../src/signin.mjs");
+  let justLinked = false;
+  if (!isLinked()) {
+    // A browser tab opens on its own at most every six hours, so someone who closed it is not asked at every start.
+    const cfg = readConfig();
+    if (!has("now") && Date.now() - (cfg.linkAskedAt || 0) < 6 * 3600 * 1000) {
+      say("Not linked to your Longtable account yet. Ask Claude to link Longtable, or restart Claude later.");
+      return;
+    }
+    writeConfig({ ...cfg, linkAskedAt: Date.now() });
+    say("A page is opening in your browser to link this computer to your Longtable account.");
+    const linked = await linkDevice({ app, open: openInBrowser, say });
+    if (!linked) throw new Error("This computer wasn't linked. Ask Claude to link Longtable to try again.");
+    justLinked = true;
+    say(`Linked to ${linked.name || "your"} Longtable account.`);
+  }
+  // Its own Claude sign-in, checked with a one-word request at most once a day.
+  const cfg = readConfig();
+  const token = loadSecret("claude-token");
+  if (!token || (Date.now() - (cfg.claudeCheckedAt || 0) > 24 * 3600 * 1000 && !tokenWorks(claude, token))) {
+    say("A page is opening in your browser so the background AI has its own Claude sign-in. Approve it there.");
+    if (!(await signIn(claude))) throw new Error("The Claude sign-in didn't finish. Ask Claude to link Longtable to try again.");
+  }
+  writeConfig({ ...readConfig(), claudeCheckedAt: Date.now() });
+  // Running in the background, from the newest copy on this computer: the one kept in ~/.longtable/app may already
+  // have updated itself past the one the extension carries.
+  const appBin = join(home, "app", "bin", "longtable.mjs");
+  let appVersion = null;
+  try { appVersion = JSON.parse(readFileSync(join(home, "app", "package.json"), "utf8")).version; } catch {}
+  const bin = existsSync(appBin) && appVersion && !newer(ownVersion(), appVersion) ? appBin : binPath;
+  const running = runningConnection();
+  // A connection started before this computer was linked does not know it yet: it is started again.
+  if (running && justLinked) { try { endConnection(running); } catch {} }
+  if (!running || justLinked) {
+    const auto = enableAutostart(process.execPath, bin);
+    if (!auto.started) spawn(process.execPath, [bin, "run", "--backup"], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+  }
+  say("Ready. Open a table on longtable.chat and pick where your AI works.");
+}
+
 async function status() {
   const config = readConfig();
   if (!config.connections?.length) return say("Not connected to any table.");
@@ -173,8 +230,13 @@ async function disconnect() {
       if (token) { try { await rpc("runner_leave", { token, reason: "Disconnected on its own computer" }); } catch (e) { log(`disconnect: the table was not told: ${e.message}`); } }
     }
   }
+  // A linked computer is unlinked from its person's account too, so no table can place it again.
+  if (isLinked() && config.supabaseUrl && config.publishableKey) {
+    try { await client(config)("device_leave", { token: loadSecret("device") }); } catch (e) { log(`disconnect: the account was not told: ${e.message}`); }
+  }
+  forgetSecret("device");
   for (const c of config.connections || []) forgetSecret(`device-${c.table_id}-${c.kind}`);
-  writeConfig({ ...config, connections: [] });
+  writeConfig({ ...config, connections: [], device: undefined });
   disableAutostart();
   // The connection that is running right now still holds its keys in memory: end it.
   try {
@@ -197,8 +259,9 @@ async function disconnect() {
 
 try {
   if (command === "connect") await connect();
+  else if (command === "setup") await setup();
   else if (command === "run") {
-    if (!readConfig().connections?.length) { log("run: not connected to any table, so nothing to do"); process.exit(0); }
+    if (!readConfig().connections?.length && !isLinked()) { log("run: not connected to any table, so nothing to do"); process.exit(0); }
     // Started from an older copy (a cache, or an old start-up entry) while ~/.longtable/app holds a newer one: run that.
     const newerCopy = handOffTo();
     if (newerCopy) { log(`run: handing over to the newer copy in ${newerCopy}`); await import(pathToFileURL(newerCopy).href); }

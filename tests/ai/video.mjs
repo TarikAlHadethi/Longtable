@@ -9,7 +9,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { accessToken, inviteLink, join as joinTable, launch, rest, startTable } from "../lib.mjs";
+import { accessToken, inviteLink, join as joinTable, launch, rest, startTable, olderWay } from "../lib.mjs";
 
 if (process.platform !== "win32") { console.log("skipped: the spoken clip is made with Windows' own voice"); process.exit(0); }
 const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
@@ -43,7 +43,7 @@ function home() {
 async function connect(page, dir) {
   await page.click("[data-testid=me-menu]");
   await page.click("button:has-text('Connect my AI')");
-  await page.click("[data-testid=pick-claude]");
+  await olderWay(page); await page.click("[data-testid=pick-claude]");
   await page.waitForFunction(() => [...document.querySelectorAll("button")].some((b) => /It is only on my computer/.test(b.textContent || ""))
     || /connect [0-9A-F]{20}/.test(document.querySelector("[data-testid=connect-message]")?.textContent || ""));
   if (await page.locator("text=It is only on my computer").count()) await page.click("text=It is only on my computer");

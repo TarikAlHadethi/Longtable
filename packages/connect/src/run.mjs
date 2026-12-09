@@ -26,6 +26,7 @@ import { alwaysRules } from "./approve-server.mjs";
 import { bridgeKey, forkBridge } from "./local.mjs";
 import { fileURLToPath } from "node:url";
 import { cut, hideSecrets, home, loadSecret, log, readConfig, trip, writeWhole } from "./store.mjs";
+import { forgetDevice, isLinked, syncDevice } from "./device.mjs";
 import { CLIENT_LOOK_SYSTEM, DOING, FOLDER_DOING, FOLDER_READING, FULL_DOING, FULL_READING, KINDS, NL, PLANNING, TALK_ROOM, buildPrompt, clientLookPrompt, clientPrompt, clientSchema, listenPrompt, listenSchema, listenSystem, notesPrompt, notesSystem, sandboxPrompt, sandboxSystem, stamped, systemFor, withPasted, yours } from "./prompts.mjs";
 import { SESSION_KINDS, YOURS, cleanSources, folderBusy, folderSessions, handoutPlace, knows, layYours, mind, remember, sessionOnDisk, sessionsGrew } from "./context.mjs";
 import { sandboxRefusal } from "./copy-guard.mjs";
@@ -970,13 +971,15 @@ async function openBridge(rpc, config, seats) {
 
 export async function runLoop({ pollMs = 1000, backup = false } = {}) {
   const config = readConfig();
-  if (!config.connections?.length) throw new Error("Not connected to any table yet.");
+  // A computer linked to its person's account runs with no table yet: it waits to be placed at one.
+  const linked = isLinked();
+  if (!config.connections?.length && !linked) throw new Error("Not connected to any table yet.");
   const engines = { claude: findClaude(), codex: findCodex() };
   const rpc = client(config);
-  const seats = config.connections
+  const seats = (config.connections || [])
     .map((c) => ({ ...c, token: loadSecret(`device-${c.table_id}-${c.kind}`) }))
     .filter((c) => c.token && engines[c.kind]);
-  if (!seats.length) throw new Error("Neither Claude Code nor Codex was found for this computer's connections.");
+  if (!seats.length && !linked) throw new Error("Neither Claude Code nor Codex was found for this computer's connections.");
   // Only one connection runs on a computer. A second one would wipe the first one's work folder under it.
   const lock = join(home, "runner.pid");
   const old = runningConnection();
@@ -1003,7 +1006,7 @@ export async function runLoop({ pollMs = 1000, backup = false } = {}) {
   for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(sig, () => { stopAll(); unlock(); process.exit(0); });
   // Starting with no network yet (right after sign-in) is normal: keep trying. A table that took this connection
   // off is skipped, and the others carry on.
-  for (const s of seats) {
+  const hello = async (s) => {
     for (;;) {
       try {
         const who = await rpc("runner_hello", { token: s.token });
@@ -1018,8 +1021,37 @@ export async function runLoop({ pollMs = 1000, backup = false } = {}) {
         await new Promise((r) => setTimeout(r, 15000));
       }
     }
+  };
+  for (const s of seats) await hello(s);
+  if (!linked && seats.every((s) => s.gone)) throw new Error("Every table has taken this connection off. Connect again from Longtable.");
+  // A linked computer checks in every few seconds: a table where its person just picked an environment is taken up
+  // at once (the lanes read `seats` afresh on every turn), and one that let it go is left.
+  if (linked) {
+    let checking = false;
+    const check = async () => {
+      if (checking || !isLinked()) return;
+      checking = true;
+      try {
+        const { added, dropped } = await syncDevice(rpc, { version: ownVersion() });
+        for (const d of dropped) for (const s of seats) if (s.table_id === d.table_id && s.by_device) s.gone = true;
+        for (const a of added) {
+          for (const s of seats) if (s.table_id === a.table_id) s.gone = true;
+          const seat = { ...a, token: loadSecret(`device-${a.table_id}-${a.kind}`) };
+          if (!seat.token || !engines[seat.kind]) continue;
+          seats.push(seat);
+          await hello(seat);
+        }
+      } catch (e) {
+        if (/unlinked/i.test(e.message)) {
+          log("this computer was unlinked from its Longtable account; its tables are let go");
+          forgetDevice();
+          for (const s of seats) if (s.by_device) s.gone = true;
+        } else log(`device check failed: ${e.message}`);
+      } finally { checking = false; }
+    };
+    await check();
+    setInterval(check, 3000).unref?.();
   }
-  if (seats.every((s) => s.gone)) throw new Error("Every table has taken this connection off. Connect again from Longtable.");
   openBridge(rpc, config, seats);
   // Each minute: nothing is sent unless the list changed (a new command written, or Claude Code's own list learned).
   setInterval(() => { for (const s of seats) if (!s.gone) tellCommands(rpc, s); }, 60 * 1000).unref?.();
@@ -1034,9 +1066,12 @@ export async function runLoop({ pollMs = 1000, backup = false } = {}) {
   const checkRelease = async () => {
     if (pausing || process.env.LONGTABLE_NO_UPDATE) return;
     const seat = seats.find((s) => !s.gone);
-    if (!seat) return;
+    if (!seat && !isLinked()) return;
     let want = null;
-    try { want = await rpc("runner_release", { token: seat.token }); } catch (e) { log(`release check failed: ${e.message}`); return; }
+    try {
+      // A linked computer at no table yet still keeps itself up to date.
+      want = seat ? await rpc("runner_release", { token: seat.token }) : (await rpc("device_hello", { token: loadSecret("device") }))?.release;
+    } catch (e) { log(`release check failed: ${e.message}`); return; }
     if (!want || !newer(want, ownVersion())) { waitingSince = 0; return; }
     if (!waitingSince) { waitingSince = Date.now(); log(`update to ${want}: moving at the first moment no job is running`); }
     const longWait = Date.now() - waitingSince > Number(process.env.LONGTABLE_UPDATE_WAIT_MS || 6 * 3600 * 1000);
@@ -1087,7 +1122,7 @@ export async function runLoop({ pollMs = 1000, backup = false } = {}) {
         if (/removed|connect again/i.test(e.message)) s.gone = true;
         // Taken off every table (a Disconnect in Longtable): nothing is left to do, so it stops and says so, instead of
         // running on idle. Connecting again starts a new one.
-        if (seats.every((x) => x.gone)) { log("every table has taken this connection off; it stops. Connect again from Longtable."); stopAll(); process.exit(0); }
+        if (!isLinked() && seats.every((x) => x.gone)) { log("every table has taken this connection off; it stops. Connect again from Longtable."); stopAll(); process.exit(0); }
       }
       // Counted as running before the claim is let go of, so an update waiting for a quiet moment never starts mid-job.
       if (job) busy++;

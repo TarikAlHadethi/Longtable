@@ -11,14 +11,16 @@ import { spawn } from "node:child_process";
 // The package's only two dependencies, used only here, at connect (bin/longtable.mjs loads this file then): they come
 // with the npx run that connects. The copy that keeps itself up to date (update.mjs) carries no node_modules, so
 // nothing that runs after connecting may import a package; the terminal fetches its own (pty.mjs).
-import pty from "@lydell/node-pty";
 import headless from "@xterm/headless";
 import { childEnv, tokenWorks } from "./claude.mjs";
 import { log, saveSecret } from "./store.mjs";
+import { loadPty } from "./pty.mjs";
 
 const { Terminal } = headless;
 
 export function openInBrowser(url) {
+  // Tests drive the page themselves and never open the person's own browser.
+  if (process.env.LONGTABLE_NO_BROWSER) { console.log(`open ${url}`); return; }
   if (process.platform === "win32") {
     spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "Start-Process $env:LT_URL"], {
       env: { ...process.env, LT_URL: url }, windowsHide: true, stdio: "ignore",
@@ -70,7 +72,9 @@ tick();
 </script></body></html>`;
 
 // Resolves true once a working sign-in is saved, false if it failed or timed out.
-export function signIn(claude, { title = "Connect your Claude" } = {}) {
+export async function signIn(claude, { title = "Connect your Claude" } = {}) {
+  // The pseudo-terminal from the package's own install, else fetched once for this computer (the extension carries none).
+  const pty = await loadPty();
   return new Promise((resolve) => {
     let state = { state: "starting", message: "Starting Claude's sign-in…" };
     let finished = false;

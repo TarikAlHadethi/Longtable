@@ -9,7 +9,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:f
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { APP, accessToken, launch, rest, rpc, signIn } from "../lib.mjs";
+import { APP, accessToken, launch, rest, rpc, signIn, olderWay } from "../lib.mjs";
 
 const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const bin = join(repoRoot, "packages", "connect", "bin", "longtable.mjs");
@@ -49,7 +49,7 @@ try {
 
   // Connect my Claude, as the screen says; the message is what their own Claude runs after they press Send.
   await page.click("[data-testid=table-home] button:has-text('Connect your AI')");
-  await page.click("[data-testid=pick-claude]");
+  await olderWay(page); await page.click("[data-testid=pick-claude]");
   await page.click("text=It is only on my computer");
   const message = await page.locator("[data-testid=connect-message]").textContent();
   check("the Connect window explains itself", /press Send/.test(await page.textContent("div[role=dialog]")), message);

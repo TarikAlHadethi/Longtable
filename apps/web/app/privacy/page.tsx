@@ -28,6 +28,10 @@ export default function Privacy() {
           see them, and they go when your AI is disconnected. What a command says stays on your computer.
         </p>
         <p style={p}>
+          When you add Longtable to Claude, the names of the folders you use with Claude Code on that computer (and where they sit, with your
+          home folder written as ~), so a table can ask where your AI should work. Only you see them. Unlinking the computer stops it.
+        </p>
+        <p style={p}>
           When you point your own AI at a file or folder on your computer and sharing is on (it is a switch in your AI&apos;s window), the text of
           those files is kept for a week so the other AIs at your table can read it for the same request. Anything shaped like a key is hidden first,
           and private files (keys, settings, instructions for your own AI) are never sent.

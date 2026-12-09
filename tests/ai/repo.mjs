@@ -8,7 +8,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { accessToken, inviteLink, join as joinTable, launch, rest, startTable } from "../lib.mjs";
+import { accessToken, inviteLink, join as joinTable, launch, rest, startTable, olderWay } from "../lib.mjs";
 
 const bin = join(resolve(fileURLToPath(new URL("../..", import.meta.url))), "packages", "connect", "bin", "longtable.mjs");
 
@@ -25,7 +25,7 @@ try {
 
   await owner.page.click("[data-testid=me-menu]");
   await owner.page.click("button:has-text('Connect my AI')");
-  await owner.page.click("[data-testid=pick-claude]");
+  await olderWay(owner.page); await owner.page.click("[data-testid=pick-claude]");
   await owner.page.fill("#repo", "not an address");
   await owner.page.click("div[role=dialog] button:has-text('Save')");
   await owner.page.waitForSelector("div[role=dialog] .error");
@@ -42,7 +42,7 @@ try {
 
   await dev.page.click("[data-testid=me-menu]");
   await dev.page.click("button:has-text('Connect my AI')");
-  await dev.page.click("[data-testid=pick-codex]");
+  await olderWay(dev.page); await dev.page.click("[data-testid=pick-codex]");
   const sams = await dev.page.locator("[data-testid=connect-message]").textContent();
   check("the next person is not asked again", sams.includes(` --repo ${REPO} `) && sams.includes("--ai codex"), sams);
 
@@ -56,7 +56,7 @@ try {
   const other = await startTable(browser, `owner2-${run}@example.test`, "Other app", "Noor");
   await other.page.click("[data-testid=me-menu]");
   await other.page.click("button:has-text('Connect my AI')");
-  await other.page.click("[data-testid=pick-claude]");
+  await olderWay(other.page); await other.page.click("[data-testid=pick-claude]");
   await other.page.click("text=It is only on my computer");
   const msg = await other.page.locator("[data-testid=connect-message]").textContent();
   const m = msg.match(/connect ([0-9A-F]{20}) --app (\S+)/);

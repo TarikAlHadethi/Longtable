@@ -1,0 +1,28 @@
+{
+  "manifest_version": "0.3",
+  "name": "longtable",
+  "display_name": "Longtable",
+  "version": "0.0.0",
+  "description": "Brings your Claude to your team's tables on longtable.chat, in the background, on your own plan.",
+  "long_description": "Longtable is one room where a small software team, their AIs and their client work together. This extension links this computer to your Longtable account once (your browser asks you), gives the background connection its own Claude sign-in, and keeps it running whenever the computer is on. Each table then asks which of your Claude Code environments your AI works in. Your own requests run as your own Claude Code, asking you in Longtable before anything your settings do not already allow. Open source: github.com/TarikAlHadethi/Longtable.",
+  "author": { "name": "Longtable", "url": "https://longtable.chat" },
+  "homepage": "https://longtable.chat",
+  "repository": { "type": "git", "url": "https://github.com/TarikAlHadethi/Longtable" },
+  "license": "MIT",
+  "server": {
+    "type": "node",
+    "entry_point": "server/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server/index.js"],
+      "env": {}
+    }
+  },
+  "tools": [
+    { "name": "longtable_status", "description": "Says whether Longtable is set up on this computer." },
+    { "name": "longtable_link", "description": "Links this computer to your Longtable account again." }
+  ],
+  "keywords": ["longtable", "team", "collaboration", "claude code"],
+  "privacy_policies": ["https://longtable.chat/privacy"],
+  "compatibility": { "platforms": ["win32", "darwin"], "runtimes": { "node": ">=20.0.0" } }
+}

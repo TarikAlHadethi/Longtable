@@ -82,6 +82,7 @@ the code as it is (last brought up to date 17 Oct 2026); update it with every ch
 | A forged GitHub delivery | HMAC-SHA256 against the table's secret, compared in constant time, checked before anything happens; repeated deliveries ignored; secret unreadable | db/github, db/design-choices |
 | A live push is lost and someone acts on stale state | Pages re-read the database on reconnect, on returning to the tab, and on a timer | db/client-page (pushes dropped on purpose) |
 | An error report leaks a message, a name, an email, a file name or a key | Web app only, real site only; every report rebuilt from a short safe list in `apps/web/lib/report.mjs` | unit/report |
+| Someone gets their computer linked to another person's account (a link sent to them) | Linking needs the account's own yes on /link, which says to link only a computer you just added Longtable to; the token goes only to the program holding the link's secret, once; links last 15 minutes; the person sees and unlinks their computers. Known: a person who presses yes on a link someone else sent them links that someone's computer | db/computers |
 | A key is committed to the repository | A pre-commit scan of everything staged; the whole history can be scanned | unit/scan |
 
 ### Limits

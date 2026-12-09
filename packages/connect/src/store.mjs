@@ -83,7 +83,7 @@ function powershell(script, input, file) {
   return r.stdout.toString();
 }
 
-const secretPath = (name) => join(secretsDir, isWindows ? `${name}.bin` : name);
+export const secretPath = (name) => join(secretsDir, isWindows ? `${name}.bin` : name);
 
 export function saveSecret(name, value) {
   const file = secretPath(name);

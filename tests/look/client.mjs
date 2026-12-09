@@ -5,7 +5,7 @@
 //   SCREENSHOTS=<folder> node --experimental-websocket tests/look/client.mjs
 
 import { execFileSync } from "node:child_process";
-import { accessToken, API, APP, inviteLink, join, KEY, launch, rest, rpc, sleep, startTable } from "../lib.mjs";
+import { accessToken, API, APP, inviteLink, join, KEY, launch, rest, rpc, sleep, startTable, olderWay } from "../lib.mjs";
 
 
 // A poll about a client's request is made from under the box (17 Oct 2026: no poll link and no status pill under a
@@ -140,7 +140,7 @@ try {
   await page.click("[data-testid=me-menu]");
   await page.click("button:has-text('Connect my assistant')");
   await snap(page, "connect-her-own-assistant-pick-one");
-  await page.click("[data-testid=pick-codex]").catch(() => page.click("[data-testid=pick-claude]"));
+  await olderWay(page); await page.click("[data-testid=pick-codex]").catch(() => page.click("[data-testid=pick-claude]"));
   await snap(page, "connect-what-she-pastes-into-it", true);
   // Her assistant connects (a stand-in connection plays it, so each state holds still for its picture).
   const code = (await rpc(elenaToken, "start_pairing", { t: tableId, ai_kind: "codex" })).body;

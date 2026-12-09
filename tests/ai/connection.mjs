@@ -8,7 +8,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { accessToken, launch, rest, sleep, startTable } from "../lib.mjs";
+import { accessToken, launch, rest, sleep, startTable, olderWay } from "../lib.mjs";
 
 const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const bin = join(repoRoot, "packages", "connect", "bin", "longtable.mjs");
@@ -32,7 +32,7 @@ try {
   const owner = await startTable(browser, `owner-${run}@example.test`, "Connection test", "Maya");
   await owner.page.click("[data-testid=me-menu]");
   await owner.page.click("button:has-text('Connect my AI')");
-  await owner.page.click("[data-testid=pick-claude]");
+  await olderWay(owner.page); await owner.page.click("[data-testid=pick-claude]");
   await owner.page.click("text=It is only on my computer");
   const message = await owner.page.locator("[data-testid=connect-message]").textContent();
   const [, code, app] = message.match(/connect ([0-9A-F]{20}) --app (\S+)/);

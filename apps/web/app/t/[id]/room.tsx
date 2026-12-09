@@ -52,6 +52,7 @@ import { namesMe, pingsMe, useNeeds, type Need } from "@/lib/chime";
 import { EFFORT_LEVELS, slashEntry } from "@/lib/slash.mjs";
 // Windows and views opened now and then are fetched when first opened, so a room's first load carries none of them.
 const ConnectModal = dynamic(() => import("./connect-modal").then((m) => m.ConnectModal), { ssr: false });
+const WhereWindow = dynamic(() => import("./where-window").then((m) => m.WhereWindow), { ssr: false });
 const NewDecision = dynamic(() => import("./new-decision").then((m) => m.NewDecision), { ssr: false });
 const ClientPage = dynamic(() => import("./client-page").then((m) => m.ClientPage), { ssr: false });
 const SettingsForm = dynamic(() => import("./settings/settings-form").then((m) => m.SettingsForm), { ssr: false });
@@ -115,7 +116,9 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
   // When this person last cleared the list of work: what finished before then is not shown to them.
   const [clearedAt, setClearedAt] = useState<string | null>(initialMembers.find((m) => m.id === me.id)?.tasks_cleared_at ?? null);
   const [connections, setConnections] = useState(initialConnections);
+  // Bringing your AI: "Where should it work?" first; the older Connect message only when asked for (or for ChatGPT).
   const [connectOpen, setConnectOpen] = useState(false);
+  const [olderWay, setOlderWay] = useState(false);
   const [requests, setRequests] = useState(initialRequests);
   const [askingFor, setAskingFor] = useState<Request | null>(null);
   const [notice, setNotice] = useState("");
@@ -346,6 +349,19 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
     let shut = false;
     try { shut = sessionStorage.getItem(shutKey) === "1"; } catch {}
     if (mine && !isOnline(mine) && !shut) setReconnecting(mine);
+    // Only as the page opens.
+  }, []);
+  // A table where your AI has no place yet, once your computer is linked: "Where should it work?" opens by itself,
+  // once a tab (Not now means not again here). Someone with no computer linked yet is shown it from Connect.
+  const whereKey = `lt-where-shut-${table.id}`;
+  useEffect(() => {
+    if (self.role === "client" || initialConnections.some((c) => !c.revoked_at && c.member_id === me.id)) return;
+    try { if (sessionStorage.getItem(whereKey) === "1") return; } catch {}
+    let cancelled = false;
+    browserClient().rpc("my_devices").then(({ data }: { data: unknown }) => {
+      if (!cancelled && Array.isArray(data) && data.length > 0) setConnectOpen(true);
+    });
+    return () => { cancelled = true; };
     // Only as the page opens.
   }, []);
   // What to call a person's AI: Claude or ChatGPT once it is connected, their AI before that.
@@ -1410,8 +1426,12 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
         <ReconnectWindow conn={reconnecting} onConnectAgain={() => setConnectOpen(true)}
           onClose={() => { setReconnecting(null); try { sessionStorage.setItem(shutKey, "1"); } catch {} }} />
       )}
-      {connectOpen && (
-        <ConnectModal tableId={table.id} tableName={tableName} connected={myConnection?.kind ?? null} onClose={() => setConnectOpen(false)} />
+      {connectOpen && !olderWay && (
+        <WhereWindow tableId={table.id} mine={myConnection ? { id: myConnection.id, online: isOnline(myConnection) } : null}
+          onClose={() => { setConnectOpen(false); try { sessionStorage.setItem(whereKey, "1"); } catch {} }} onOlderWay={() => setOlderWay(true)} />
+      )}
+      {connectOpen && olderWay && (
+        <ConnectModal tableId={table.id} tableName={tableName} connected={myConnection?.kind ?? null} onClose={() => { setConnectOpen(false); setOlderWay(false); }} />
       )}
       {asking && chat && (
         <NewDecision

@@ -6,7 +6,7 @@
 //   node tests/db/screens.mjs
 
 import { execFileSync } from "node:child_process";
-import { APP, inviteLink, join as joinTable, launch, sleep, startTable } from "../lib.mjs";
+import { APP, inviteLink, join as joinTable, launch, sleep, startTable, olderWay } from "../lib.mjs";
 
 const run = Date.now().toString(36);
 const results = {};
@@ -47,7 +47,7 @@ try {
   await p.waitForSelector("form[aria-label='The table'] [role=status]");
   await p.click("[data-testid=me-menu]");
   await p.click("button:has-text('Connect my AI')");
-  await p.click("[data-testid=pick-claude]");
+  await olderWay(p); await p.click("[data-testid=pick-claude]");
   await p.click("text=It is only on my computer");
   const message = await p.locator("[data-testid=connect-message]").textContent();
   check("after the table is renamed, the Connect window's message uses the new name", /Fernhill booking/.test(message) && !/Booking app/.test(message), message);

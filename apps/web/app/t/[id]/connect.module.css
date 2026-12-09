@@ -45,6 +45,8 @@
 }
 .way:hover { color: var(--ink); transform: translateX(3px); border-color: var(--sage); background: var(--card); box-shadow: 0 8px 22px oklch(0.2 0.01 70 / 0.08); }
 .way:active { transform: scale(0.99); }
+button.way { font: inherit; text-align: left; width: 100%; cursor: pointer; }
+.way:disabled { opacity: 0.55; cursor: default; transform: none; box-shadow: none; }
 .waysWait .way { pointer-events: none; opacity: 0.6; }
 .wayIcon { width: 38px; height: 38px; border-radius: 11px; background: var(--card); border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .wayText { flex: 1; min-width: 0; display: flex; flex-direction: column; }

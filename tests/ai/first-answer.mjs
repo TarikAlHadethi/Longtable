@@ -11,7 +11,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync }
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { accessToken, inviteLink, join as joinTable, launch, rest, rpc, startTable } from "../lib.mjs";
+import { accessToken, inviteLink, join as joinTable, launch, rest, rpc, startTable, olderWay } from "../lib.mjs";
 
 const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const bin = join(repoRoot, "packages", "connect", "bin", "longtable.mjs");
@@ -43,7 +43,7 @@ try {
   // Sam presses Connect my Claude. The window writes the message his Claude would get.
   await dev.page.click("[data-testid=me-menu]");
   await dev.page.click("button:has-text('Connect my AI')");
-  await dev.page.click("[data-testid=pick-claude]");
+  await olderWay(dev.page); await dev.page.click("[data-testid=pick-claude]");
   await dev.page.click("text=It is only on my computer");
   const message = await dev.page.locator("[data-testid=connect-message]").textContent();
   const m = message.match(/connect ([0-9A-F]{20}) --app (\S+)/);

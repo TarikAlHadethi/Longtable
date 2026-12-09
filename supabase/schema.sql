@@ -1665,6 +1665,10 @@ CREATE TABLE public.connections (
     use_repo text,
     browser boolean DEFAULT false NOT NULL,
     local jsonb,
+    device_id uuid,
+    env_id text,
+    env_name text,
+    token_pending boolean DEFAULT false NOT NULL,
     CONSTRAINT connections_effort_check CHECK ((effort = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text, 'xhigh'::text, 'max'::text]))),
     CONSTRAINT connections_kind_check CHECK ((kind = ANY (ARRAY['claude'::text, 'codex'::text]))),
     CONSTRAINT connections_label_check CHECK ((char_length(label) <= 80)),
@@ -2158,6 +2162,187 @@ begin
     n := n + 1;
   end loop;
   return n;
+end;
+$$;
+
+--
+-- Name: devices; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.devices (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    token_hash text NOT NULL,
+    label text DEFAULT ''::text NOT NULL,
+    environments jsonb DEFAULT '[]'::jsonb NOT NULL,
+    version text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_seen timestamp with time zone,
+    revoked_at timestamp with time zone,
+    CONSTRAINT devices_label_check CHECK ((char_length(label) <= 80))
+);
+
+--
+-- Name: device_for(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.device_for(token text) RETURNS public.devices
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare d public.devices;
+begin
+  select * into d from public.devices
+   where token_hash = encode(extensions.digest(coalesce(token, ''), 'sha256'), 'hex') and revoked_at is null;
+  if not found then raise exception 'this computer was unlinked; open Longtable in Claude to link it again'; end if;
+  return d;
+end;
+$$;
+
+--
+-- Name: device_hello(text, jsonb, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.device_hello(token text, environments jsonb DEFAULT NULL::jsonb, version text DEFAULT NULL::text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $_$
+declare
+  d public.devices := public.device_for(token);
+  envs jsonb;
+  out jsonb := '[]'::jsonb;
+  c record;
+  raw text;
+begin
+  if device_hello.environments is not null and jsonb_typeof(device_hello.environments) = 'array' then
+    select coalesce(jsonb_agg(jsonb_build_object(
+             'id', left(e ->> 'id', 40), 'name', left(e ->> 'name', 120), 'where', left(coalesce(e ->> 'where', ''), 200),
+             'git', coalesce((e ->> 'git')::boolean, false), 'at', left(coalesce(e ->> 'at', ''), 40))), '[]'::jsonb)
+      into envs
+      from (select e from jsonb_array_elements(device_hello.environments) e
+             where jsonb_typeof(e) = 'object' and coalesce(e ->> 'id', '') ~ '^[A-Za-z0-9_-]{1,40}$' and coalesce(e ->> 'name', '') <> ''
+             limit 200) x;
+  end if;
+  update public.devices set last_seen = now(), environments = coalesce(envs, devices.environments),
+         version = coalesce(left(device_hello.version, 40), devices.version)
+   where id = d.id;
+  for c in
+    select cn.id, cn.table_id, cn.env_id, cn.env_name, cn.kind, cn.token_pending, t.name as table_name,
+           m.display_name as member_name, m.role
+      from public.connections cn join public.tables t on t.id = cn.table_id join public.members m on m.id = cn.member_id
+     where cn.device_id = d.id and cn.revoked_at is null and m.removed_at is null
+  loop
+    raw := null;
+    if c.token_pending then
+      raw := encode(extensions.gen_random_bytes(32), 'hex');
+      update public.connections set token_hash = encode(extensions.digest(raw, 'sha256'), 'hex'), token_pending = false, last_seen = now()
+       where id = c.id;
+    end if;
+    out := out || jsonb_build_array(jsonb_build_object('connection_id', c.id, 'table_id', c.table_id, 'table_name', c.table_name,
+             'member_name', c.member_name, 'role', c.role, 'kind', c.kind, 'env_id', c.env_id, 'env_name', c.env_name, 'token', raw));
+  end loop;
+  return jsonb_build_object('places', out, 'release', (select r.version from public.connect_release r where r.one));
+end;
+$_$;
+
+--
+-- Name: device_leave(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.device_leave(token text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare d public.devices := public.device_for(token);
+begin
+  update public.devices set revoked_at = now() where id = d.id;
+  update public.connections set revoked_at = now() where device_id = d.id and revoked_at is null;
+end;
+$$;
+
+--
+-- Name: device_link_claim(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.device_link_claim(code text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare l public.device_links := public.open_link(code);
+begin
+  if auth.uid() is null then raise exception 'sign in first'; end if;
+  if l.id is null then raise exception 'this link has run out; open Longtable in Claude again for a new one'; end if;
+  update public.device_links set claimed_by = auth.uid(), claimed_at = now() where id = l.id and claimed_at is null;
+end;
+$$;
+
+--
+-- Name: device_link_poll(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.device_link_poll(secret text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  l public.device_links;
+  token text;
+  dev uuid;
+  who text;
+begin
+  select * into l from public.device_links
+   where secret_hash = encode(extensions.digest(coalesce(secret, ''), 'sha256'), 'hex') for update;
+  if not found or (l.claimed_at is null and l.expires_at < now()) then return jsonb_build_object('status', 'expired'); end if;
+  if l.claimed_at is null then return jsonb_build_object('status', 'waiting'); end if;
+  if l.picked_up_at is not null then return jsonb_build_object('status', 'expired'); end if;
+  token := encode(extensions.gen_random_bytes(32), 'hex');
+  insert into public.devices (user_id, token_hash, label, last_seen)
+    values (l.claimed_by, encode(extensions.digest(token, 'sha256'), 'hex'), l.label, now())
+    returning id into dev;
+  update public.device_links set device_id = dev, picked_up_at = now() where id = l.id;
+  select coalesce(nullif(btrim(u.raw_user_meta_data ->> 'name'), ''), split_part(u.email, '@', 1)) into who
+    from auth.users u where u.id = l.claimed_by;
+  return jsonb_build_object('status', 'linked', 'token', token, 'device_id', dev, 'name', who);
+end;
+$$;
+
+--
+-- Name: device_link_preview(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.device_link_preview(code text) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare l public.device_links := public.open_link(code);
+begin
+  if auth.uid() is null then raise exception 'sign in first'; end if;
+  if l.id is null then return null; end if;
+  return jsonb_build_object('label', l.label, 'created_at', l.created_at);
+end;
+$$;
+
+--
+-- Name: device_link_start(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.device_link_start(device_label text DEFAULT ''::text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  code text := public.link_code();
+  secret text := encode(extensions.gen_random_bytes(32), 'hex');
+begin
+  -- Anyone may ask (the extension has no account yet); a flood is refused, and old codes are cleared.
+  delete from public.device_links where expires_at < now() - interval '1 day';
+  if (select count(*) from public.device_links where created_at > now() - interval '1 minute') >= 120 then
+    raise exception 'too many computers are linking right now; try again in a minute';
+  end if;
+  insert into public.device_links (code_hash, secret_hash, label)
+    values (encode(extensions.digest(code, 'sha256'), 'hex'), encode(extensions.digest(secret, 'sha256'), 'hex'),
+            left(btrim(coalesce(device_label, '')), 80));
+  return jsonb_build_object('code', code, 'secret', secret);
 end;
 $$;
 
@@ -2916,6 +3101,18 @@ end;
 $$;
 
 --
+-- Name: link_code(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.link_code() RETURNS text
+    LANGUAGE sql
+    SET search_path TO ''
+    AS $$
+  select string_agg(substr('ABCDEFGHJKLMNPQRSTUVWXYZ23456789', 1 + (get_byte(b, i) % 32), 1), '' order by i)
+    from (select extensions.gen_random_bytes(8) b) x, generate_series(0, 7) i
+$$;
+
+--
 -- Name: listen_now(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -3234,6 +3431,20 @@ CREATE FUNCTION public.my_commands(t uuid) RETURNS jsonb
 $$;
 
 --
+-- Name: my_devices(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.my_devices() RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', d.id, 'label', d.label, 'environments', d.environments,
+           'last_seen', d.last_seen, 'online', d.last_seen > now() - interval '90 seconds', 'created_at', d.created_at)
+           order by d.last_seen desc nulls last), '[]'::jsonb)
+    from public.devices d where d.user_id = auth.uid() and d.revoked_at is null
+$$;
+
+--
 -- Name: my_join_requests(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -3410,6 +3621,36 @@ begin
   end loop;
   return n;
 end;
+$$;
+
+--
+-- Name: device_links; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.device_links (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    code_hash text NOT NULL,
+    secret_hash text NOT NULL,
+    label text DEFAULT ''::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    expires_at timestamp with time zone DEFAULT (now() + '00:15:00'::interval) NOT NULL,
+    claimed_by uuid,
+    claimed_at timestamp with time zone,
+    device_id uuid,
+    picked_up_at timestamp with time zone
+);
+
+--
+-- Name: open_link(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.open_link(code text) RETURNS public.device_links
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select * from public.device_links
+   where code_hash = encode(extensions.digest(upper(regexp_replace(coalesce(code, ''), '[^A-Za-z0-9]', '', 'g')), 'sha256'), 'hex')
+     and expires_at > now() and claimed_at is null
 $$;
 
 --
@@ -3591,6 +3832,52 @@ begin
   else
     delete from public.page_pins where member_id = me and page_id = pg.id;
   end if;
+end;
+$$;
+
+--
+-- Name: place_ai(uuid, uuid, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.place_ai(t uuid, device uuid, env text) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  me public.members;
+  d public.devices;
+  e jsonb;
+  name text;
+  conn uuid;
+  general uuid;
+begin
+  if auth.uid() is null then raise exception 'sign in first'; end if;
+  perform 1 from public.tables where id = t for no key update;
+  select * into me from public.members where table_id = t and user_id = auth.uid() and removed_at is null;
+  if not found then raise exception 'only people at this table can bring an AI to it'; end if;
+  if me.role not in ('owner', 'developer') then raise exception 'a client brings their assistant from their own page'; end if;
+  select * into d from public.devices where id = device and user_id = auth.uid() and revoked_at is null;
+  if not found then raise exception 'that computer is not linked to your account'; end if;
+  if env like 'new:%' then
+    name := btrim(regexp_replace(substr(env, 5), '[^A-Za-z0-9 ._-]', '', 'g'));
+    if name = '' or char_length(name) > 60 or name in ('.', '..') then raise exception 'give the new environment a plain name'; end if;
+    env := 'new:' || name;
+  else
+    select x into e from jsonb_array_elements(d.environments) x where x ->> 'id' = env limit 1;
+    if e is null then raise exception 'that environment is not on this computer any more'; end if;
+    name := e ->> 'name';
+  end if;
+  update public.connections set revoked_at = now() where member_id = me.id and revoked_at is null;
+  insert into public.connections (table_id, member_id, kind, token_hash, token_pending, label, device_id, env_id, env_name)
+    values (t, me.id, 'claude', 'pending:' || encode(extensions.gen_random_bytes(16), 'hex'), true, d.label, d.id, env, name)
+    returning id into conn;
+  select id into general from public.chats where table_id = t and is_general;
+  if not exists (select 1 from public.messages mm where mm.table_id = t and mm.member_id = me.id and mm.kind = 'intro'
+                  and mm.created_at > now() - interval '7 days') then
+    insert into public.jobs (table_id, chat_id, member_id, kind) values (t, general, me.id, 'intro');
+  end if;
+  perform public.log_activity(t, me.id, 'connection.paired', conn, jsonb_build_object('kind', 'claude', 'name', me.display_name));
+  return conn;
 end;
 $$;
 
@@ -6396,6 +6683,22 @@ end;
 $$;
 
 --
+-- Name: unlink_device(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.unlink_device(device uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  if auth.uid() is null then raise exception 'sign in first'; end if;
+  update public.devices set revoked_at = now() where id = device and user_id = auth.uid() and revoked_at is null;
+  if not found then raise exception 'that computer is not linked to your account'; end if;
+  update public.connections set revoked_at = now() where device_id = device and revoked_at is null;
+end;
+$$;
+
+--
 -- Name: unpin_note(uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -7317,6 +7620,41 @@ ALTER TABLE ONLY public.delivered_messages
     ADD CONSTRAINT delivered_messages_pkey PRIMARY KEY (message_id);
 
 --
+-- Name: device_links device_links_code_hash_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.device_links
+    ADD CONSTRAINT device_links_code_hash_key UNIQUE (code_hash);
+
+--
+-- Name: device_links device_links_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.device_links
+    ADD CONSTRAINT device_links_pkey PRIMARY KEY (id);
+
+--
+-- Name: device_links device_links_secret_hash_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.device_links
+    ADD CONSTRAINT device_links_secret_hash_key UNIQUE (secret_hash);
+
+--
+-- Name: devices devices_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.devices
+    ADD CONSTRAINT devices_pkey PRIMARY KEY (id);
+
+--
+-- Name: devices devices_token_hash_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.devices
+    ADD CONSTRAINT devices_token_hash_key UNIQUE (token_hash);
+
+--
 -- Name: github_deliveries github_deliveries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7611,6 +7949,12 @@ CREATE INDEX client_lines_member_idx ON public.client_lines USING btree (member_
 CREATE INDEX client_updates_table_idx ON public.client_updates USING btree (table_id, created_at DESC);
 
 --
+-- Name: connections_device_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX connections_device_idx ON public.connections USING btree (device_id) WHERE (revoked_at IS NULL);
+
+--
 -- Name: connections_one_live; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7627,6 +7971,18 @@ CREATE INDEX decisions_due_idx ON public.decisions USING btree (deliver_after) W
 --
 
 CREATE INDEX decisions_table_idx ON public.decisions USING btree (table_id, created_at DESC);
+
+--
+-- Name: device_links_time_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX device_links_time_idx ON public.device_links USING btree (created_at);
+
+--
+-- Name: devices_user_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX devices_user_idx ON public.devices USING btree (user_id) WHERE (revoked_at IS NULL);
 
 --
 -- Name: jobs_change_idx; Type: INDEX; Schema: public; Owner: -
@@ -8269,6 +8625,13 @@ ALTER TABLE ONLY public.client_updates
     ADD CONSTRAINT client_updates_table_id_fkey FOREIGN KEY (table_id) REFERENCES public.tables(id) ON DELETE CASCADE;
 
 --
+-- Name: connections connections_device_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.connections
+    ADD CONSTRAINT connections_device_id_fkey FOREIGN KEY (device_id) REFERENCES public.devices(id) ON DELETE CASCADE;
+
+--
 -- Name: connections connections_member_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8337,6 +8700,27 @@ ALTER TABLE ONLY public.delivered_messages
 
 ALTER TABLE ONLY public.delivered_messages
     ADD CONSTRAINT delivered_messages_message_id_fkey FOREIGN KEY (message_id) REFERENCES public.messages(id) ON DELETE CASCADE;
+
+--
+-- Name: device_links device_links_claimed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.device_links
+    ADD CONSTRAINT device_links_claimed_by_fkey FOREIGN KEY (claimed_by) REFERENCES auth.users(id) ON DELETE CASCADE;
+
+--
+-- Name: device_links device_links_device_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.device_links
+    ADD CONSTRAINT device_links_device_id_fkey FOREIGN KEY (device_id) REFERENCES public.devices(id) ON DELETE CASCADE;
+
+--
+-- Name: devices devices_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.devices
+    ADD CONSTRAINT devices_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
 
 --
 -- Name: github_deliveries github_deliveries_table_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -9004,6 +9388,18 @@ ALTER TABLE public.decisions ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.delivered_messages ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: device_links; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.device_links ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: devices; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.devices ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: connections each person sees their own connections; Type: POLICY; Schema: public; Owner: -
@@ -9975,6 +10371,12 @@ GRANT SELECT(use_repo) ON TABLE public.connections TO authenticated;
 GRANT SELECT(browser) ON TABLE public.connections TO authenticated;
 
 --
+-- Name: COLUMN connections.env_name; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(env_name) ON TABLE public.connections TO authenticated;
+
+--
 -- Name: FUNCTION connection_for(token text); Type: ACL; Schema: public; Owner: -
 --
 
@@ -10098,6 +10500,73 @@ GRANT ALL ON FUNCTION public.delete_table(t uuid, confirm_name text) TO service_
 
 REVOKE ALL ON FUNCTION public.deliver_due() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.deliver_due() TO service_role;
+
+--
+-- Name: TABLE devices; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.devices TO service_role;
+
+--
+-- Name: FUNCTION device_for(token text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.device_for(token text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.device_for(token text) TO service_role;
+
+--
+-- Name: FUNCTION device_hello(token text, environments jsonb, version text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.device_hello(token text, environments jsonb, version text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.device_hello(token text, environments jsonb, version text) TO anon;
+GRANT ALL ON FUNCTION public.device_hello(token text, environments jsonb, version text) TO authenticated;
+GRANT ALL ON FUNCTION public.device_hello(token text, environments jsonb, version text) TO service_role;
+
+--
+-- Name: FUNCTION device_leave(token text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.device_leave(token text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.device_leave(token text) TO anon;
+GRANT ALL ON FUNCTION public.device_leave(token text) TO authenticated;
+GRANT ALL ON FUNCTION public.device_leave(token text) TO service_role;
+
+--
+-- Name: FUNCTION device_link_claim(code text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.device_link_claim(code text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.device_link_claim(code text) TO anon;
+GRANT ALL ON FUNCTION public.device_link_claim(code text) TO authenticated;
+GRANT ALL ON FUNCTION public.device_link_claim(code text) TO service_role;
+
+--
+-- Name: FUNCTION device_link_poll(secret text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.device_link_poll(secret text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.device_link_poll(secret text) TO anon;
+GRANT ALL ON FUNCTION public.device_link_poll(secret text) TO authenticated;
+GRANT ALL ON FUNCTION public.device_link_poll(secret text) TO service_role;
+
+--
+-- Name: FUNCTION device_link_preview(code text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.device_link_preview(code text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.device_link_preview(code text) TO anon;
+GRANT ALL ON FUNCTION public.device_link_preview(code text) TO authenticated;
+GRANT ALL ON FUNCTION public.device_link_preview(code text) TO service_role;
+
+--
+-- Name: FUNCTION device_link_start(device_label text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.device_link_start(device_label text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.device_link_start(device_label text) TO anon;
+GRANT ALL ON FUNCTION public.device_link_start(device_label text) TO authenticated;
+GRANT ALL ON FUNCTION public.device_link_start(device_label text) TO service_role;
 
 --
 -- Name: FUNCTION disconnect(conn uuid); Type: ACL; Schema: public; Owner: -
@@ -10365,6 +10834,13 @@ GRANT ALL ON FUNCTION public.leave_rooms_when_removed() TO authenticated;
 GRANT ALL ON FUNCTION public.leave_rooms_when_removed() TO service_role;
 
 --
+-- Name: FUNCTION link_code(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.link_code() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.link_code() TO service_role;
+
+--
 -- Name: FUNCTION listen_now(); Type: ACL; Schema: public; Owner: -
 --
 
@@ -10470,6 +10946,15 @@ GRANT ALL ON FUNCTION public.my_commands(t uuid) TO authenticated;
 GRANT ALL ON FUNCTION public.my_commands(t uuid) TO service_role;
 
 --
+-- Name: FUNCTION my_devices(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.my_devices() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.my_devices() TO anon;
+GRANT ALL ON FUNCTION public.my_devices() TO authenticated;
+GRANT ALL ON FUNCTION public.my_devices() TO service_role;
+
+--
 -- Name: FUNCTION my_join_requests(); Type: ACL; Schema: public; Owner: -
 --
 
@@ -10547,6 +11032,19 @@ REVOKE ALL ON FUNCTION public.notes_now() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.notes_now() TO service_role;
 
 --
+-- Name: TABLE device_links; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.device_links TO service_role;
+
+--
+-- Name: FUNCTION open_link(code text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.open_link(code text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.open_link(code text) TO service_role;
+
+--
 -- Name: FUNCTION operator_bugs(); Type: ACL; Schema: public; Owner: -
 --
 
@@ -10592,6 +11090,15 @@ GRANT ALL ON FUNCTION public.pass_on_request(m uuid, words text, title text, lin
 REVOKE ALL ON FUNCTION public.pin_page(p uuid, pinned boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.pin_page(p uuid, pinned boolean) TO authenticated;
 GRANT ALL ON FUNCTION public.pin_page(p uuid, pinned boolean) TO service_role;
+
+--
+-- Name: FUNCTION place_ai(t uuid, device uuid, env text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.place_ai(t uuid, device uuid, env text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.place_ai(t uuid, device uuid, env text) TO anon;
+GRANT ALL ON FUNCTION public.place_ai(t uuid, device uuid, env text) TO authenticated;
+GRANT ALL ON FUNCTION public.place_ai(t uuid, device uuid, env text) TO service_role;
 
 --
 -- Name: FUNCTION prepare_client_sandbox(m uuid); Type: ACL; Schema: public; Owner: -
@@ -11249,6 +11756,15 @@ GRANT SELECT ON TABLE public.sandbox_changes TO authenticated;
 
 REVOKE ALL ON FUNCTION public.undo_in_copy(ch public.sandbox_changes) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.undo_in_copy(ch public.sandbox_changes) TO service_role;
+
+--
+-- Name: FUNCTION unlink_device(device uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.unlink_device(device uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.unlink_device(device uuid) TO anon;
+GRANT ALL ON FUNCTION public.unlink_device(device uuid) TO authenticated;
+GRANT ALL ON FUNCTION public.unlink_device(device uuid) TO service_role;
 
 --
 -- Name: FUNCTION unpin_note(n uuid); Type: ACL; Schema: public; Owner: -
