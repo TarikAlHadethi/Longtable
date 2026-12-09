@@ -23,8 +23,8 @@ function rel(name) {
   return r;
 }
 
-export async function installPty(version, dir) {
-  const files = await fetchChecked(platformPackage(), version, 40 * 1024 * 1024);
+export async function installPty(version, dir, name = platformPackage()) {
+  const files = await fetchChecked(name, version, 40 * 1024 * 1024);
   const next = `${dir}-next`;
   rmSync(next, { recursive: true, force: true });
   for (const f of files) {
@@ -57,4 +57,24 @@ export function loadPty() {
     return createRequire(join(dir, "package.json"))(join(dir, "lib", "index.js"));
   })().catch((e) => { loading = null; throw e; });
   return loading;
+}
+
+// What reads Claude Code's own sign-in screen as a terminal shows it (plain text with the colours taken out glues words
+// together): @xterm/headless, plain JavaScript, loaded the same way at the exact version the connection names, from the
+// package's own install when there is one, else fetched once from npm, checked and kept in ~/.longtable/xterm/<version>.
+const XTERM = "@xterm/headless";
+let loadingXterm = null;
+export function loadXterm() {
+  loadingXterm ??= (async () => {
+    try { return createRequire(import.meta.url)(XTERM); } catch {}
+    const version = JSON.parse(readFileSync(join(ownDir(), "package.json"), "utf8")).dependencies?.[XTERM];
+    if (!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(version || "")) throw new Error("the connection names no exact terminal reader");
+    const dir = join(home, "xterm", version);
+    if (!existsSync(join(dir, "package.json"))) {
+      log(`sign-in: fetching ${XTERM} ${version} for this computer`);
+      await installPty(version, dir, XTERM);
+    }
+    return createRequire(join(dir, "package.json"))(join(dir, "lib-headless", "xterm-headless.js"));
+  })().catch((e) => { loadingXterm = null; throw e; });
+  return loadingXterm;
 }

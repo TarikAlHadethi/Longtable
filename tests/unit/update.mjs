@@ -35,7 +35,7 @@ const publish = (version, gz, { integrity, tarball, name = "longtable", metaVers
   served[`/longtable/${version}`] = { type: "application/json", body: JSON.stringify({ name, version: metaVersion, dist: { tarball: url, integrity: integrity ?? `sha512-${createHash("sha512").update(gz).digest("base64")}` } }) };
 };
 
-const { newer, untar, keepFile, fetchRelease, installRelease, updateTo, handOffTo, ownVersion, versionOf } = await import("../../packages/connect/src/update.mjs");
+const { newer, untar, keepFile, fetchRelease, installRelease, updateTo, handOffTo, ownVersion, versionOf, updatesFromPlugin } = await import("../../packages/connect/src/update.mjs");
 const app = join(process.env.LONGTABLE_HOME, "app");
 
 check("versions compare as numbers", newer("0.1.21", "0.1.20") && newer("0.2.0", "0.1.99") && newer("1.0.0", "0.9.9") && !newer("0.1.20", "0.1.20") && !newer("0.1.9", "0.1.10") && !newer("latest", "0.1.0") && !newer("0.1.21-beta", "0.1.20"));
@@ -70,6 +70,12 @@ check("never an older version, never the same one", (await updateTo("0.0.1")) ==
 publish("9.9.9", packageOf("9.9.9"));
 const moved = await updateTo("9.9.9");
 check("updateTo moves to exactly the version asked for", moved && versionOf(app) === "9.9.9");
+
+// A copy installed as the Claude Code plugin never takes an update from npm: only a newer plugin brings one.
+const { readConfig: rc, writeConfig: wc } = await import("../../packages/connect/src/store.mjs");
+const before = updatesFromPlugin();
+wc({ ...rc(), updates: "plugin" });
+check("a plugin install takes no update from npm, any other does", before === false && updatesFromPlugin() === true);
 
 server.close();
 rmSync(scratch, { recursive: true, force: true });

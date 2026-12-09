@@ -93,7 +93,7 @@ try {
   execFileSync("git", ["init", "-q", project]);
   execFileSync("git", ["-C", project, "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "--allow-empty", "-m", "start"]);
   mkdirSync(join(claudeHome, "projects", "x"), { recursive: true });
-  writeFileSync(join(claudeHome, "projects", "x", "s.jsonl"), JSON.stringify({ cwd: project, timestamp: new Date().toISOString() }) + "\n");
+  writeFileSync(join(claudeHome, ".claude.json"), JSON.stringify({ projects: { [project]: { hasTrustDialogAccepted: true } } }));
   const script = join(scratch, "sync.mjs");
   const src = (f) => pathToFileURL(join(process.cwd(), "packages", "connect", "src", f)).href;
   writeFileSync(script, `

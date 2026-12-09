@@ -5,9 +5,9 @@
 
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { claudeHome } from "./extras.mjs";
 import { home } from "./store.mjs";
 
@@ -17,32 +17,6 @@ const tilde = (p) => {
   const h = homedir();
   return same(p).startsWith(same(h)) ? "~" + resolve(p).slice(h.length).replace(/\\/g, "/") : resolve(p).replace(/\\/g, "/");
 };
-
-// The folder a session file says it ran in, from its first lines only.
-function cwdOf(file) {
-  let fd;
-  try {
-    fd = openSync(file, "r");
-    const buf = Buffer.alloc(64 * 1024);
-    const n = readSync(fd, buf, 0, buf.length, 0);
-    const m = buf.subarray(0, n).toString("utf8").match(/"cwd":"((?:[^"\\]|\\.)*)"/);
-    return m ? JSON.parse(`"${m[1]}"`) : null;
-  } catch { return null; } finally { if (fd !== undefined) closeSync(fd); }
-}
-
-// When the session was last used: the last time written in it (a file's own date moves when the app merely opens it).
-function lastUsed(file, size) {
-  let fd;
-  try {
-    fd = openSync(file, "r");
-    const len = Math.min(size, 16 * 1024);
-    const buf = Buffer.alloc(len);
-    readSync(fd, buf, 0, len, size - len);
-    const all = [...buf.toString("utf8").matchAll(/"timestamp":"([0-9T:.\-]+Z)"/g)];
-    const t = all.length ? Date.parse(all[all.length - 1][1]) : NaN;
-    return Number.isFinite(t) ? t : null;
-  } catch { return null; } finally { if (fd !== undefined) closeSync(fd); }
-}
 
 // Never offered: the home folder itself, a drive, Longtable's own folder, temporary folders, Claude Code's worktrees.
 function offered(path) {
@@ -56,24 +30,26 @@ function offered(path) {
   return true;
 }
 
-// Newest first, at most 60. `made` adds folders Longtable made for the person that have no session yet.
+// Claude Code's own list of the folders it has been opened in (the "projects" of ~/.claude.json, where it keeps each
+// folder's trust and tool choices). Nothing of what was said there is read.
+export const claudeJson = () => process.env.LONGTABLE_CLAUDE_HOME ? join(claudeHome(), ".claude.json") : join(homedir(), ".claude.json");
+function knownFolders() {
+  try { return Object.keys(JSON.parse(readFileSync(claudeJson(), "utf8")).projects || {}); } catch { return []; }
+}
+// When Claude Code last began a session there: the date on the folder it keeps for that place (it changes when a
+// session starts), never anything inside it.
+function lastUsed(path) {
+  try { return statSync(join(claudeHome(), "projects", resolve(path).replace(/[^a-zA-Z0-9]/g, "-"))).mtimeMs; } catch { return 0; }
+}
+
+// Newest first, at most 60. `made` adds folders Longtable made for the person before Claude Code has been opened there.
 export function findEnvironments(made = []) {
-  const root = join(claudeHome(), "projects");
   const seen = new Map();
-  let dirs = [];
-  try { dirs = readdirSync(root); } catch {}
-  for (const d of dirs) {
-    let files = [];
-    try { files = readdirSync(join(root, d)).filter((f) => f.endsWith(".jsonl")).map((f) => { const st = statSync(join(root, d, f)); return { f: join(root, d, f), t: st.mtimeMs, size: st.size }; }); } catch { continue; }
-    files.sort((a, b) => b.t - a.t);
-    for (const { f, size } of files.slice(0, 3)) {
-      const cwd = cwdOf(f);
-      const t = lastUsed(f, size) || 0;
-      if (!cwd || !offered(cwd)) continue;
-      const key = same(cwd);
-      if (!seen.has(key) || seen.get(key).t < t) seen.set(key, { path: resolve(cwd), t });
-      break;
-    }
+  for (const path of knownFolders()) {
+    if (!path || !isAbsolute(path) || !offered(path)) continue;
+    const key = same(path);
+    const t = lastUsed(path);
+    if (!seen.has(key) || seen.get(key).t < t) seen.set(key, { path: resolve(path), t });
   }
   for (const path of made) if (!seen.has(same(path))) seen.set(same(path), { path: resolve(path), t: Date.now() });
   return [...seen.values()]
@@ -81,7 +57,7 @@ export function findEnvironments(made = []) {
     .sort((a, b) => b.t - a.t)
     .slice(0, 60)
     .map((e) => ({ id: envId(e.path), name: basename(e.path), where: tilde(dirname(e.path)), git: existsSync(join(e.path, ".git")),
-      at: new Date(e.t).toISOString(), path: e.path }));
+      at: e.t ? new Date(e.t).toISOString() : null, path: e.path }));
 }
 
 // What goes to Longtable: everything but the full path.

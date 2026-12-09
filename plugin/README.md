@@ -1,0 +1,83 @@
+# Longtable for Claude Code
+
+[Longtable](https://longtable.chat) is one room where a small software team, their AIs and their client work together.
+This plugin brings your own Claude Code to your team's tables: it keeps a small background connection running on this
+computer, so your Claude can answer and work at the table while you are away from the terminal, on your own Claude
+plan. It is open source: [github.com/TarikAlHadethi/Longtable](https://github.com/TarikAlHadethi/Longtable).
+
+## Install
+
+In Claude Code:
+
+```
+/plugin install longtable --marketplace TarikAlHadethi/Longtable
+```
+
+## What happens when you install it
+
+1. The next time Claude Code starts, the plugin's start-up hook runs Longtable's setup in the background. It prints
+   nothing and adds nothing to your conversation.
+2. If this computer is not linked to your Longtable account yet, a page opens in your browser: **Link this computer?**
+   Linking needs you, signed in to longtable.chat, to press Link.
+3. The background connection gets its own Claude sign-in, through Claude Code's own `claude setup-token` page in your
+   browser (you approve it there). It is kept encrypted on this computer and never sent to Longtable.
+4. The connection starts with the computer from then on (Windows Task Scheduler, a macOS LaunchAgent, or a systemd
+   user service), with no window.
+5. On longtable.chat, each table asks **Where should it work?** and lists your Claude Code environments. You pick one.
+
+Setup does nothing more once everything is in place, so later Claude Code starts are not slowed.
+
+## Try it
+
+- "Is Longtable set up on this computer?"
+- "Link this computer to my Longtable account."
+- "Which folders can Longtable work in here?"
+
+## What it runs and where
+
+- **Your own requests** at a table run as your own Claude Code in the folder you picked, with your settings, rules,
+  skills and MCP servers, as at home. Anything your settings do not already allow is sent to you in Longtable to
+  approve or deny. The permission mode (Manual, Accept edits, Auto, Plan, Bypass) is yours to pick in your AI's window
+  at the table; nothing changes your Claude Code settings.
+- **A teammate's request** that your AI helps with runs locked, in a clean copy of the code: it can read and search
+  that copy, and change it only for work the table asked for, on a `longtable/...` branch. It cannot run commands, read
+  anything outside that copy, open secret files (`.env`, keys), run hooks or reach the web. Your standing instructions
+  (`~/.claude/CLAUDE.md`) and your Claude memory for that project are loaded by Claude Code itself, through links the
+  connection makes for the run; Longtable never opens or reads them, and never reads your conversations.
+- **Updates** come only through this plugin: a newer version from the directory is put in place at the next Claude
+  Code start.
+
+## What it sends to Longtable
+
+Only what the table needs: the answers and work your AI writes for the table (keys hidden first), its progress lines,
+its usage numbers, the names of your Claude Code commands and skills (never what they say), and the names of the
+folders Claude Code has been opened in on this computer (from Claude Code's own list in `~/.claude.json`, with your
+home folder written as `~`), so a table can ask where it should work. See the
+[privacy policy](https://longtable.chat/privacy).
+
+## What it may fetch, and only when needed
+
+Each comes from its official source at a fixed version, and is checked against a fingerprint before it is used.
+
+- **Claude Code**, if it is not on this computer: Anthropic's own installer (`claude.ai/install.ps1` or `install.sh`).
+- **The terminal library** (`@lydell/node-pty` from npm), the first time you open the terminal at a table, and for the
+  Claude sign-in page.
+- **To watch a video or hear a voice note** someone attached or linked at the table: ffmpeg (from npm), the
+  `sherpa-onnx` speech engine (npm) and its Whisper model (Hugging Face), and for video links `yt-dlp` (its GitHub
+  release) with Deno (npm).
+- **A browser for your AI**, only if you turn on "Let it open pages": Microsoft's Playwright MCP from npm.
+
+## Requirements
+
+Node.js 20 or later, and Claude Code. Windows, macOS or Linux.
+
+## Troubleshooting
+
+Ask Claude "Is Longtable set up on this computer?". The background connection writes what it does to
+`~/.longtable/runner.log`. To remove Longtable from this computer, ask Claude to stop Longtable here (it takes your AI
+off every table and unlinks the computer), then uninstall the plugin.
+
+## Support
+
+hello@longtable.chat, or an issue at [github.com/TarikAlHadethi/Longtable](https://github.com/TarikAlHadethi/Longtable/issues).
+Security reports: see [SECURITY.md](https://github.com/TarikAlHadethi/Longtable/blob/main/SECURITY.md).

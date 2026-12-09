@@ -43,6 +43,8 @@ jobs:
       - run: node tools/house-rules.mjs
       - run: node tools/suites.mjs unit
       - run: node tests/chaos/connect.mjs
+      - run: node tools/build-extension.mjs --check
+      - run: node tools/build-plugin.mjs --check
 
   # The connection starting at login and starting again after an update, for real, on a Mac (launchd) and on Linux
   # (systemd). These machines are thrown away afterwards; the test refuses to run anywhere else.

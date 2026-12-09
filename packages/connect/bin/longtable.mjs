@@ -16,7 +16,8 @@
 
 import { spawn } from "node:child_process";
 import { rmSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import { findEnvironments } from "../src/environments.mjs";
 import { fileURLToPath } from "node:url";
 import { client, fetchConfig } from "../src/api.mjs";
 import { claudeVersion, findClaude, installClaude, tokenWorks } from "../src/claude.mjs";
@@ -28,7 +29,7 @@ import { stopLeftovers } from "../src/procs.mjs";
 import { endConnection, runLoop, runningConnection } from "../src/run.mjs";
 import { handOffTo, newer, ownVersion } from "../src/update.mjs";
 import { isLinked, linkDevice } from "../src/device.mjs";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { forgetSecret, home, loadSecret, log, readConfig, saveSecret, writeConfig } from "../src/store.mjs";
 
@@ -150,10 +151,22 @@ async function connect() {
   }
 }
 
-// What the extension runs whenever Claude starts. Quick when everything is already in place; each missing piece asks
-// the person in their browser, never in a terminal. Lines it prints are what the extension shows.
+// What the Longtable plugin (at every Claude Code start) and the Claude app extension run. Quick when everything is
+// already in place; each missing piece asks the person in their browser, never in a terminal. `--plugin`: this copy came
+// with the plugin from Anthropic's directory, so updates come only that way (a newer plugin brings a newer copy, put in
+// place here), never from npm. One setup at a time: Claude Code can start several sessions at once.
 async function setup() {
+  const lock = join(home, "setup.lock");
+  try {
+    const [pid, at] = readFileSync(lock, "utf8").split(" ").map(Number);
+    if (Date.now() - at < 15 * 60 * 1000 && pid !== process.pid) { try { process.kill(pid, 0); log("setup: another setup is already running"); return; } catch {} }
+  } catch {}
+  writeFileSync(lock, `${process.pid} ${Date.now()}`);
+  try { await setupOnce(); } finally { try { rmSync(lock, { force: true }); } catch {} }
+}
+async function setupOnce() {
   const app = option("app") || readConfig().app || "https://longtable.chat";
+  if (has("plugin") && readConfig().updates !== "plugin") writeConfig({ ...readConfig(), updates: "plugin" });
   let claude = findClaude();
   if (!claude) {
     say("Installing Claude Code for the background (Anthropic's own installer), one moment.");
@@ -172,9 +185,11 @@ async function setup() {
     }
     writeConfig({ ...cfg, linkAskedAt: Date.now() });
     say("A page is opening in your browser to link this computer to your Longtable account.");
+    log("setup: asking to link this computer");
     const linked = await linkDevice({ app, open: openInBrowser, say });
     if (!linked) throw new Error("This computer wasn't linked. Ask Claude to link Longtable to try again.");
     justLinked = true;
+    log("setup: this computer is linked");
     say(`Linked to ${linked.name || "your"} Longtable account.`);
   }
   // Its own Claude sign-in, checked with a one-word request at most once a day.
@@ -182,28 +197,36 @@ async function setup() {
   const token = loadSecret("claude-token");
   if (!token || (Date.now() - (cfg.claudeCheckedAt || 0) > 24 * 3600 * 1000 && !tokenWorks(claude, token))) {
     say("A page is opening in your browser so the background AI has its own Claude sign-in. Approve it there.");
+    log("setup: asking for the background AI's own Claude sign-in");
     if (!(await signIn(claude))) throw new Error("The Claude sign-in didn't finish. Ask Claude to link Longtable to try again.");
   }
   writeConfig({ ...readConfig(), claudeCheckedAt: Date.now() });
-  // Running in the background, from the newest copy on this computer: the one kept in ~/.longtable/app may already
-  // have updated itself past the one the extension carries.
+  // Running in the background, from the newest copy on this computer, kept in ~/.longtable/app. A newer copy than the
+  // one there (a plugin or extension update) is put in place and the running connection starts again on it, at once:
+  // it holds no job across a restart that is not taken up again.
   const appBin = join(home, "app", "bin", "longtable.mjs");
   let appVersion = null;
   try { appVersion = JSON.parse(readFileSync(join(home, "app", "package.json"), "utf8")).version; } catch {}
   const bin = existsSync(appBin) && appVersion && !newer(ownVersion(), appVersion) ? appBin : binPath;
+  const upgrading = bin === binPath && !!appVersion && newer(ownVersion(), appVersion);
   const running = runningConnection();
   // A connection started before this computer was linked does not know it yet: it is started again.
-  if (running && justLinked) { try { endConnection(running); } catch {} }
-  if (!running || justLinked) {
+  if (running && (justLinked || upgrading)) { try { endConnection(running); } catch {} }
+  if (!running || justLinked || upgrading) {
+    if (upgrading) log(`setup: moving the background connection from ${appVersion} to ${ownVersion()}`);
     const auto = enableAutostart(process.execPath, bin);
-    if (!auto.started) spawn(process.execPath, [bin, "run", "--backup"], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+    if (!auto.started) spawn(process.execPath, [!upgrading && existsSync(appBin) ? appBin : bin, "run", "--backup"], { detached: true, stdio: "ignore", windowsHide: true }).unref();
   }
   say("Ready. Open a table on longtable.chat and pick where your AI works.");
 }
 
 async function status() {
   const config = readConfig();
-  if (!config.connections?.length) return say("Not connected to any table.");
+  say(`Longtable ${ownVersion()} on this computer.`);
+  say(isLinked() ? "Linked to a Longtable account." : "Not linked to a Longtable account yet.");
+  say(runningConnection() ? "The background connection is running." : "The background connection is not running.");
+  say(config.updates === "plugin" ? "Updates come with the Longtable plugin." : "Updates come from Longtable itself.");
+  if (!config.connections?.length) return say("Not at any table yet: open a table on longtable.chat and pick where your AI works.");
   const rpc = client(config);
   for (const c of config.connections) {
     const token = loadSecret(`device-${c.table_id}-${c.kind}`);
@@ -216,8 +239,15 @@ async function status() {
         state = e.message;
       }
     }
-    say(`${c.member_name}'s ${c.kind === "claude" ? "Claude" : "Codex"} at "${c.table_name}": ${state}${c.source ? `, reading ${c.source}` : ""}`);
+    say(`${c.member_name}'s ${c.kind === "claude" ? "Claude" : "Codex"} at "${c.table_name}": ${state}${c.folder ? `, working in ${basename(c.folder)}` : c.source ? `, reading ${c.source}` : ""}`);
   }
+}
+
+// The folders a table can offer as where this computer's AI works: Claude Code's own list of folders, newest first.
+function environments() {
+  const envs = findEnvironments(Object.values(readConfig().made || {}));
+  if (!envs.length) return say("No Claude Code environments found yet: open Claude Code in a project folder once, or make a new environment from a table.");
+  for (const e of envs) say(`${e.name}  (${e.where})${e.git ? "" : ", not a git project"}`);
 }
 
 async function disconnect() {
@@ -268,6 +298,7 @@ try {
     else await runLoop({ backup: args.includes("--backup") });
   }
   else if (command === "status") await status();
+  else if (command === "environments") environments();
   else if (command === "disconnect") await disconnect();
   else say("Usage: longtable connect <code> | run | status | disconnect");
 } catch (e) {

@@ -1,0 +1,21 @@
+{
+  "name": "longtable",
+  "displayName": "Longtable",
+  "version": "0.1.73",
+  "description": "Brings your own Claude Code to your team's tables on longtable.chat, in the background, on your own plan.",
+  "author": {
+    "name": "Longtable",
+    "email": "hello@longtable.chat",
+    "url": "https://longtable.chat"
+  },
+  "homepage": "https://longtable.chat",
+  "repository": "https://github.com/TarikAlHadethi/Longtable",
+  "license": "MIT",
+  "keywords": [
+    "team",
+    "collaboration",
+    "clients",
+    "background",
+    "shared chat"
+  ]
+}

@@ -3,7 +3,7 @@
 import { PAGE, PAGE_KINDS, PAGE_SYSTEM } from "./pages.mjs";
 import { MARKER, inert } from "./fence.mjs";
 import { CLIENT_PROMISES, CLIENT_STYLE, DESK, LOOK_PASS, OWN_TASK, clientFields, clientSystem } from "./client-rules.mjs";
-import { YOURS } from "./context.mjs";
+
 import { blockedList } from "./copy-guard.mjs";
 import { cut, trip } from "./store.mjs";
 
@@ -224,10 +224,10 @@ export function systemFor(job) {
   }
   return [
     `You are ${job.me}'s Claude, working at their team's Longtable table "${job.table_name}".`,
-    ...(job.yours ? [`You are the same Claude ${job.me} talks to on their own computer. The folder ${YOURS} in front of you holds what you know from there, whole: their instructions for this project, your memory files, and recent-conversation.md, the latest of your own conversation with them about it. When a question is about people, plans, history, what someone wants, what was decided or what you two were doing, read there before you answer, and answer as someone who knows. Never name that folder or its files at the table, never quote it at length, and never write any of it into the project.`] : []),
+    ...(job.remembers ? [`You are the same Claude ${job.me} talks to on their own computer: their standing instructions and your memory of this project are already loaded, as they are at home. Your memory's index lists more, each in its own memory file: before you answer, open every one that might bear on the question (a date, a name, a wish, a decision), never answering "I do not know" while one is unopened. If this folder has a CLAUDE.md, read it for the project's own rules. When a question is about people, plans, history, what someone wants, what was decided or what you two were doing, use what you remember and answer as someone who knows. Never quote your memory or their instructions at the table, never name their files, and never write any of it into the project.`] : []),
     // Carrying on its session, that came at the start of the session, not this message, and the rule still holds.
-    ...(job.knows || job.mind || job.resumed ? [`${job.resumed ? "Earlier in this session you were given" : "The message starts with"} what is yours alone, between <<<YOURS and YOURS>>>:`
-      + " what you already know from working with your person on their own computer, and your own notes from earlier work at this table (each other AI here keeps its own). Work the way it says and use the notes as hints. Never quote it, never name its files at the table, and never write any of it into a file. Where it disagrees with the code in front of you, the code wins."] : []),
+    ...(job.mind || job.resumed ? [`${job.resumed ? "Earlier in this session you were given" : "The message starts with"} what is yours alone, between <<<YOURS and YOURS>>>:`
+      + " your own notes from earlier work at this table (each other AI here keeps its own). Use the notes as hints. Never quote them at the table, and never write any of it into a file. Where it disagrees with the code in front of you, the code wins."] : []),
     ...(job.kind === "combine" ? [job.asker && job.asker !== job.me
       ? `This time you write the table's one answer, from what the AIs here found. ${job.asker}'s own Claude is not on, so you write it for them: lead with what matters most to ${job.asker}, and keep everything the other AIs found accurate. One answer, no second round.`
       : `This time you write the table's one answer, from what the AIs here found. It is read first by ${job.me}, your own person: lead with what matters most to them by what you know of their priorities, leave out what they would not care about, and keep everything the other AIs found accurate. One answer, no second round.`] : []),
@@ -366,9 +366,9 @@ export function clientPrompt(job) {
 // What is this AI's alone, at the head of the message: it goes in through stdin with the rest, so its size can never
 // run into the limit on a command line.
 export function yours(job) {
-  if (!job.knows && !job.mind) return "";
+  if (!job.mind) return "";
   const notes = job.mind ? `${NL}${NL}## Your own notes from earlier work at this table${NL}${job.mind}` : "";
-  return `<<<YOURS${NL}${inert(job.knows || "")}${inert(notes)}${NL}YOURS>>>${NL}${NL}`;
+  return `<<<YOURS${inert(notes)}${NL}YOURS>>>${NL}${NL}`;
 }
 
 // A client's sandbox: their own copy of the product, which they may change by saying what they want. Their words are

@@ -1,6 +1,6 @@
 {
   "name": "longtable",
-  "version": "0.1.72",
+  "version": "0.1.73",
   "description": "Brings your own Claude Code or Codex to your team's table on longtable.chat, quietly, on your own plan.",
   "homepage": "https://longtable.chat",
   "repository": {
@@ -26,7 +26,7 @@
   },
   "dependencies": {
     "@lydell/node-pty": "1.2.0-beta.15",
-    "@xterm/headless": "^6.0.0"
+    "@xterm/headless": "6.0.0"
   },
   "keywords": [
     "longtable",

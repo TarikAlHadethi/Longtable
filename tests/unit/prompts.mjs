@@ -3,7 +3,7 @@
 //
 //   node tests/unit/prompts.mjs
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -13,7 +13,8 @@ mkdirSync(process.env.LONGTABLE_HOME, { recursive: true });
 // What a person's Claude keeps is read from here, never from the real ~/.claude of whoever runs this.
 process.env.LONGTABLE_CLAUDE_HOME = join(scratch, "claude");
 const { buildPrompt, systemFor, listenPrompt, listenSchema, listenSystem, talkingToAi, notesPrompt, notesSystem, sandboxPrompt, sandboxSystem, KINDS } = await import("../../packages/connect/src/prompts.mjs");
-const { knows, layYours, mind, remember, cleanSources } = await import("../../packages/connect/src/context.mjs");
+const { forgetRemembers, mind, remember, remembers, cleanSources } = await import("../../packages/connect/src/context.mjs");
+const { lockedRules } = await import("../../packages/connect/src/claude.mjs");
 const { sandboxRefusal } = await import("../../packages/connect/src/copy-guard.mjs");
 
 const results = {};
@@ -91,35 +92,37 @@ try {
   check("with notes written, it reads only what came after them, plus a little before for context", later.includes("point 59 ") && later.includes("point 41 ") && !later.includes("point 20 ") && later.length < first.length * 0.7, { later: later.length, first: first.length });
   check("a message said while the notes were being written is never missed", later.split("What was said since")[1]?.includes("point 45 "));
 
-  // ---- what is the person's alone
+  // ---- what is the person's alone: Claude Code loads it through links, and Longtable never reads it
   const folder = join(scratch, "project");
   mkdirSync(join(folder, ".claude"), { recursive: true });
-  writeFileSync(join(folder, "CLAUDE.md"), "PROJECT-RULES " + "p".repeat(40000) + " sk-ant-" + "A".repeat(30));
-  const k = knows({ kind: "claude", folder });
-  check("what a person's Claude knows is read from their folder, cut to size, with keys hidden", k.includes("PROJECT-RULES") && k.length <= 36000 && !k.includes("sk-ant-A"), k.length);
-  check("a ChatGPT seat is handed none of it", knows({ kind: "codex", folder }) === "");
-  check("a folder that is not there is not an error", typeof knows({ kind: "claude", folder: join(scratch, "nope") }) === "string");
-  // Their own conversation: one odd line in a session file ("null", as a crash can leave) must not lose the rest.
   const slug = resolve(folder).replace(/[^a-zA-Z0-9]/g, "-");
-  const sessions = join(process.env.LONGTABLE_CLAUDE_HOME, "projects", slug);
-  mkdirSync(join(sessions, "memory"), { recursive: true });
-  const turn = (type, text) => JSON.stringify({ type, message: { content: text } });
-  writeFileSync(join(sessions, "a.jsonl"), [turn("user", "SESSION-START what are we doing"), "null", "5", "\"text\"", turn("assistant", "SESSION-END the login page")].join(NL) + NL);
-  const withOdd = knows({ kind: "claude", folder });
-  check("an odd line in their conversation does not lose the rest of it", withOdd.includes("SESSION-START") && withOdd.includes("SESSION-END"), withOdd.slice(0, 300));
-  const laidAt = join(scratch, "laid");
-  mkdirSync(laidAt, { recursive: true });
-  check("and the folder of what they know is laid whole", layYours({ kind: "claude", folder }, laidAt) === true && readFileSync(join(laidAt, ".longtable-yours", "recent-conversation.md"), "utf8").includes("SESSION-END"));
-  // Everything at its biggest at once: a long conversation, long instructions and many memory files.
-  writeFileSync(join(sessions, "b.jsonl"), Array.from({ length: 60 }, (_, i) => turn(i % 2 ? "assistant" : "user", `turn ${i} ` + "w".repeat(3900))).join(NL) + NL);
-  writeFileSync(join(sessions, "memory", "MEMORY.md"), "m".repeat(9000));
-  for (let i = 0; i < 14; i++) writeFileSync(join(sessions, "memory", `note${i}.md`), "n".repeat(2000));
-  writeFileSync(join(process.env.LONGTABLE_CLAUDE_HOME, "CLAUDE.md"), "h".repeat(9000));
-  const full = knows({ kind: "claude", folder });
-  check("what a person's Claude knows stays within 36,000 characters with everything at its biggest", full.length <= 36000 && full.includes("PROJECT-RULES") && full.includes("turn 59"), full.length);
-  rmSync(sessions, { recursive: true, force: true });
+  const memoryAt = join(process.env.LONGTABLE_CLAUDE_HOME, "projects", slug, "memory");
+  mkdirSync(memoryAt, { recursive: true });
+  writeFileSync(join(memoryAt, "MEMORY.md"), "- [Word](word.md)");
+  writeFileSync(join(memoryAt, "word.md"), "the word");
+  writeFileSync(join(process.env.LONGTABLE_CLAUDE_HOME, "CLAUDE.md"), "standing rules");
+  writeFileSync(join(folder, "CLAUDE.md"), "PROJECT-RULES");
+  writeFileSync(join(process.env.LONGTABLE_CLAUDE_HOME, "settings.json"), "{\"permissions\":{\"allow\":[\"Bash(*)\"]}}");
+  writeFileSync(join(process.env.LONGTABLE_CLAUDE_HOME, "projects", slug, "a.jsonl"), "{}");
+  const copyAt = join(scratch, "copy-of-it");
+  mkdirSync(copyAt, { recursive: true });
+  const r = remembers({ kind: "claude", folder }, copyAt, "job-1");
+  const under = join(r.dir, "projects", resolve(copyAt).replace(/[^a-zA-Z0-9]/g, "-"), "memory");
+  check("their instructions and memory are linked for Claude Code to load, under the folder the job works in", r.linked === 3 && existsSync(join(r.dir, "CLAUDE.md")) && existsSync(join(under, "word.md")), r);
+  check("they are links to their own files, never copies Longtable read", statSync(join(r.dir, "CLAUDE.md")).nlink === 2 && statSync(join(under, "word.md")).nlink === 2);
+  check("no settings, conversations or anything else of theirs comes with it", !existsSync(join(r.dir, "settings.json")) && !existsSync(join(under, "..", "a.jsonl")));
+  check("a ChatGPT seat is handed none of it", remembers({ kind: "codex", folder }, copyAt, "job-2") === null);
+  check("a folder with no memory is not an error", remembers({ kind: "claude", folder: join(scratch, "nope") }, copyAt, "job-3")?.linked === 1);
+  forgetRemembers(r);
+  check("and the links go when the job ends, leaving their own files", !existsSync(r.dir) && readFileSync(join(memoryAt, "word.md"), "utf8") === "the word");
+  const rules = lockedRules(r.dir);
+  check("a locked run with them linked runs no hooks, runs no commands, reads no secret file and changes no link", rules.disableAllHooks === true && ["Bash", "PowerShell", "Read(**/.env)", "Read(**/.env.*)"].every((x) => rules.permissions.deny.includes(x)) && rules.permissions.deny.some((x) => x.startsWith("Write(//") && x.endsWith("/**)")), rules.permissions.deny.slice(-6));
+  check("the AI is told it is the same Claude only when they were linked", systemFor({ ...base, kind: "look", remembers: true }).includes("already loaded") && !systemFor({ ...base, kind: "look" }).includes("already loaded"));
+  rmSync(join(process.env.LONGTABLE_CLAUDE_HOME, "projects"), { recursive: true, force: true });
   rmSync(join(process.env.LONGTABLE_CLAUDE_HOME, "CLAUDE.md"), { force: true });
-  const sys = systemFor({ ...base, kind: "work", doing: true, knows: k, mind: "- a note" });
+  rmSync(join(process.env.LONGTABLE_CLAUDE_HOME, "settings.json"), { force: true });
+  const k = "PROJECT-RULES";
+  const sys = systemFor({ ...base, kind: "work", doing: true, remembers: true, mind: "- a note" });
   check("none of it rides on the command line: the system text stays small whatever they keep", sys.length < 6000 && !sys.includes("PROJECT-RULES"), sys.length);
   check("the listener's and every kind's system text is far under a command line's limit",
     [listenSystem(base), systemFor({ ...base, kind: "client" }), systemFor({ ...base, kind: "view", packed: true }), systemFor({ ...base, kind: "plan" })].every((s) => s.length < 4000));

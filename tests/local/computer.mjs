@@ -37,7 +37,7 @@ writeFileSync(join(project, "README.md"), "# Bakery\nA made-up shop.\n");
 execFileSync("git", ["-C", project, "add", "."]);
 execFileSync("git", ["-C", project, "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "-m", "start"]);
 mkdirSync(join(claudeHome, "projects", "bakery"), { recursive: true });
-writeFileSync(join(claudeHome, "projects", "bakery", "s.jsonl"), JSON.stringify({ cwd: project, timestamp: new Date().toISOString() }) + "\n");
+writeFileSync(join(claudeHome, ".claude.json"), JSON.stringify({ projects: { [project]: { hasTrustDialogAccepted: true } } }));
 
 const env = { ...process.env, LONGTABLE_HOME: home, LONGTABLE_CLAUDE_HOME: claudeHome, LONGTABLE_NO_BROWSER: "1", LONGTABLE_NO_UPDATE: "1" };
 const browser = await launch();

@@ -13,7 +13,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
-import { home, log } from "./store.mjs";
+import { home, log, readConfig } from "./store.mjs";
 
 export const REGISTRY = (process.env.LONGTABLE_REGISTRY || "https://registry.npmjs.org").replace(/\/+$/, "");
 const NAME = "longtable";
@@ -158,3 +158,7 @@ export async function updateTo(want) {
   const files = await fetchRelease(want);
   return installRelease(files);
 }
+
+// Installed as the Claude Code plugin: updates come only through Anthropic's directory, which checks each version
+// first. A newer plugin puts its copy in place at the next Claude Code start (`setup --plugin`); npm is never used.
+export const updatesFromPlugin = () => readConfig().updates === "plugin";

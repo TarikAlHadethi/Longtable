@@ -29,7 +29,8 @@ export default function Privacy() {
         </p>
         <p style={p}>
           When you add Longtable to Claude, the names of the folders you use with Claude Code on that computer (and where they sit, with your
-          home folder written as ~), so a table can ask where your AI should work. Only you see them. Unlinking the computer stops it.
+          home folder written as ~), taken from Claude Code&apos;s own list of folders, so a table can ask where your AI should work. Only you
+          see them. Unlinking the computer stops it.
         </p>
         <p style={p}>
           When you point your own AI at a file or folder on your computer and sharing is on (it is a switch in your AI&apos;s window), the text of
@@ -49,7 +50,9 @@ export default function Privacy() {
           Your code. Each person&apos;s AI reads its own copy of the project on that person&apos;s own computer, and only its answers come
           back. When the team asks the AIs to change something, the change goes from that computer to a branch of the team&apos;s own
           repository (on GitHub or wherever it lives), never to Longtable. Your AI sign-in: Claude Code and Codex sign in on your computer and their keys stay there. Passwords:
-          there are none. Anything shaped like a key is hidden before an answer is saved.
+          there are none. Anything shaped like a key is hidden before an answer is saved. Your conversations with Claude: Longtable never
+          reads them. Your own instructions and Claude&apos;s memory are loaded by Claude Code itself when your AI works at a table, as they
+          are at home; Longtable does not open them, and nothing in them is sent anywhere by Longtable.
         </p>
       </Section>
 

@@ -70,7 +70,9 @@ try {
   results.answerSeconds = Math.round((Date.now() - asked) / 100) / 10;
   const answer = owner.page.locator("[data-ai='true']").filter({ hasText: "one answer from" }).last();
   results.answer = (await answer.textContent()).slice(-900);
-  check("one combined answer, written by Maya's Claude", /one answer from 2 Claudes, written by Maya/.test(results.answer), results.answer);
+  // How it was made sits in the line over the answer (opened by pressing it), not at the answer's end.
+  results.made = await answer.locator("[data-testid=how]").textContent();
+  check("one combined answer, written by Maya's Claude", /one answer from 2 Claudes, written by Maya/.test(results.made), results.made);
 
   const sources = await answer.locator("[data-testid=sources] span").allTextContents();
   results.sources = sources;

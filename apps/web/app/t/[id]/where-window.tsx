@@ -3,16 +3,18 @@
 import { useEffect, useRef, useState } from "react";
 import { useEscape } from "@/components/use-escape";
 import { Grow } from "@/components/grow";
-import { Arrow, Check, DownloadIcon, Folder, Plus } from "@/components/icons";
+import { Arrow, Check, Copy, DownloadIcon, Folder, Plus, TerminalIcon } from "@/components/icons";
 import { AiLogo } from "@/components/ai-logo";
 import { browserClient } from "@/lib/supabase/browser";
 import s from "./connect.module.css";
 
+const PLUGIN_LINE = "/plugin install longtable --marketplace TarikAlHadethi/Longtable";
+
 type Env = { id: string; name: string; where: string; git: boolean; at: string };
 type Device = { id: string; label: string; environments: Env[]; online: boolean; last_seen: string | null };
 
-// Where should it work? Your AI runs from Claude on your own computer: linked once (the Longtable extension in
-// Claude), then each table only asks which of your Claude Code environments it works in, or makes a new one.
+// Where should it work? Your AI runs from Claude on your own computer: linked once (the Longtable plugin in Claude
+// Code, or the extension in the Claude app), then each table only asks which of your Claude Code environments it works in, or makes a new one.
 // With nothing linked yet, it shows how to add Longtable to Claude and waits for the computer to appear.
 export function WhereWindow({ tableId, mine, onClose, onOlderWay }: {
   tableId: string;
@@ -28,6 +30,7 @@ export function WhereWindow({ tableId, mine, onClose, onOlderWay }: {
   const [naming, setNaming] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [added, setAdded] = useState(false);
+  const [copied, setCopied] = useState(false);
   // The connection the pick made: ready once the computer has taken it up (it shows as on).
   const [made, setMade] = useState<string | null>(null);
   const ready = !!made && mine?.id === made && mine.online;
@@ -56,6 +59,14 @@ export function WhereWindow({ tableId, mine, onClose, onOlderWay }: {
     setMade(data as string);
   }
 
+  // The plugin is added by one line typed in Claude Code (from the repository's own marketplace until it is listed in
+  // Anthropic's directory), so pressing the tile copies it.
+  async function addPlugin() {
+    setAdded(true);
+    try { await navigator.clipboard.writeText(PLUGIN_LINE); setCopied(true); }
+    catch (e) { console.warn("[where] the browser refused to copy:", (e as Error).name); }
+  }
+
   async function unlink(device: string) {
     setError("");
     const { error } = await browserClient().rpc("unlink_device", { device });
@@ -80,18 +91,23 @@ export function WhereWindow({ tableId, mine, onClose, onOlderWay }: {
           <Grow>
             <div className={s.steps} data-testid="where-add">
               <div className={s.title}>Connect your AI</div>
-              <p className={s.lead}>Your AI works from the Claude app on this computer, on your own plan. Add Longtable once and every table can use it.</p>
+              <p className={s.lead}>Your AI works from Claude Code on this computer, on your own plan. Add Longtable once and every table can use it.</p>
               <div className={s.ways}>
-                <a className={s.way} href="/longtable.mcpb" download onClick={() => setAdded(true)} data-testid="add-extension">
+                <button type="button" className={s.way} onClick={() => addPlugin()} style={{ "--i": 0 } as React.CSSProperties} data-testid="add-plugin">
+                  <span className={s.wayIcon}>{copied ? <Check size={18} /> : <TerminalIcon size={18} />}</span>
+                  <span className={s.wayText}><b>Add Longtable to Claude Code</b><em>{copied ? "Copied: paste it into Claude Code and press Enter" : PLUGIN_LINE}</em></span>
+                  <span className={s.wayGo}><Copy size={16} /></span>
+                </button>
+                <a className={s.way} href="/longtable.mcpb" download onClick={() => setAdded(true)} style={{ "--i": 1 } as React.CSSProperties} data-testid="add-extension">
                   <span className={s.wayIcon}><DownloadIcon size={18} /></span>
-                  <span className={s.wayText}><b>Add Longtable to Claude</b><em>Open the file, then press Install in Claude</em></span>
+                  <span className={s.wayText}><b>Or add it to the Claude app</b><em>Open the file, then press Install in Claude</em></span>
                   <span className={s.wayGo}><Arrow size={17} /></span>
                 </a>
               </div>
               {added && (
                 <div className={s.waiting} role="status">
                   <i className={s.spin} />
-                  <span>Waiting for Claude. Once it is installed, your browser asks you to link this computer.</span>
+                  <span>Waiting for Claude. Once it is added, start Claude Code and your browser asks you to link this computer.</span>
                 </div>
               )}
               <button type="button" className={s.link} onClick={onOlderWay}>Use ChatGPT, or connect the older way</button>

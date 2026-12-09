@@ -3,7 +3,7 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, join, resolve, sep } from "node:path";
 import { home, loadSecret, log } from "./store.mjs";
 import { below } from "./procs.mjs";
 
@@ -74,6 +74,8 @@ export function childEnv(token, apiKey) {
   // Claude Code's own update checks and reports held every start back about three seconds (measured: 5.2 s to 2.0 s for
   // the same one-line answer). The table's own runs need none of it; a person's full Claude Code keeps theirs, as at home.
   env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
+  // Marks a run the connection started, so the Longtable plugin's start-up hook in it does nothing.
+  env.LONGTABLE_RUN = "1";
   return env;
 }
 
@@ -90,6 +92,7 @@ export function fullEnv(token, { hooksOff = true, pushTo = [] } = {}) {
   const env = { ...process.env };
   for (const k of Object.keys(env)) if (/^(ANTHROPIC_|CLAUDE_CODE_OAUTH_TOKEN$|CLAUDE_CODE_USE_|OPENAI_API_KEY$|LT_)/.test(k)) delete env[k];
   if (token) env.CLAUDE_CODE_OAUTH_TOKEN = token;
+  env.LONGTABLE_RUN = "1";
   // A permission request waits for its person as long as they take, as at home: Claude Code's own limit on a tool call
   // (the approval is one) is set to a week, unless they set their own.
   if (!env.MCP_TOOL_TIMEOUT) env.MCP_TOOL_TIMEOUT = String(7 * 24 * 3600 * 1000);
@@ -191,6 +194,19 @@ export function commandNote(input = {}) {
   return "running a command";
 }
 
+// A locked run with what its person's Claude knows linked in: no hooks at all, and never a secret file, nor a change to
+// the links (their memory) whatever tools it has. Reading outside its folder is refused by Claude Code itself in a run
+// that cannot ask (dontAsk, and acceptEdits in -p), proven by tests/local/remembers.
+const SECRET_PATHS = ["**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/id_rsa*", "**/id_ed25519*", "**/.npmrc", "**/.netrc", "**/credentials*", "**/*.p12", "**/*.pfx"];
+// A folder as an absolute path rule: //c/Users/... on Windows, //home/... elsewhere.
+const asRule = (p) => "//" + resolve(p).split(sep).join("/").replace(/^([A-Za-z]):/, (m, d) => d.toLowerCase()).replace(/^\/+/, "") + "/**";
+export function lockedRules(remembers) {
+  const deny = [];
+  for (const p of SECRET_PATHS) deny.push(`Read(${p})`, `Edit(${p})`, `Write(${p})`);
+  deny.push(`Edit(${asRule(remembers)})`, `Write(${asRule(remembers)})`, "Bash", "PowerShell", "WebFetch", "WebSearch");
+  return { disableAllHooks: true, permissions: { deny } };
+}
+
 // With `full`, the person runs their AI as their full Claude Code: their own settings, rules, hooks, MCP servers,
 // skills and commands, every built-in tool including Bash, and Claude Code's own permission prompts sent to Longtable
 // through the approval server (`full.mcp`, the MCP config that starts it), where the person allows or denies each one.
@@ -205,7 +221,7 @@ export function ask(opts) {
   });
 }
 
-function askOnce({ claude, cwd, prompt, system, schema, model, tools = "Read,Grep,Glob", edit = false, long = false, onNote, onSaid, control, apiKey, timeoutMs = 4 * 60 * 1000, addDirs = [], effort = null, fast = false, full = null, session = null, files = null }) {
+function askOnce({ remembers = null, claude, cwd, prompt, system, schema, model, tools = "Read,Grep,Glob", edit = false, long = false, onNote, onSaid, control, apiKey, timeoutMs = 4 * 60 * 1000, addDirs = [], effort = null, fast = false, full = null, session = null, files = null }) {
   // Work a person asked for takes as long as it takes: no time limit, and steps to match. It ends when it is done,
   // when someone presses Stop, or when the connection itself goes away.
   if (edit) { tools = "Read,Grep,Glob,Edit,Write"; timeoutMs = long ? 0 : 10 * 60 * 1000; }
@@ -221,7 +237,11 @@ function askOnce({ claude, cwd, prompt, system, schema, model, tools = "Read,Gre
       "--permission-mode", full.mode === "plan" ? "plan" : full.mode === "auto" ? "auto" : full.mode === "bypass" ? "bypassPermissions" : full.mode === "manual" ? "default" : full.mode === "acceptEdits" || edit ? "acceptEdits" : "default",
       "--permission-prompt-tool", "mcp__longtable__approve",
       "--mcp-config", full.mcp, "--max-turns", edit && !long ? "200" : "10000"]
-    : ["-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--restricted", "--permission-mode", edit ? "acceptEdits" : "dontAsk",
+    : ["-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
+      // Locked. With what their Claude knows linked in (remembers), Claude Code reads only that folder of links as the
+      // person's own settings place: their instructions and memory, and no settings, hooks, MCP servers or skills.
+      // The lock is then the fixed tool list and lockedRules below; without it, Claude Code's own restricted mode.
+      ...(remembers ? ["--setting-sources", "user"] : ["--restricted"]), "--permission-mode", edit ? "acceptEdits" : "dontAsk",
       "--strict-mcp-config", "--max-turns", edit ? (long ? "10000" : "60") : tools ? "25" : "4", "--tools", tools,
       // A locked run's only extras: making a PDF of a page in its copy and putting a file on its answer (run.mjs lockedFiles).
       ...(files ? ["--mcp-config", files.mcp, "--allowedTools", "mcp__longtable__make_pdf", "mcp__longtable__share_file", "mcp__longtable__attach_file"] : [])];
@@ -256,14 +276,14 @@ function askOnce({ claude, cwd, prompt, system, schema, model, tools = "Read,Gre
   // the person's answer.
   // full.hooks: what the person says in the chat while it works reaches it after each step (added to the hooks of their
   // own settings, which Claude Code still runs).
-  const settings = { ...(full?.project || {}), ...(fast ? { fastMode: true } : {}), ...(full?.hooks ? { hooks: full.hooks } : {}),
+  const settings = { ...(remembers ? lockedRules(remembers) : {}), ...(full?.project || {}), ...(fast ? { fastMode: true } : {}), ...(full?.hooks ? { hooks: full.hooks } : {}),
     ...(full && !full.folder && process.platform !== "win32" ? { sandbox: { ...(full?.project?.sandbox || {}), enabled: true, autoAllowBashIfSandboxed: false } } : {}) };
   if (Object.keys(settings).length) args.push("--settings", JSON.stringify(settings));
   // Folders beside the working one that this job may read: only ever ones the connection chose.
   for (const d of addDirs) args.push("--add-dir", d);
   return new Promise((resolve, reject) => {
     const started = Date.now();
-    const child = spawn(claude, args, { cwd, env: full ? fullEnv(token, full.folder ? { hooksOff: false, pushTo: full.pushTo === undefined ? [] : full.pushTo } : {}) : childEnv(token, apiKey), windowsHide: true,
+    const child = spawn(claude, args, { cwd, env: full ? fullEnv(token, full.folder ? { hooksOff: false, pushTo: full.pushTo === undefined ? [] : full.pushTo } : {}) : { ...childEnv(token, apiKey), ...(remembers ? { CLAUDE_CONFIG_DIR: remembers } : {}) }, windowsHide: true,
       // On Mac and Linux a full run leads its own process group, so what it starts can still be found after it is gone.
       detached: !!full && process.platform !== "win32" });
     keepTrack(child);

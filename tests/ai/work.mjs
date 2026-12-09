@@ -79,7 +79,9 @@ try {
   results.seconds = Math.round((Date.now() - asked) / 1000);
   const answer = dev.page.locator("[data-ai='true']").filter({ hasText: "one answer from" }).last();
   results.answer = (await answer.textContent()).slice(-700);
-  check("the table's answer names the branch the change is on", results.answer.includes(" on longtable/") && /changed \d+ files? on longtable\//.test(results.answer), results.answer);
+  // How it was made is the line over the answer ("2 Claudes talked it over, changed 2 files") and, opened, the branch.
+  results.made = `${await answer.locator("[data-testid=how-line]").textContent()} | ${await answer.locator("[data-testid=how]").textContent()}`;
+  check("the table's answer names the branch the change is on", /changed \d+ files?/.test(results.made) && /on longtable\//.test(results.made), results.made);
 
   const branches = git(scratch, "--git-dir", remote, "branch", "--list").split(/\r?\n/).map((b) => b.replace(/^[* ]+/, ""));
   results.branches = branches;

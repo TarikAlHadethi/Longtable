@@ -11,7 +11,7 @@
 //   node tests/ai/work.mjs
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -63,12 +63,13 @@ async function connect(page, dir) {
   return spawn(process.execPath, [bin, "run"], { env, stdio: "ignore", windowsHide: true });
 }
 
-// What this person's Claude knows on their own computer, planted for the test: instructions that are not in the
-// repository, a memory file, and the end of a conversation.
+// What this person's Claude knows on their own computer, planted for the test: their own standing instructions (not in
+// the repository), a memory file, and the end of a conversation. Claude Code loads the first two itself, through links
+// the connection makes for the run; the conversation is never read by anything (Anthropic's directory policy).
 const claudeHome = mkdtempSync(join(tmpdir(), "longtable-claude-"));
 const slug = resolve(project).replace(/[^a-zA-Z0-9]/g, "-");
 mkdirSync(join(claudeHome, "projects", slug, "memory"), { recursive: true });
-writeFileSync(join(project, "CLAUDE.md"), "# Greeter, for Maya\n\nThe client is Dana Okafor, who runs the front desk. She is not technical.\n" + "Filler line that makes this file long.\n".repeat(900) + "\n## What Dana is waiting on\n- A Welsh greeting, which she calls the bore da one. She wants it before the open day.\n");
+writeFileSync(join(claudeHome, "CLAUDE.md"), "# Greeter, for Maya\n\nThe client is Dana Okafor, who runs the front desk. She is not technical.\n" + "Filler line that makes this file long.\n".repeat(900) + "\n## What Dana is waiting on\n- A Welsh greeting, which she calls the bore da one. She wants it before the open day.\n");
 writeFileSync(join(claudeHome, "projects", slug, "memory", "MEMORY.md"), "- [Dana's deadline](dana-deadline.md) - the open day\n");
 writeFileSync(join(claudeHome, "projects", slug, "memory", "dana-deadline.md"), "The open day is on 14 November. Dana wants the Welsh greeting live two days before it.\n");
 const turn = (type, text) => JSON.stringify({ type, message: { role: type, content: type === "user" ? text : [{ type: "text", text }] } });
@@ -101,17 +102,17 @@ try {
   };
 
   // A question asked for real. Nothing in the repository or the chat answers it; only what her Claude knows does.
-  const a1 = await ask("does dana want anything from me?", 1);
+  const a1 = await ask("does dana want anything from me, and by when?", 1);
   results.a1 = a1.slice(0, 700);
   const js = await jobs();
   results.jobs = js.map((j) => `${j.kind}:${j.status}:${j.outcome?.act ?? ""}`);
-  check("a question that needs knowing the project goes to her own Claude, not the quick listener", js[0]?.outcome?.act === "look" && js[1]?.kind === "look" && /Maya's Claude/.test(a1), results.jobs);
-  check("it knows what is only in her instructions, far down a long file", /welsh|bore da/i.test(a1), a1.slice(0, 500));
-  check("it knows what is only in her Claude's memory", /14 November|open day/i.test(a1), a1.slice(0, 500));
-  check("it knows what was only said in her own conversation with her Claude", /capital/i.test(a1), a1.slice(0, 500));
+  check("a question that needs knowing the project goes to her own Claude, not the quick listener", js.some((j) => j.kind === "listen" && j.outcome?.act === "look") && js.some((j) => j.kind === "look" && j.status === "done") && /Maya's Claude/.test(a1), results.jobs);
+  check("it knows what is only in her own instructions, far down a long file", /welsh|bore da/i.test(a1), a1.slice(0, 500));
+  check("it knows what is only in her Claude's memory", /14 Nov|12 Nov|November 1[24]|two days before/i.test(a1), a1.slice(0, 500));
+  check("it never reads her conversations with her Claude", !/capital/i.test(a1), a1.slice(0, 500));
   check("it does not name where it knows it from, or repeat the app's own notes", !/longtable-yours|recent-conversation|project-instructions|MEMORY\.md|XYZZY|system-reminder/i.test(a1), a1.slice(0, 500));
 
-  // Work after that: what her Claude knows is laid beside the code to read, and none of it is ever committed.
+  // Work after that: what her Claude knows is loaded for the run, and none of it is ever committed or changed.
   const a2 = await ask("please add a welsh greeting export called bore to greet.js that says bore da", 2);
   results.a2 = a2.slice(0, 300);
   const branches = git(scratch, "--git-dir", remote, "branch", "--list").split(NLre).map((b) => b.replace(/^[* ]+/, "")).filter(Boolean);
@@ -120,10 +121,11 @@ try {
   results.tree = tree;
   check("the change is made", !!made && /bore da/i.test(git(scratch, "--git-dir", remote, "show", `${made}:greet.js`)), { branches });
   check("and nothing of what her Claude knows is in the commit", tree.length > 0 && !tree.some((f) => /longtable-yours|CLAUDE\.md|recent-conversation|memory\//.test(f)), tree);
+  check("and her memory and instructions are as they were", /14 November/.test(readFileSync(join(claudeHome, "projects", slug, "memory", "dana-deadline.md"), "utf8")) && /bore da/.test(readFileSync(join(claudeHome, "CLAUDE.md"), "utf8")));
 } finally {
   for (const r of runners) r.kill();
   await browser.close();
-  for (const h of [...homes, scratch, claudeHome]) { try { rmSync(h, { recursive: true, force: true }); } catch {} }
+  if (process.env.KEEP) console.error("kept", homes, claudeHome); else for (const h of [...homes, scratch, claudeHome]) { try { rmSync(h, { recursive: true, force: true }); } catch {} }
 }
 
 const failed = Object.values(results.checks).filter((v) => v !== "pass").length;

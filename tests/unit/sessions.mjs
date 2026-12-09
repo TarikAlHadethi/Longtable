@@ -13,7 +13,7 @@ process.env.LONGTABLE_HOME = join(scratch, "home");
 process.env.LONGTABLE_CLAUDE_HOME = join(scratch, "claude");
 mkdirSync(process.env.LONGTABLE_HOME, { recursive: true });
 const S = await import("../../packages/connect/src/sessions.mjs");
-const { recentSession, sessionOnDisk } = await import("../../packages/connect/src/context.mjs");
+const { sessionOnDisk } = await import("../../packages/connect/src/context.mjs");
 
 const results = {};
 const check = (name, ok, detail) => { results[name] = ok ? "pass" : `FAIL ${JSON.stringify(detail ?? "").slice(0, 400)}`; };
@@ -62,14 +62,12 @@ try {
   S.forgetTableSessions([T]);
   check("disconnecting forgets which chat had which session, but not that they were the table's", S.tableSessionIds().has(id));
 
-  // The person's own recent conversation, read for "the same Claude", leaves the table's sessions out.
+  // The person's own sessions in this folder, beside one of the table's (only their names and times are looked at).
   const projectDir = join(process.env.LONGTABLE_CLAUDE_HOME, "projects", folder.replace(/[^a-zA-Z0-9]/g, "-"));
   mkdirSync(projectDir, { recursive: true });
   const turn = (who, text) => JSON.stringify({ type: who, message: { content: [{ type: "text", text }] } });
   writeFileSync(join(projectDir, "mine.jsonl"), [turn("user", "MY-OWN-TALK about the booking page"), turn("assistant", "noted")].join("\n"));
   writeFileSync(join(projectDir, `${id}.jsonl`), [turn("user", "TABLE-TALK from Longtable"), turn("assistant", "ok")].join("\n"));
-  const talk = recentSession(folder);
-  check("a table's session is never read as the person's own conversation", talk.includes("MY-OWN-TALK") && !talk.includes("TABLE-TALK"), talk.slice(0, 300));
   check("a session is picked up only while Claude Code still has it", sessionOnDisk(folder, id) === true && sessionOnDisk(folder, "not-there") === false);
 
   // Their own Claude Code at work in the same folder right now (a session written to in the last two minutes, not a

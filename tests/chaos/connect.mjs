@@ -9,7 +9,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { isAbsolute, join, resolve, sep } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 // Every place the connection reads or writes on its own is pointed into a scratch folder before it is loaded, so the
 // real ~/.longtable and ~/.claude of whoever runs this are never touched.
@@ -186,7 +186,9 @@ prop("P10", "every chat name makes a branch the connection writes to", 300, (r) 
 // P15: whatever the parent has, the AI's own process gets only the names it needs.
 const KEEP = new Set(["PATH", "Path", "PATHEXT", "SYSTEMROOT", "SystemRoot", "WINDIR", "COMSPEC", "TEMP", "TMP", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "HOME", "USER", "LANG", "SHELL", "CLAUDE_CODE_OAUTH_TOKEN",
   // Set by the connection itself, never taken from the parent: it only turns Claude Code's update checks and reports off.
-  "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"]);
+  "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+  // Marks a run the connection started, so the Longtable plugin's start-up hook in it does nothing.
+  "LONGTABLE_RUN"]);
 prop("P15", "the AI's process gets only the names it needs", 100, (r) => r.list(6, () => r.pick(["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CLAUDE_CONFIG_DIR", "NODE_OPTIONS", "GIT_DIR", "HTTPS_PROXY", "SUPABASE_KEY"])), (names) => {
   const before = { ...process.env };
   for (const n of names) process.env[n] = "x";
@@ -196,33 +198,35 @@ prop("P15", "the AI's process gets only the names it needs", 100, (r) => r.list(
   } finally { for (const n of names) if (!(n in before)) delete process.env[n]; }
 });
 
-// B1, B5, E10: what a person's Claude knows stays within its size whatever their files hold, odd lines in their
-// conversation lose nothing else, and the folder laid for it is whole or absent.
+// B1, B5, E10: what a person's Claude knows reaches a locked run only as links Claude Code follows: every memory note
+// (.md only, never a conversation or another file), their standing instructions, nothing Longtable wrote itself, and
+// all of it gone when the job ends with their own files untouched.
 const project = join(scratch, "project");
 mkdirSync(project, { recursive: true });
 const sessions = join(process.env.LONGTABLE_CLAUDE_HOME, "projects", resolve(project).replace(/[^a-zA-Z0-9]/g, "-"));
-prop("B1", "what a person's Claude knows stays within 36,000 characters, odd lines and all", 25, (r) => [
-  { keep: true, home: r.int(12000), project: r.int(20000), memory: r.int(9000), notes: r.int(16), turns: r.int(40), odd: r.list(4, () => r.pick(["null", "5", "[]", "\"x\"", "{", "", "{\"type\":\"user\"}", "{\"type\":\"user\",\"message\":null}"])) },
+prop("B1", "what a person's Claude knows is linked, never copied, and cleared after", 25, (r) => [
+  { home: r.int(2) === 1, notes: r.int(16), other: r.list(4, () => r.pick(["s.jsonl", "x.txt", "settings.json", "a.md.bak"])), job: r.pick(["j1", "../../x", "", "a b"]) },
 ], ([c]) => {
   if (!c) return "";
   rmSync(process.env.LONGTABLE_CLAUDE_HOME, { recursive: true, force: true });
   mkdirSync(join(sessions, "memory"), { recursive: true });
-  writeFileSync(join(process.env.LONGTABLE_CLAUDE_HOME, "CLAUDE.md"), "h".repeat(c.home));
-  writeFileSync(join(project, "CLAUDE.md"), "p".repeat(c.project));
-  writeFileSync(join(sessions, "memory", "MEMORY.md"), "m".repeat(c.memory));
-  for (let i = 0; i < c.notes; i++) writeFileSync(join(sessions, "memory", `n${i}.md`), "n".repeat(1500));
-  const lines = [...Array.from({ length: c.turns }, (_, i) => JSON.stringify({ type: i % 2 ? "assistant" : "user", message: { content: `turn${i} ` + "w".repeat(3000) } })), ...c.odd, JSON.stringify({ type: "user", message: { content: "LAST-TURN" } })];
-  writeFileSync(join(sessions, "s.jsonl"), lines.join(NL));
-  const k = run.knows({ kind: "claude", folder: project });
-  if (k.length > 36000) return `knows is ${k.length}`;
-  if (!k.includes("LAST-TURN")) return "the newest turn was lost";
+  if (c.home) writeFileSync(join(process.env.LONGTABLE_CLAUDE_HOME, "CLAUDE.md"), "h");
+  for (let i = 0; i < c.notes; i++) writeFileSync(join(sessions, "memory", `n${i}.md`), "n" + i);
+  for (const o of c.other) writeFileSync(join(sessions, "memory", o), "other");
+  writeFileSync(join(sessions, "s.jsonl"), "{}");
   const at = join(scratch, "lay");
-  rmSync(at, { recursive: true, force: true });
-  mkdirSync(at);
-  const laid = run.layYours({ kind: "claude", folder: project }, at);
-  const there = existsSync(join(at, run.YOURS));
-  if (laid !== there) return `layYours said ${laid} but the folder is ${there ? "there" : "not there"}`;
-  return laid && !readFileSync(join(at, run.YOURS, "recent-conversation.md"), "utf8").includes("LAST-TURN") ? "the laid conversation lost its newest turn" : "";
+  mkdirSync(at, { recursive: true });
+  const k = run.remembers({ kind: "claude", folder: project }, at, c.job);
+  if (!k) return "nothing was laid out";
+  if (relative(run.remembersRoot(), k.dir).startsWith("..")) return `laid outside its own place: ${k.dir}`;
+  if (k.linked !== c.notes + (c.home ? 1 : 0)) return `${k.linked} linked for ${c.notes} notes`;
+  const mem = join(k.dir, "projects", resolve(at).replace(/[^a-zA-Z0-9]/g, "-"), "memory");
+  const names = existsSync(mem) ? readdirSync(mem) : [];
+  if (names.some((n) => !n.endsWith(".md"))) return `linked ${names.join(", ")}`;
+  if (names.some((n) => statSync(join(mem, n)).nlink < 2)) return "a note was copied, not linked";
+  run.forgetRemembers(k);
+  if (existsSync(k.dir)) return "the links stayed after the job";
+  return c.notes && readFileSync(join(sessions, "memory", "n0.md"), "utf8") !== "n0" ? "their own note changed" : "";
 });
 
 // B3: an AI's own notes stay at 40 short lines however much it writes.

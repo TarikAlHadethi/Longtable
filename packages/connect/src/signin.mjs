@@ -8,15 +8,12 @@
 import http from "node:http";
 import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
-// The package's only two dependencies, used only here, at connect (bin/longtable.mjs loads this file then): they come
-// with the npx run that connects. The copy that keeps itself up to date (update.mjs) carries no node_modules, so
-// nothing that runs after connecting may import a package; the terminal fetches its own (pty.mjs).
-import headless from "@xterm/headless";
+// The package's only two dependencies, used only here. They come with an npm install; a copy with no node_modules (the
+// one kept in ~/.longtable/app, or the Claude Code plugin) fetches each once, checked against npm's fingerprint (pty.mjs).
 import { childEnv, tokenWorks } from "./claude.mjs";
 import { log, saveSecret } from "./store.mjs";
-import { loadPty } from "./pty.mjs";
+import { loadPty, loadXterm } from "./pty.mjs";
 
-const { Terminal } = headless;
 
 export function openInBrowser(url) {
   // Tests drive the page themselves and never open the person's own browser.
@@ -75,6 +72,7 @@ tick();
 export async function signIn(claude, { title = "Connect your Claude" } = {}) {
   // The pseudo-terminal from the package's own install, else fetched once for this computer (the extension carries none).
   const pty = await loadPty();
+  const { Terminal } = await loadXterm();
   return new Promise((resolve) => {
     let state = { state: "starting", message: "Starting Claude's sign-in…" };
     let finished = false;

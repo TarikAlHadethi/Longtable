@@ -8,7 +8,7 @@ import { PAGE, PAGE_KINDS, pageOut, pagesPrompt } from "./pages.mjs";
 import { inert } from "./fence.mjs";
 import { checkClientReply, clientFields, tryAgain } from "./client-rules.mjs";
 import { canCheck, newErrors, remember as rememberCheck, remembered as rememberedCheck, typeCheck } from "./typecheck.mjs";
-import { newer, ownDir, ownVersion, restartOnNew, updateTo } from "./update.mjs";
+import { newer, ownDir, ownVersion, restartOnNew, updateTo, updatesFromPlugin } from "./update.mjs";
 import { keepStartupCurrent, keepWakeLink } from "./autostart.mjs";
 import { SESSION_IDLE_MS, endAllSessions, endIdleSessions, endSession, keepForSession, stopLeftovers, stopProcs, touchSession } from "./procs.mjs";
 import { forgetSession, giveBackSession, sessionInUse, newSessionId, remember as rememberSession, sessionFor, takeSession, unseen } from "./sessions.mjs";
@@ -28,7 +28,7 @@ import { fileURLToPath } from "node:url";
 import { cut, hideSecrets, home, loadSecret, log, readConfig, trip, writeWhole } from "./store.mjs";
 import { forgetDevice, isLinked, syncDevice } from "./device.mjs";
 import { CLIENT_LOOK_SYSTEM, DOING, FOLDER_DOING, FOLDER_READING, FULL_DOING, FULL_READING, KINDS, NL, PLANNING, TALK_ROOM, buildPrompt, clientLookPrompt, clientPrompt, clientSchema, listenPrompt, listenSchema, listenSystem, notesPrompt, notesSystem, sandboxPrompt, sandboxSystem, stamped, systemFor, withPasted, yours } from "./prompts.mjs";
-import { SESSION_KINDS, YOURS, cleanSources, folderBusy, folderSessions, handoutPlace, knows, layYours, mind, remember, sessionOnDisk, sessionsGrew } from "./context.mjs";
+import { SESSION_KINDS, YOURS, cleanSources, folderBusy, folderSessions, forgetRemembers, handoutPlace, mind, remember, remembers, remembersRoot, sessionOnDisk, sessionsGrew } from "./context.mjs";
 import { sandboxRefusal } from "./copy-guard.mjs";
 
 // Whether longtable:// on this computer starts the connection (keepWakeLink, at start).
@@ -553,6 +553,7 @@ async function work(rpc, seat, engines, raw) {
   let session = null;
   let took = null;
   let inbox = null;
+  let known = null;
   try {
     // A request that runs in the person's own folder never reads the connection's copy: it is not fetched (a network
     // fetch and six git calls, up to two seconds, that held both lanes).
@@ -593,9 +594,9 @@ async function work(rpc, seat, engines, raw) {
     // the AI that writes it is the asker's own, so it knows what matters to them and no second pass is needed.
     // An AI arriving writes the notes every AI here reads, so it is never handed what is its person's alone.
     const own = job.kind !== "intro";
-    // In their own folder Claude Code loads their instructions and memory itself, as at home, so only what it would not
-    // have (the end of their own recent conversation about the project) is added: the rest would be read twice.
-    job = { ...job, mind: own ? mind(seat.table_id) : "", knows: own ? (folder ? knows(seat, { talkOnly: true }) : knows(seat)) : "" };
+    // Its own notes from this table go with it. Their instructions and memory are loaded by Claude Code itself: in their
+    // own folder as at home, and in a locked run through a settings folder of links (remembers, below).
+    job = { ...job, mind: own ? mind(seat.table_id) : "" };
     // Their own request in their own folder carries on the chat's one session, as at home: what it read, ran and found
     // last time is still there, and Claude Code compacts it by itself. It is sent only what it has not seen, and what
     // it already knows of its person is not handed over again. One request at a time in a session: a second one in
@@ -614,7 +615,7 @@ async function work(rpc, seat, engines, raw) {
       const had = sessionFor(seat.table_id, job.chat_id, folder);
       const resume = !!had && sessionOnDisk(folder, had.id);
       session = { id: resume ? had.id : newSessionId(), resume, chat: job.chat_id };
-      if (resume) job = { ...job, knows: "", mind: "", history: unseen(job.history, had), resumed: true };
+      if (resume) job = { ...job, mind: "", history: unseen(job.history, had), resumed: true };
       log(`job ${job.job_id}: ${resume ? "carrying on" : "starting"} this chat's session`);
       // A new session is a new start: what the chat's session before it left running is stopped.
       if (!resume) endSession(`${seat.table_id}:${session.chat}`, "a new session began");
@@ -648,9 +649,9 @@ async function work(rpc, seat, engines, raw) {
       try { job = { ...job, wholeTalkAt: handoutPlace(seat, folder, handed, dir).write("conversation.md", stamped(job.history, (m) => `${m.by_ai ? `${m.name}'s AI` : m.client ? `${m.name} (the client, asking)` : m.name}: ${withPasted(m.body, m.pasted)}`)) }; }
       catch (e) { log(`the whole conversation could not be laid beside the job, so more of it goes in the message: ${e.message}`); }
     }
-    // And the whole of it beside the code, to read when the question needs it. Never in a folder that is committed
-    // without the repository being told to leave it out. In their own folder their Claude Code reads it all itself.
-    if (own && seat.source && !folder) { neverCommit(seat.table_id, YOURS); job = { ...job, yours: layYours(seat, dir) }; }
+    // A locked run (a view, a review, the table's answer, a teammate's request): Claude Code loads their standing
+    // instructions and this project's memory through a settings folder of links, and Longtable never reads them.
+    if (own && !full && !folder) { known = remembers(seat, dir, job.job_id); if (known) { job = { ...job, remembers: true }; log(`${job.kind}: ${known.linked} of their instruction and memory files loaded for the run`); } }
     // Places on this computer that the connection's own person pointed at in their own message.
     let laid = null;
     if (job.own_paths && seat.kind === "claude") {
@@ -698,6 +699,7 @@ async function work(rpc, seat, engines, raw) {
       full: fullRun ? { mcp: fullRun.mcp, allow: fullRun.allow, project: fullRun.project, mode: job.mode || null, folder: !!folder, hooks: inbox ? inbox.hooks : null,
         ...(folder ? pushPlan(folder, trustedRepo(seat, job.repo, job.use_repo), job.push_anywhere === true) : {}) } : null,
       files,
+      remembers: known ? known.dir : null,
       claude,
       cwd: dir,
       edit: doing,
@@ -806,6 +808,7 @@ async function work(rpc, seat, engines, raw) {
     for (const r of [fullRun, files]) if (r) { try { rmSync(r.mcp, { force: true }); rmSync(r.out, { recursive: true, force: true }); if (r.browserDir) rmSync(r.browserDir, { recursive: true, force: true }); } catch {} }
     if (tree) closeTree(tree);
     if (side) { try { rmSync(side, { recursive: true, force: true }); } catch {} }
+    forgetRemembers(known);
     if (inbox) await inbox.close();
     if (took) { touchSession(`${seat.table_id}:${took}`); giveBackSession(seat.table_id, took); }
   }
@@ -994,6 +997,8 @@ export async function runLoop({ pollMs = 1000, backup = false } = {}) {
   setTimeout(() => { lookForTools().catch((e) => log(`could not look for tools: ${e.message}`)); }, 2000).unref?.();
   // What an earlier connection's sessions left running is stopped, and a session nobody uses for a while ends.
   stopLeftovers();
+  // Links an earlier run left behind (a connection that stopped mid-job) go; they are only links, never the files.
+  try { rmSync(remembersRoot(), { recursive: true, force: true }); } catch {}
   setInterval(() => endIdleSessions(sessionInUse), Math.min(10 * 60 * 1000, Math.max(5000, SESSION_IDLE_MS / 2))).unref?.();
   // Something nobody foresaw (a timer, a stream, a promise nobody waited on) is written down and the connection keeps
   // running: a connection that quietly stops is worse than one that logged a fault and carried on.
@@ -1065,6 +1070,9 @@ export async function runLoop({ pollMs = 1000, backup = false } = {}) {
   let waitingSince = 0;
   const checkRelease = async () => {
     if (pausing || process.env.LONGTABLE_NO_UPDATE) return;
+    // Installed as the Claude Code plugin: updates come only through Anthropic's directory, which checks each version
+    // first. A newer plugin puts its copy in place at the next Claude Code start (`setup --plugin`); npm is never used.
+    if (updatesFromPlugin()) return;
     const seat = seats.find((s) => !s.gone);
     if (!seat && !isLinked()) return;
     let want = null;
