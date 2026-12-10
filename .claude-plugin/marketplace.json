@@ -12,7 +12,7 @@
       "name": "longtable",
       "source": "./plugin",
       "description": "Brings your own Claude Code to your team's tables on longtable.chat, in the background, on your own plan.",
-      "version": "0.1.74"
+      "version": "0.1.75"
     }
   ]
 }

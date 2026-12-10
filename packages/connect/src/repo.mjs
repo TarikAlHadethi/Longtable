@@ -582,14 +582,21 @@ function commonDir(repo) {
 }
 // The worktree's own git folder, found from the repository's side (never by reading the checkout's .git file, which an
 // AI may have written).
+// A path as the disk really has it, so two spellings of one folder compare equal: on a Mac /var is a link to
+// /private/var and git writes down the real one.
+function realPath(p) {
+  let at = resolve(p);
+  try { at = realpathSync.native(at); } catch {}
+  return at.replace(/\\/g, "/").toLowerCase();
+}
 function gitDirOf(common, dir) {
-  const want = resolve(dir).replace(/\\/g, "/").toLowerCase();
+  const want = realPath(dir);
   let names = [];
   try { names = readdirSync(join(common, "worktrees")); } catch { return null; }
   for (const n of names) {
     try {
       const at = readFileSync(join(common, "worktrees", n, "gitdir"), "utf8").trim().replace(/[\\/]\.git$/, "");
-      if (resolve(at).replace(/\\/g, "/").toLowerCase() === want) return join(common, "worktrees", n);
+      if (realPath(at) === want) return join(common, "worktrees", n);
     } catch {}
   }
   return null;
@@ -605,12 +612,12 @@ function wt(tree, args, env = {}) {
 // Where a branch is checked out in the person's own repository (their folder or a worktree of theirs), never ours:
 // moving it with update-ref would leave their files behind it, and their next commit would undo the change.
 function checkedOutAt(repo, branch) {
-  const ours = resolve(join(home, "trees")).replace(/\\/g, "/").toLowerCase() + "/";
+  const ours = realPath(join(home, "trees")) + "/";
   let list = "";
   try { list = tgit(repo, ["worktree", "list", "--porcelain"]); } catch { return null; }
   for (const block of list.split(/\r?\n\r?\n/)) {
     const path = /^worktree (.+)$/m.exec(block)?.[1];
-    if (path && /^branch (.+)$/m.exec(block)?.[1] === `refs/heads/${branch}` && !(resolve(path).replace(/\\/g, "/").toLowerCase() + "/").startsWith(ours)) return path;
+    if (path && /^branch (.+)$/m.exec(block)?.[1] === `refs/heads/${branch}` && !(realPath(path) + "/").startsWith(ours)) return path;
   }
   return null;
 }
