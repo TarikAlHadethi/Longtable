@@ -1,6 +1,6 @@
 // A message with a file attached (5 Dec 2026, on a live table: "what ab this" with a document got no answer). The
 // listener used to see only the words; now a message with a file always reaches it, and it sees each file by name,
-// on the message it decides about and on earlier ones.
+// on the message it decides about and on earlier ones. And a follow-up hours later is still handed the files of its chat.
 // Played with a stand-in connection; no real AI.
 //
 //   node tests/db/files-are-heard.mjs
@@ -67,6 +67,17 @@ try {
   const line = (after?.history || []).find((h) => /attached/.test(h.body));
   check("and on an earlier message", line?.body === "lol [attached: Notes for the team.txt]", after?.history);
   check("a message without a file is handed as it was", after?.question === "what ab this one? the notes", after?.question);
+  // Hours later the AI is still handed what people sent in the chat (it used to get only the last two hours), and a
+  // file sent again is handed once.
+  sql(`update public.messages set created_at = created_at - interval '4 hours' where table_id = '${table}'`);
+  const later = await said("ok now make the guide from the notes");
+  const notes = (c) => (c?.attachments || []).filter((a) => a.name === "Notes for the team.txt").length;
+  check("hours later the AI is still handed the file sent in its chat", notes(later) === 1, later?.attachments);
+  const again = await said("here they are again", doc);
+  check("a file sent twice is handed once", notes(again) === 1, again?.attachments);
+  sql(`update public.messages set created_at = created_at - interval '8 days' where table_id = '${table}'`);
+  const old = await said("anything from last week?");
+  check("a file from over a week ago is not handed", notes(old) === 0, old?.attachments);
   const stored = sql(`select body from public.messages where table_id = '${table}' and meta ? 'files' limit 1`);
   check("the message itself is unchanged", stored === "lol", stored);
   clearInterval(pulse);

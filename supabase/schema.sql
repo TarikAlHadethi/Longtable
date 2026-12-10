@@ -4609,13 +4609,24 @@ begin
                    where rm.question_id = q.id and rm.member_id <> c.member_id and mem.removed_at is null
                      and exists (select 1 from public.connections sc where sc.member_id = rm.member_id and sc.revoked_at is null
                                    and sc.open_paths and sc.share_paths)),
-    -- What was attached to the message being answered, and to the few before it in the same chat.
+    -- What people sent in this chat over the last week (the newest twelve, a file sent again counted once), and what the
+    -- AIs made in it over the last two hours: a follow-up hours later still has the slides it is about.
     'attachments', (select coalesce(jsonb_agg(x order by x.created_at), '[]'::jsonb) from (
-                      select a.id, a.name, a.mime, a.size, a.kind, a.path, l.url, a.created_at, mem.display_name as "from"
-                        from public.attachments a join public.attachment_links l on l.attachment_id = a.id
-                        join public.messages am on am.id = a.message_id join public.members mem on mem.id = a.member_id
-                       where am.chat_id = j.chat_id and am.created_at <= q.created_at and am.created_at > q.created_at - interval '2 hours'
-                       order by a.created_at desc limit 8) x),
+                      (select p.* from (
+                         select distinct on (a.name, a.size) a.id, a.name, a.mime, a.size, a.kind, a.path, l.url, a.created_at, mem.display_name as "from"
+                           from public.attachments a join public.attachment_links l on l.attachment_id = a.id
+                           join public.messages am on am.id = a.message_id join public.members mem on mem.id = a.member_id
+                          where am.chat_id = j.chat_id and am.created_at <= q.created_at and not am.by_ai
+                            and am.created_at > q.created_at - interval '7 days'
+                          order by a.name, a.size, a.created_at desc) p
+                        order by p.created_at desc limit 12)
+                      union all
+                      (select a.id, a.name, a.mime, a.size, a.kind, a.path, l.url, a.created_at, mem.display_name as "from"
+                         from public.attachments a join public.attachment_links l on l.attachment_id = a.id
+                         join public.messages am on am.id = a.message_id join public.members mem on mem.id = a.member_id
+                        where am.chat_id = j.chat_id and am.created_at <= q.created_at and am.by_ai
+                          and am.created_at > q.created_at - interval '2 hours'
+                        order by a.created_at desc limit 4)) x),
     -- A message with a "/name" in it (at its start or as a word of its own) runs one of the asker's own AI's commands. Its name, and what it is for only to
     -- the asker's own AI (or for a command every Claude has built in): someone's own commands stay theirs.
     'command', (select jsonb_build_object('name', cmd ->> 'name', 'mine', q.member_id = c.member_id)
