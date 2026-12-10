@@ -749,15 +749,16 @@
 .typing { position: absolute; left: 40px; bottom: -2px; height: 22px; display: flex; align-items: flex-end; overflow: hidden; }
 .typer {
   display: flex; align-items: flex-end; gap: 2.5px; width: 17px; height: 16px; margin-right: 7px; flex: none;
-  animation: typer-in 0.46s cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
-  transition: width 0.34s var(--ease-out), margin 0.34s var(--ease-out), transform 0.3s ease-in, opacity 0.3s ease-in;
+  animation: typer-in 0.34s cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
+  /* Leaving, it sinks straight down first; only then does its place close and the rest slide over. */
+  transition: width 0.28s var(--ease-out) 0.2s, margin 0.28s var(--ease-out) 0.2s, transform 0.2s ease-in, opacity 0.2s ease-in;
 }
 .typer i {
   width: 4px; height: 100%; border-radius: 2px; background: var(--bubble-dot); transform-origin: 50% 100%;
-  animation: typer-bar 0.9s ease-in-out infinite alternate;
+  animation: typer-bar 0.5s ease-in-out infinite alternate;
 }
-.typer i:nth-child(2) { animation-duration: 0.7s; animation-delay: -0.35s; }
-.typer i:nth-child(3) { animation-duration: 1.05s; animation-delay: -0.6s; }
+.typer i:nth-child(2) { animation-duration: 0.4s; animation-delay: -0.2s; }
+.typer i:nth-child(3) { animation-duration: 0.6s; animation-delay: -0.35s; }
 .typerOut { width: 0; margin-right: 0; transform: translateY(120%); opacity: 0; }
 @keyframes typer-in { from { transform: translateY(120%); } to { transform: none; } }
 @keyframes typer-bar { from { transform: scaleY(0.28); } to { transform: scaleY(1); } }

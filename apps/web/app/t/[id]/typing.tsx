@@ -8,7 +8,7 @@ export type Typer = { who: string; since: number };
 
 // Whoever else is typing in this chat, just above the box: three bars each in the colour of their own bubbles, bouncing
 // one by one. They rise into view from behind the box's edge, side by side in the order people started; someone who
-// stops sinks away and the rest slide left into the place. Nobody sees their own, and with nobody typing nothing is drawn.
+// stops sinks straight down, and then the rest slide left into the place. Nobody sees their own, and with nobody typing nothing is drawn.
 export function TypingBars({ typers, members }: { typers: Typer[]; members: Member[] }) {
   const [shown, setShown] = useState<(Typer & { out?: boolean })[]>([]);
   useEffect(() => {
@@ -23,7 +23,7 @@ export function TypingBars({ typers, members }: { typers: Typer[]; members: Memb
   // One that has sunk away is taken out of the page.
   useEffect(() => {
     if (!shown.some((s) => s.out)) return;
-    const t = setTimeout(() => setShown((prev) => prev.filter((s) => !s.out)), 420);
+    const t = setTimeout(() => setShown((prev) => prev.filter((s) => !s.out)), 560);
     return () => clearTimeout(t);
   }, [shown]);
   if (!shown.length) return null;
