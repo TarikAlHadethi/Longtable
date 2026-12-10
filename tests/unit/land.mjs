@@ -12,7 +12,7 @@ import { join } from "node:path";
 const scratch = mkdtempSync(join(tmpdir(), "longtable-land-"));
 process.env.LONGTABLE_HOME = join(scratch, "home");
 mkdirSync(process.env.LONGTABLE_HOME, { recursive: true });
-const { changedSoFar, fileAddress: fileAddressOf, fileFolder, folderChanges, folderState, freshCopy, ownFolder, landTree, neverCommit, openTree, openWork, landWork, safeBranch, workBranch, openBranch, refreshBranch, undoCommit, tidyTrees } = await import("../../packages/connect/src/repo.mjs");
+const { changedSoFar, closeTree, fileAddress: fileAddressOf, fileFolder, folderChanges, folderState, freshCopy, ownFolder, landTree, neverCommit, openTree, openWork, landWork, safeBranch, workBranch, openBranch, refreshBranch, undoCommit, tidyTrees } = await import("../../packages/connect/src/repo.mjs");
 
 const results = {};
 const check = (name, ok, detail) => { results[name] = ok ? "pass" : `FAIL ${typeof detail === "string" ? detail : JSON.stringify(detail ?? "")}`.slice(0, 500); };
@@ -262,6 +262,7 @@ try {
     edit(other, 11, "Sam's line"); git(other, "commit", "-qam", "sam"); git(other, "push", "-q", "origin", "HEAD:longtable/full-1");
     edit(t1.dir, 0, "Maya's line");
     const l1 = landTree(t1, "longtable/full-1", "Maya's part", "Maya");
+    closeTree(t1);
     const both = show(r, "longtable/full-1:a.txt") || "";
     check("full mode: a part landing after another on the same branch is put together with it", l1?.pushed && !l1.apart && both.includes("Maya's line") && both.includes("Sam's line"), { l1, both: both.slice(0, 120) });
     check("full mode: the person's own folder is left as it was", git(mine, "status", "--porcelain") === "" && !readFileSync(join(mine, "a.txt"), "utf8").includes("Maya's line"));
@@ -270,6 +271,7 @@ try {
     git(other, "pull", "-q", "--no-rebase", "origin", "longtable/full-1"); edit(other, 5, "Sam again"); git(other, "commit", "-qam", "sam2"); git(other, "push", "-q", "origin", "HEAD:longtable/full-1");
     edit(t2.dir, 5, "Maya again");
     const l2 = landTree(t2, "longtable/full-1", "Maya's second part", "Maya");
+    closeTree(t2);
     check("full mode: parts touching the same lines land side by side, never over each other", l2?.pushed && l2.apart && l2.branch === "longtable/full-1-maya"
       && (show(r, "longtable/full-1:a.txt") || "").includes("Sam again") && (show(r, "longtable/full-1-maya:a.txt") || "").includes("Maya again"), l2);
     check("full mode: nothing ever reaches the default branch", !(show(r, "main:a.txt") || "").includes("Maya"));
@@ -291,6 +293,7 @@ try {
     check("full mode starts from where the table reads the code, not from origin", readFileSync(join(u.dir, "a.txt"), "utf8").startsWith("our real code"));
     writeFileSync(join(u.dir, "a.txt"), "our real code, changed" + NL);
     const lu = landTree(u, "longtable/fix-1", "A change", "Maya");
+    closeTree(u);
     check("full mode pushes only to where the table reads the code", lu?.pushed && (show(ours, "longtable/fix-1:a.txt") || "").includes("changed") && show(theirs, "longtable/fix-1:a.txt") === null, lu);
     // The table reads the code from the person's own folder: the work stays there, and nothing is pushed anywhere.
     const seatLocal = { table_id: "33333333-3333-4333-8333-333333333333", folder: mine, source: fileAddressOf(mine) };
@@ -298,6 +301,7 @@ try {
     check("full mode on the person's own folder starts from what they have checked out, not from origin", readFileSync(join(l.dir, "a.txt"), "utf8").startsWith("our real code"));
     writeFileSync(join(l.dir, "a.txt"), "changed here" + NL);
     const ll = landTree(l, "longtable/fix-2", "A local change", "Maya");
+    closeTree(l);
     check("full mode on the person's own folder keeps the work there as a branch and pushes nowhere", ll?.pushed && git(mine, "show", "longtable/fix-2:a.txt").includes("changed here")
       && show(theirs, "longtable/fix-2:a.txt") === null && show(ours, "longtable/fix-2:a.txt") === null, ll);
     check("the client's repository never receives anything", branches(theirs).every((b) => !b.startsWith("longtable/")), branches(theirs));

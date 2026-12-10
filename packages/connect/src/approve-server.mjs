@@ -214,15 +214,19 @@ export async function attachFile(name, content) {
 // A PDF of a page in the folder it works in, printed by the computer's own Chrome or Edge with no window and a
 // profile of its own (never the person's): the one thing a run that cannot run commands needs to hand over a PDF.
 const PDF_ABOUT = "Make a PDF, printed as a browser prints it (colours kept, no headers or footers): give `html`, a whole HTML page you write (a guide, a report, a handout's page), with `name` for the file, or `path`, an HTML or SVG file in the folder you work in. Returns the PDF's path; put it on your answer with share_file. It checks the page as it prints: when it says text is cut off or the page was shrunk to fit, fix the page and make the PDF again before sharing it.";
-export function findBrowser(env = process.env, exists = (p) => { try { return statSync(p).isFile(); } catch { return false; } }) {
+// Every Chrome-family browser on the computer, in order. One that is mid-update (Edge keeps its files in a version
+// folder that is missing while it updates) starts and exits at once, so printing goes on to the next.
+export function findBrowser(env = process.env, exists) { return findBrowsers(env, exists)[0] || null; }
+export function findBrowsers(env = process.env, exists = (p) => { try { return statSync(p).isFile(); } catch { return false; } }) {
   const list = process.platform === "win32"
     ? [join(env["ProgramFiles(x86)"] || "C:\\Program Files (x86)", "Microsoft", "Edge", "Application", "msedge.exe"), join(env.ProgramFiles || "C:\\Program Files", "Microsoft", "Edge", "Application", "msedge.exe"),
       join(env.ProgramFiles || "C:\\Program Files", "Google", "Chrome", "Application", "chrome.exe"), join(env["ProgramFiles(x86)"] || "C:\\Program Files (x86)", "Google", "Chrome", "Application", "chrome.exe"),
-      join(env.LOCALAPPDATA || "", "Google", "Chrome", "Application", "chrome.exe")]
+      join(env.LOCALAPPDATA || "", "Google", "Chrome", "Application", "chrome.exe"),
+      join(env.ProgramFiles || "C:\\Program Files", "BraveSoftware", "Brave-Browser", "Application", "brave.exe"), join(env.LOCALAPPDATA || "", "BraveSoftware", "Brave-Browser", "Application", "brave.exe")]
     : process.platform === "darwin"
       ? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "/Applications/Chromium.app/Contents/MacOS/Chromium"]
       : ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/microsoft-edge", "/snap/bin/chromium"];
-  return list.find(exists) || null;
+  return [...new Set(list)].filter(exists);
 }
 function insideRoots(real) {
   const fold = (p) => (process.platform === "win32" ? p.toLowerCase() : p);
@@ -245,13 +249,14 @@ export async function makePdf(path, html = null, name = null) {
   if (!insideRoots(real) || /[\\/]\.longtable-yours([\\/]|$)/.test(real)) return "Only a file in the folder you work in can be made into a PDF.";
   const out = process.env.LT_OUT;
   if (!out) return "PDFs cannot be made in this run. Say so instead.";
-  const browser = findBrowser();
-  if (!browser) return "This computer has no Chrome or Edge to print a PDF with. Say so instead.";
+  const browsers = findBrowsers();
+  if (!browsers.length) return "This computer has no Chrome or Edge to print a PDF with. Say so instead.";
   mkdirSync(out, { recursive: true });
   const pdf = join(out, basename(real).replace(/\.(html?|svg)$/i, "") + ".pdf");
+  let checked = null, why = "";
+  for (const browser of browsers) {
   const profile = join(out, `.profile-${randomUUID()}`);
   // Printed and checked (print.mjs); if the browser cannot be spoken to, printed the plain way, unchecked.
-  let checked = null, why = "";
   try {
     checked = await printPage(browser, pathToFileURL(real).href, profile);
     writeFileSync(pdf, checked.pdf);
@@ -264,6 +269,11 @@ export async function makePdf(path, html = null, name = null) {
     why = String(r.error?.message || r.stderr || "").slice(0, 300);
   }
   for (let i = 0; i < 5; i++) { try { rmSync(profile, { recursive: true, force: true }); break; } catch { await new Promise((r) => setTimeout(r, 300)); } }
+  let printed = false;
+  try { printed = statSync(pdf).size > 0; } catch {}
+  if (printed) break;
+  process.stderr.write(`make_pdf: ${basename(browser)} could not print${why ? `: ${why}` : ""}; trying the next browser\n`);
+  }
   let made = false;
   try { made = statSync(pdf).size > 0; } catch {}
   if (!made) {

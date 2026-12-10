@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join, resolve, sep } from "node:path";
 import { home, loadSecret, log } from "./store.mjs";
+import { withPoppler } from "./documents.mjs";
 import { below } from "./procs.mjs";
 
 // A command that can leave a program running after it returns.
@@ -203,6 +204,8 @@ const asRule = (p) => "//" + resolve(p).split(sep).join("/").replace(/^([A-Za-z]
 export function lockedRules(remembers) {
   const deny = [];
   for (const p of SECRET_PATHS) deny.push(`Read(${p})`, `Edit(${p})`, `Write(${p})`);
+  // A checkout's git files are never the AI's to change: what it changes is committed by the connection itself.
+  deny.push("Edit(**/.git)", "Write(**/.git)", "Edit(**/.git/**)", "Write(**/.git/**)");
   deny.push(`Edit(${asRule(remembers)})`, `Write(${asRule(remembers)})`, "Bash", "PowerShell", "WebFetch", "WebSearch");
   return { disableAllHooks: true, permissions: { deny } };
 }
@@ -283,7 +286,7 @@ function askOnce({ remembers = null, claude, cwd, prompt, system, schema, model,
   for (const d of addDirs) args.push("--add-dir", d);
   return new Promise((resolve, reject) => {
     const started = Date.now();
-    const child = spawn(claude, args, { cwd, env: full ? fullEnv(token, full.folder ? { hooksOff: false, pushTo: full.pushTo === undefined ? [] : full.pushTo } : {}) : { ...childEnv(token, apiKey), ...(remembers ? { CLAUDE_CONFIG_DIR: remembers } : {}) }, windowsHide: true,
+    const child = spawn(claude, args, { cwd, env: withPoppler(full ? fullEnv(token, full.folder ? { hooksOff: false, pushTo: full.pushTo === undefined ? [] : full.pushTo } : {}) : { ...childEnv(token, apiKey), ...(remembers ? { CLAUDE_CONFIG_DIR: remembers } : {}) }), windowsHide: true,
       // On Mac and Linux a full run leads its own process group, so what it starts can still be found after it is gone.
       detached: !!full && process.platform !== "win32" });
     keepTrack(child);

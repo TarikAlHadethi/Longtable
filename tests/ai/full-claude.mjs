@@ -113,7 +113,9 @@ try {
   const branchesNow = () => git(scratch, "--git-dir", remote, "branch", "--list").split(/\r?\n/).map((b) => b.replace(/^[* ]+/, "")).filter(Boolean);
   check("the change is in her own folder, as at home", /farewell/.test(readFileSync(join(project, "greet.js"), "utf8")) && /greet\.js/.test(git(project, "status", "--porcelain")), git(project, "status", "--porcelain"));
   check("nothing was committed or pushed for her", !/farewell/.test(git(project, "show", "HEAD:greet.js")) && !branchesNow().some((b) => b.startsWith("longtable/")), branchesNow());
-  check("no worktree was made", !git(project, "worktree", "list").includes("trees"), git(project, "worktree", "list"));
+  // Longtable's own kept checkouts (one per project, for teammates' requests) are worktrees of her repository; her own
+  // request ran in her folder and made none of its own.
+  check("her request made no worktree of its own", !git(project, "worktree", "list").split(/\r?\n/).slice(1).some((l) => !/[\\/]trees[\\/][0-9a-f]{16}[\\/](work|read)\b/.test(l)), git(project, "worktree", "list"));
 
   // Her next request carries on the same session, as at home: what it ran last time is still there. The command's
   // output is only in the session (she asks it not to say it), so only a session that carried on can answer.

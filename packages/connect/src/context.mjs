@@ -33,10 +33,18 @@ export function remembers(seat, cwd, jobId) {
     const folder = seat.folder || fileFolder(seat.source);
     if (folder) {
       const from = join(claudeHome(), "projects", memorySlug(folder), "memory");
-      const to = join(dir, "projects", memorySlug(cwd), "memory");
       let names = [];
       try { names = readdirSync(from).filter((f) => f.endsWith(".md")).slice(0, 400); } catch {}
-      if (names.length) { mkdirSync(to, { recursive: true }); for (const f of names) link(join(from, f), join(to, f)); }
+      // Under the folder the run starts in, and under their own folder too: Claude Code keeps a git worktree's memory
+      // with its main repository's, and the checkout a job runs in is a worktree of their repository.
+      for (const at of new Set([memorySlug(cwd), memorySlug(folder)])) {
+        if (!names.length) break;
+        const to = join(dir, "projects", at, "memory");
+        mkdirSync(to, { recursive: true });
+        const was = linked;
+        for (const f of names) link(join(from, f), join(to, f));
+        if (at !== memorySlug(cwd)) linked = was;
+      }
     }
     return { dir, linked };
   } catch (e) {

@@ -12,7 +12,7 @@ export const elapsed = (mins: number) => (mins < 60 ? `${mins} min` : `${Math.fl
 // What the AIs are working on, and what they finished: one entry for each piece of work, its title first. It is only
 // in the room while there is something in it. Clear takes away what is finished, for you alone; when that leaves
 // nothing, the panel goes too.
-export function WorkPanel({ review = [], onReview, tasks, jobs, members, aiWord, open, onOpenChat, onClear, onStop, repo = null }: {
+export function WorkPanel({ review = [], onReview, tasks, jobs, members, aiWord, open, onOpenChat, onClear, onStop, onKeep, repo = null }: {
   // The table's repository: a branch on GitHub gets a link to open a pull request.
   repo?: string | null;
   // Clients whose own copies have changes waiting for the team's answer.
@@ -26,6 +26,8 @@ export function WorkPanel({ review = [], onReview, tasks, jobs, members, aiWord,
   onOpenChat: (chatId: string) => void;
   onClear: () => void;
   onStop: (jobId: string) => void;
+  // Puts a finished task's branch into the project's main branch.
+  onKeep?: (taskId: string) => void;
 }) {
   const running = tasks.filter((t) => t.status === "working");
   const past = tasks.filter((t) => t.status !== "working");
@@ -90,6 +92,17 @@ export function WorkPanel({ review = [], onReview, tasks, jobs, members, aiWord,
                 : t.result && t.result.startsWith("changed ") ? <>On {landedBranch(t.result, t.branch)}{githubBase(repo) && !onlyLocal(t.result) && <> · <a href={`${githubBase(repo)}/compare/${landedBranch(t.result, t.branch).split("/").map(encodeURIComponent).join("/")}?expand=1`} target="_blank" rel="noreferrer" className={s.prLink} data-testid="open-pr">Open a pull request</a></>}</>
                 : "Done, nothing changed"}
             </div>
+            {/* Work on a branch can be kept into the project's main branch: by itself where the table says so, else here. */}
+            {onKeep && t.status === "done" && t.result?.startsWith("changed ") && !/ folder$/.test(t.result) && (
+              <div className={s.keep} data-testid="work-keep" data-kept={t.kept ?? ""}>
+                {t.kept === "kept" ? <span className={s.kept}>Kept in {String(t.kept_note || "main").split(" @ ")[0]}</span>
+                  : t.kept === "keeping" ? <span className={s.keeping}>Keeping it</span>
+                  : <>
+                    {(t.kept === "clash" || t.kept === "failed") && <span className={s.keepWhy}>{t.kept === "clash" ? "It changed the same lines as main, so it was not kept." : t.kept_note || "It could not be kept."}</span>}
+                    <button type="button" className={s.keepIt} onClick={() => onKeep(t.id)}>{t.kept ? "Try again" : "Keep it"}</button>
+                  </>}
+              </div>
+            )}
             <div className={s.when}><Time iso={t.finished_at ?? t.created_at} style="stamp" /></div>
           </div>
         ))}

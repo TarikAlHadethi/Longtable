@@ -10,7 +10,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { alwaysRules, describe, findBrowser, ruleFor, SHOW_MAX, whyOf } from "../../packages/connect/src/approve-server.mjs";
+import { alwaysRules, describe, findBrowser, findBrowsers, ruleFor, SHOW_MAX, whyOf } from "../../packages/connect/src/approve-server.mjs";
 import { printProblems, printScale } from "../../packages/connect/src/print.mjs";
 
 const results = {};
@@ -174,6 +174,12 @@ const lockedAsk = await exchange("ask", { question: "x", options: [{ label: "a" 
 check("a locked run cannot ask its person anything", /Not in this run/.test(lockedAsk), lockedAsk);
 const noPage = await exchange("make_pdf", { path: join(dir, "elsewhere.txt") }, locked, "make_pdf");
 check("make_pdf takes no file from outside its folder", /Only an HTML|Only a file in the folder/.test(noPage), noPage);
+// Every browser is offered in order, so one mid-update (Edge without its version folder starts and exits at once)
+// is passed over for the next.
+if (process.platform === "win32") {
+  const all = findBrowsers({ ProgramFiles: "C:\\PF", "ProgramFiles(x86)": "C:\\PF86", LOCALAPPDATA: "C:\\LA" }, (p) => /msedge|chrome\.exe|brave/.test(p));
+  check("make_pdf has every browser to try, Edge first and the rest after", all.length >= 3 && /msedge/.test(all[0]) && all.some((b) => /chrome\.exe/.test(b)) && all.some((b) => /brave/.test(b)), all);
+}
 if (findBrowser()) {
   uploaded = null;
   const made = await exchange("make_pdf", { html: "<h1>Study guide</h1><p>Week one.</p>", name: "Study guide" }, locked, "make_pdf");

@@ -70,6 +70,11 @@ export default function Privacy() {
           Your Claude or Codex runs on your account with Anthropic or OpenAI, under their terms and privacy policies. What your AI reads for a
           job is sent to that provider the same way it is when you use it yourself. Longtable never sees your sign-in to them.
         </p>
+        <p style={p}>
+          On your computer, Longtable keeps one copy of each project&apos;s code for the AIs to work in, the files people attach (for a week
+          after they were last used) and the PDF tools it may fetch to read them. It tidies them by itself and stays under 10 GB unless you
+          set another limit. Disconnecting removes them.
+        </p>
       </Section>
 
       <Section title="When something breaks">

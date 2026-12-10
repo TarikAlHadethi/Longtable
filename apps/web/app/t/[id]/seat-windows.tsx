@@ -112,6 +112,9 @@ export function AiWindow({ tableId, me, person, conn, commands, on, busy, onSpee
             {conn.limits?.reads && conn.kind === "claude" && <div className={s.fact}><span>{mine ? "Your" : "Their"} folder</span>
               <b>{conn.limits.reads.folder ?? "None: connected from somewhere else"}</b></div>}
             {/* The common tools its Claude found on that computer, so a missing one is seen before a request needs it. */}
+            {/* The room Longtable takes on that computer; it keeps itself under the budget (`longtable storage` changes it). */}
+            {mine && typeof conn.limits?.storage?.used === "number" && <div className={s.fact} data-testid="ai-storage"><span>Room it takes</span>
+              <b>{conn.limits.storage.used >= 1024 ? `${(conn.limits.storage.used / 1024).toFixed(1)} GB` : `${conn.limits.storage.used} MB`} of {Math.round(conn.limits.storage.budget / 1024)} GB here</b></div>}
             {Array.isArray(conn.limits?.tools) && conn.kind === "claude" && <div className={s.fact} data-testid="ai-tools"><span>Tools it found</span>
               <b>{conn.limits.tools.length ? conn.limits.tools.map((t) => t === "node" ? "Node" : t === "npm" ? "npm" : t === "git" ? "git" : t.charAt(0).toUpperCase() + t.slice(1)).join(", ") : "None"}</b></div>}
             {mine && live && <div className={s.fact}><span>Its own commands</span><b>{commands.length || "None"}</b></div>}

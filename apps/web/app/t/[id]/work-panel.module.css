@@ -28,3 +28,11 @@
 
 @keyframes wp-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
 @keyframes wp-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* Keeping finished work: one quiet action under the result, and its outcome in the same place. */
+.keep { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 14px; margin-top: 2px; }
+.keepIt { border: 0; background: none; padding: 0; font: inherit; color: var(--link); cursor: pointer; }
+.keepIt:hover { text-decoration: underline; }
+.kept { color: var(--sage); }
+.keeping { color: var(--muted); }
+.keepWhy { color: var(--muted); flex-basis: 100%; }

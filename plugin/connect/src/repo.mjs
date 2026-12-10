@@ -1,8 +1,9 @@
 // The connection's own clean copy of the team's code: the latest main, never the person's work folder.
 
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { createHash } from "node:crypto";
+import { constants as FS, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { home, log } from "./store.mjs";
 
@@ -223,6 +224,9 @@ export function forgetCopies(tableIds, folders = []) {
     for (const place of ["copies", "work", "look", "trees"]) gone(join(home, place, safe));
   }
   gone(join(home, "pointed"));
+  // Disconnecting leaves every table on this computer: the shared checkouts and clones, and the files fetched for jobs,
+  // go too. The checkouts are worktrees of the person's own repositories, pruned there just below.
+  for (const place of ["trees", "repos", join("media", "files")]) gone(join(home, place));
   // The person's own repositories forget the worktrees full Claude Code made in them, now their folders are gone.
   for (const f of folders) { try { if (existsSync(join(f, ".git"))) execFileSync("git", ["-C", f, "worktree", "prune"], { windowsHide: true, stdio: "ignore" }); } catch {} }
 }
@@ -451,13 +455,7 @@ export function landWork(tableId, work, branch, message, who) {
   return { files, commit: commit.slice(0, 7), pushed: false, branch };
 }
 
-// ---- Full Claude Code: a git worktree of the person's own repository ----
-//
-// When a person runs their AI at the table as their full Claude Code, it works the way Claude Code's own --worktree
-// does: a second checkout of their repository, on the task's branch, in a folder of the connection's. Their own
-// working folder is never touched. When the folder they connected from is not a git repository, the connection's
-// clean copy is the repository instead. Files their repository lists in .worktreeinclude (Claude Code's own list of
-// untracked files a worktree needs) are copied in, as Claude Code does.
+// ---- The person's own folder and repository ----
 
 const tgit = (cwd, args) => execFileSync("git", ["-c", "core.quotePath=false", ...args], { cwd, env: quiet, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], timeout: 120000 }).toString().trim();
 
@@ -543,31 +541,392 @@ function copyIncluded(repo, dir) {
   return n;
 }
 
-// Opens (or reopens) the worktree for a job. `branch` is the task's branch for work, or the branch to read for a
-// review; with no branch it reads the default one. Work on a branch that already exists picks up where it left off.
-// A job that only reads gets a worktree of its own (`job`), removed when it ends, so two jobs never share one.
-// The working copies Longtable made in a person's own repository (under ~/.longtable/trees), tidied when no job runs.
-// One with changes not committed is never touched. A clean one whose branch holds nothing of its own (every commit on
-// it is on another branch or remote too) goes, branch and all: there is nothing to lose. A clean one whose branch does
-// hold work loses only its folder, once it has been quiet for a week; the branch and its commits stay, and a follow-up
-// lays a fresh folder. The person's own worktrees are never looked at.
-export function tidyTrees(repos, { quietDays = 7 } = {}) {
-  // Compared by real path: git names a worktree by its real path, and the same folder can be reached another way (a
-  // Mac's /var is /private/var; Windows can name a folder by its short name).
+// ---- Checkouts: one per project on this computer, kept and moved, never copied again ----
+//
+// Every job that reads or changes the team's code works in a git worktree: a second checkout that shares the history
+// of a repository already here, the way Claude Code's own --worktree, Codex and Cursor give an AI a place to work.
+// The repository is the person's own (the folder they connected from) when it is one; else one clone of the project
+// that every table on it shares (`~/.longtable/repos`), which has no history beyond what it needs and leaves out files
+// over 20 MB that are not needed (see sparse below).
+// A project has one checkout for work and one for reading, kept between jobs: the next job moves it to its version
+// with git, which writes only the files that differ. A third is made only while both are busy (two jobs at once), and
+// goes when that job ends. Checkouts sit at a detached commit, so no branch is ever "checked out" by us and nothing
+// of the person's own is ever held; the task's branch is written only when work lands.
+// After an AI has been in a checkout, the connection's own git never trusts anything inside it: the checkout's .git
+// file is written again from the repository's side and git is always pointed at both places outright, with no hooks.
+
+const LARGE = 20 * 1024 * 1024;
+const BUSY = new Map();
+const projectKey = (repo) => createHash("sha256").update(resolve(repo).replace(/[\\/]+$/, "").toLowerCase()).digest("hex").slice(0, 16);
+const noHooks = () => { const d = join(home, "no-hooks"); mkdirSync(d, { recursive: true }); return d; };
+
+// One clone per project shared by every table on it: bare, with file contents over 20 MB left at the source until
+// something needs them. Kept up to date by the fetches that read a branch's tip.
+export function sharedClone(source) {
+  const dir = join(home, "repos", `${createHash("sha256").update(addressKey(source) || String(source)).digest("hex").slice(0, 16)}.git`);
+  if (!existsSync(join(dir, "HEAD"))) {
+    mkdirSync(join(home, "repos"), { recursive: true });
+    rmSync(dir, { recursive: true, force: true });
+    git(["clone", "--quiet", "--bare", "--no-tags", `--filter=blob:limit=${LARGE}`, "-c", "core.symlinks=false", source, dir]);
+    // Each checkout keeps its own list of files to leave out.
+    git(["--git-dir", dir, "config", "extensions.worktreeConfig", "true"]);
+  } else {
+    git(["--git-dir", dir, "remote", "set-url", "origin", source]);
+  }
+  return dir;
+}
+
+// The repository's own folder of git data (where worktrees are listed), whatever kind of repository it is.
+function commonDir(repo) {
+  return resolve(repo, tgit(repo, ["rev-parse", "--git-common-dir"]));
+}
+// The worktree's own git folder, found from the repository's side (never by reading the checkout's .git file, which an
+// AI may have written).
+function gitDirOf(common, dir) {
+  const want = resolve(dir).replace(/\\/g, "/").toLowerCase();
+  let names = [];
+  try { names = readdirSync(join(common, "worktrees")); } catch { return null; }
+  for (const n of names) {
+    try {
+      const at = readFileSync(join(common, "worktrees", n, "gitdir"), "utf8").trim().replace(/[\\/]\.git$/, "");
+      if (resolve(at).replace(/\\/g, "/").toLowerCase() === want) return join(common, "worktrees", n);
+    } catch {}
+  }
+  return null;
+}
+// Git for a checkout, pointed outright at its git folder and its files: nothing written inside the checkout (a .git
+// file, a hooks folder, a config) changes what it runs.
+function wt(tree, args, env = {}) {
+  // Long paths on: Windows otherwise refuses a file deeper than 260 characters, which large projects have.
+  return execFileSync("git", ["-c", "core.quotePath=false", "-c", `core.hooksPath=${noHooks()}`, "-c", "core.fsmonitor=false", "-c", "core.longpaths=true",
+    "--git-dir", tree.gitDir, "--work-tree", tree.dir, ...args],
+  { cwd: tree.dir, env: { ...quiet, ...env }, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], timeout: 10 * 60 * 1000, maxBuffer: 256 * 1024 * 1024 }).toString().trim();
+}
+// Where a branch is checked out in the person's own repository (their folder or a worktree of theirs), never ours:
+// moving it with update-ref would leave their files behind it, and their next commit would undo the change.
+function checkedOutAt(repo, branch) {
+  const ours = resolve(join(home, "trees")).replace(/\\/g, "/").toLowerCase() + "/";
+  let list = "";
+  try { list = tgit(repo, ["worktree", "list", "--porcelain"]); } catch { return null; }
+  for (const block of list.split(/\r?\n\r?\n/)) {
+    const path = /^worktree (.+)$/m.exec(block)?.[1];
+    if (path && /^branch (.+)$/m.exec(block)?.[1] === `refs/heads/${branch}` && !(resolve(path).replace(/\\/g, "/").toLowerCase() + "/").startsWith(ours)) return path;
+  }
+  return null;
+}
+
+// The checkout's .git file put back as git wrote it, whatever is there now.
+function resetGitFile(tree) {
+  const at = join(tree.dir, ".git");
+  const want = `gitdir: ${tree.gitDir.replace(/\\/g, "/")}\n`;
+  try { if (statSync(at).isFile() && readFileSync(at, "utf8") === want) return; } catch {}
+  // Removed first: Windows will not write over the hidden file git leaves there.
+  rmSync(at, { recursive: true, force: true });
+  writeFileSync(at, want);
+}
+
+// Which checkout of a project a job gets: the kept one for its kind when free, else one of its own for this job.
+function takeSlot(key, kind) {
+  const busy = BUSY.get(key) || new Set();
+  BUSY.set(key, busy);
+  let name = kind;
+  for (let n = 2; busy.has(name); n++) name = `${kind}-${n}`;
+  busy.add(name);
+  return name;
+}
+function giveSlot(key, name) { BUSY.get(key)?.delete(name); }
+export const slotsInUse = () => [...BUSY.values()].reduce((n, s) => n + s.size, 0);
+
+// The paths to leave out of a shared clone's checkout: files over 20 MB, which the clone does not hold, found
+// without fetching them.
+const LEFT_OUT = new Map();
+function largeLeftOut(repo, commit) {
+  const memo = `${repo}:${commit}`;
+  if (!LEFT_OUT.has(memo)) { if (LEFT_OUT.size > 200) LEFT_OUT.clear(); LEFT_OUT.set(memo, findLargeLeftOut(repo, commit)); }
+  return LEFT_OUT.get(memo);
+}
+function findLargeLeftOut(repo, commit) {
+  let missing;
+  try { missing = new Set(tgit(repo, ["rev-list", "--objects", "--missing=print", commit]).split(/\r?\n/).filter((l) => l.startsWith("?")).map((l) => l.slice(1))); } catch { return []; }
+  if (!missing.size) return [];
+  const out = [];
+  for (const line of tgit(repo, ["ls-tree", "-r", "-z", commit]).split("\0")) {
+    const m = /^\d+ blob ([0-9a-f]+)\t(.+)$/.exec(line);
+    if (m && missing.has(m[1])) out.push(m[2]);
+  }
+  return out;
+}
+
+// The name of the branch a job reads when it reads the default one: as the table's repository calls it.
+const DEFAULT_NAMES = new Map();
+function defaultName(repo, local, shared, url) {
+  try {
+    if (local || shared) { const n = tgit(repo, ["symbolic-ref", "--short", "HEAD"]); return n || "main"; }
+    if (!DEFAULT_NAMES.has(url)) DEFAULT_NAMES.set(url, (/ref: refs\/heads\/(\S+)\s+HEAD/.exec(tgit(repo, ["ls-remote", "--symref", url, "HEAD"])) || [])[1] || "main");
+    return DEFAULT_NAMES.get(url);
+  } catch { return "main"; }
+}
+
+// Copy-on-write: on a disk that can clone files (APFS on a Mac, btrfs or XFS on Linux, a Dev Drive on Windows), a
+// new checkout of the person's own repository takes its files from their folder as clones, which cost no space until
+// one of them changes. Only files that match the version being checked out; git then checks each one by its content
+// and writes whatever differs, so a clone is never trusted over git. Anywhere else nothing is done here.
+const CAN_CLONE = new Map();
+function canClone(folder) {
+  const where = resolve(folder);
+  const disk = process.platform === "win32" ? where.slice(0, 2).toUpperCase() : where;
+  // Tests on a disk that cannot clone check the rest of the path with plain copies.
+  if (process.env.LONGTABLE_CLONE === "copy") return true;
+  if (CAN_CLONE.has(disk)) return CAN_CLONE.get(disk);
+  let yes = false;
+  if (process.platform === "win32") {
+    // Windows clones blocks by itself when copying on a Dev Drive (ReFS); Node cannot ask for it directly.
+    try { yes = /ReFS/i.test(execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `(Get-Volume -DriveLetter ${disk[0]}).FileSystemType`], { windowsHide: true, timeout: 15000, stdio: ["ignore", "pipe", "ignore"] }).toString()); } catch {}
+  } else {
+    const probe = join(home, "trees", ".clone-probe");
+    try {
+      mkdirSync(probe, { recursive: true });
+      const a = join(probe, "a");
+      writeFileSync(a, "x");
+      // A clone across disks is never possible: the probe sits beside the checkouts, and the source must share it.
+      if (statSync(probe).dev === statSync(where).dev) { copyFileSync(a, join(probe, "b"), FS.COPYFILE_FICLONE_FORCE); yes = true; }
+    } catch {} finally { rmSync(probe, { recursive: true, force: true }); }
+  }
+  CAN_CLONE.set(disk, yes);
+  return yes;
+}
+function cloneFrom(folder, tree, base) {
+  if (!canClone(folder)) return 0;
+  if (process.platform === "win32" && resolve(folder).slice(0, 2).toUpperCase() !== resolve(tree.dir).slice(0, 2).toUpperCase()) return 0;
+  let changed;
+  try { changed = new Set(tgit(folder, ["-c", "core.quotePath=false", "diff", "--name-only", "-z", base]).split(String.fromCharCode(0)).filter(Boolean)); } catch { return 0; }
+  const list = execFileSync("git", ["-c", "core.quotePath=false", "ls-tree", "-r", "-z", base], { cwd: folder, env: quiet, windowsHide: true, maxBuffer: 512 * 1024 * 1024, timeout: 120000 }).toString().split(String.fromCharCode(0));
+  const mode = process.platform === "win32" || process.env.LONGTABLE_CLONE === "copy" ? 0 : FS.COPYFILE_FICLONE_FORCE;
+  let n = 0;
+  for (const line of list) {
+    const m = /^(100644|100755) blob [0-9a-f]+\t(.+)$/.exec(line);
+    if (!m || changed.has(m[2]) || m[2].split("/").some((part) => part === ".." || part === ".git")) continue;
+    try { const to = join(tree.dir, m[2]); mkdirSync(dirname(to), { recursive: true }); copyFileSync(join(folder, m[2]), to, mode); n++; } catch {}
+  }
+  if (n) { try { wt(tree, ["read-tree", base]); wt(tree, ["update-index", "-q", "--refresh"]); } catch {} }
+  return n;
+}
+
+// Opens the checkout for a job. `branch` is the task's branch for work, or the branch to read for a review; with no
+// branch it reads the default one. Work on a branch that already exists picks up where it left off; a new task's
+// branch that does not exist yet starts from `from` (the chat's latest work) when that exists, else the default.
+export function openTree(seat, branch, { doing = false, from = null } = {}) {
+  if (branch) safeBranch(branch);
+  if (from) safeBranch(from);
+  if (doing && !branch) throw new Error("work needs a branch of its own");
+  const own = realRepo(seat);
+  if (!own && !seat.source) return null;
+  const shared = !own;
+  const repo = own || sharedClone(seat.source);
+  // The table's code: this repository itself, or the address the table reads from (never the person's "origin" by
+  // name; our own shared clone's origin is that address).
+  const local = own ? sameRepo(seat.source, own) : false;
+  const url = local ? null : shared ? "origin" : seat.source;
+  const tip = (ref) => {
+    if (local) { try { return tgit(repo, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]); } catch { return null; } }
+    return sourceTip(repo, url, ref);
+  };
+  let base = null;
+  let onRemote = false;
+  let fromBase = false;
+  if (branch) {
+    base = tip(`refs/heads/${branch}`);
+    onRemote = !!base;
+    // Work kept on this computer because it could not be pushed is carried on, never reset over.
+    if (!local) {
+      let mine = null;
+      try { mine = tgit(repo, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]); } catch {}
+      if (mine && mine !== base) {
+        let behind = false;
+        if (base) { try { tgit(repo, ["merge-base", "--is-ancestor", mine, base]); behind = true; } catch {} }
+        if (!behind) {
+          if (base) { try { tgit(repo, ["merge-base", "--is-ancestor", base, mine]); } catch { throw new Error(`a branch named ${branch} on this computer has work that is not on the server, so it was left as it is`); } }
+          if (doing) { base = mine; onRemote = true; }
+        }
+      }
+    }
+  }
+  if (!base && from && doing) { base = tip(`refs/heads/${from}`); fromBase = !!base; }
+  base ??= local ? tip("HEAD") : sourceTip(repo, url, "HEAD");
+  if (!base) throw new Error("the project's code could not be fetched from where the table reads it");
+
+  const key = projectKey(repo);
+  const name = takeSlot(key, doing ? "work" : "read");
+  const dir = join(home, "trees", key, name);
+  try {
+    const common = commonDir(repo);
+    let gitDir = existsSync(dir) ? gitDirOf(common, dir) : null;
+    const fresh = !gitDir;
+    if (fresh) {
+      mkdirSync(join(home, "trees", key), { recursive: true });
+      try { tgit(repo, ["worktree", "remove", "--force", dir]); } catch {}
+      rmSync(dir, { recursive: true, force: true });
+      try { tgit(repo, ["worktree", "prune"]); } catch {}
+      tgit(repo, ["worktree", "add", "--quiet", "--no-checkout", "--detach", dir, base]);
+      gitDir = gitDirOf(common, dir);
+      if (!gitDir) throw new Error("git made the checkout but it is not listed where it should be");
+    }
+    const tree = { dir, repo, url, local, shared, gitDir, key, slot: name, base, continued: onRemote, fromBase, tree: true, leftOut: [] };
+    resetGitFile(tree);
+    const used = new Date();
+    try { utimesSync(dir, used, used); } catch {}
+    // What is laid beside the code for the AI is never committed, in every checkout of this repository.
+    mkdirSync(join(common, "info"), { recursive: true });
+    const exclude = join(common, "info", "exclude");
+    const now = existsSync(exclude) ? readFileSync(exclude, "utf8") : "";
+    const NL = String.fromCharCode(10);
+    if (!now.split(/\r?\n/).includes(".longtable-yours/")) writeFileSync(exclude, `${now}${now && !now.endsWith(NL) ? NL : ""}.longtable-yours/${NL}`);
+    // A shared clone does not hold files over 20 MB: they are left out of the checkout, and the AI is told.
+    if (shared) {
+      tree.leftOut = largeLeftOut(repo, base);
+      wt(tree, ["config", "--worktree", "core.sparseCheckout", "true"]);
+      const info = join(gitDir, "info");
+      mkdirSync(info, { recursive: true });
+      writeFileSync(join(info, "sparse-checkout"), ["/*", ...tree.leftOut.map((p) => `!/${p.replace(/([*?[\]\\!#])/g, "\\$1")}`)].join(NL) + NL);
+    }
+    // Moved to this job's version: only the files that differ are written. What the last job left is cleared, apart
+    // from what git ignores (installed packages, build output) and what the connection lays beside the code.
+    if (fresh && own) { const n = tree.cloned = cloneFrom(own, tree, base); if (n) log(`a new checkout took ${n} files from the folder as clones, costing no space`); }
+    wt(tree, ["checkout", "--quiet", "--force", "--detach", base]);
+    wt(tree, ["clean", "-qffd", "-e", ".longtable-yours"]);
+    // What was laid beside the code for the last job (its conversation, handouts, attachments, pointed folders) is
+    // that job's alone: the checkout is shared by every chat and table on the project, so it goes before the next.
+    rmSync(join(dir, ".longtable-yours"), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    if (fresh && own) copyIncluded(repo, dir);
+    tree.base = wt(tree, ["rev-parse", "HEAD"]);
+    tree.read = `${branch && (onRemote || fromBase) ? (onRemote ? branch : from) : defaultName(repo, local, shared, url)} @ ${tree.base.slice(0, 7)}`;
+    return tree;
+  } catch (e) {
+    giveSlot(key, name);
+    if (name !== "work" && name !== "read") { try { tgit(repo, ["worktree", "remove", "--force", dir]); } catch {} rmSync(dir, { recursive: true, force: true }); }
+    throw e;
+  }
+}
+
+// What changed in the checkout since it was opened, committed or not.
+export function treeChanges(tree) {
+  try {
+    resetGitFile(tree);
+    const committed = wt(tree, ["diff", "--name-only", tree.base, "HEAD"]).split(/\r?\n/).filter(Boolean);
+    const open = wt(tree, ["status", "--porcelain"]).split(/\r?\n/).filter(Boolean).map((l) => l.slice(3));
+    return [...new Set([...committed, ...open])].filter((f) => !f.startsWith(".longtable-yours"));
+  } catch { return []; }
+}
+
+// Who a commit is by: the person's own git name on this computer, as anything else they commit, else the asker.
+function ident(tree, who) {
+  let name = "";
+  let email = "";
+  try { name = wt(tree, ["config", "user.name"]); email = wt(tree, ["config", "user.email"]); } catch {}
+  name ||= who || "Longtable";
+  email ||= "longtable@users.noreply.github.com";
+  return { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_COMMITTER_NAME: name, GIT_COMMITTER_EMAIL: email };
+}
+
+// Lands a checkout's work: whatever is left uncommitted becomes one commit (Claude may have made its own along the
+// way, which stay as they are), and the task's branch is written: in the repository itself when the table reads it,
+// else pushed with the person's own git sign-in. Only ever to the task's longtable/ branch, never with force, no hooks.
+export function landTree(tree, branch, message, who) {
+  safeBranch(branch);
+  resetGitFile(tree);
+  const id = ident(tree, who);
+  if (wt(tree, ["status", "--porcelain"])) {
+    wt(tree, ["add", "-A"]);
+    wt(tree, ["commit", "--quiet", "--no-verify", "-m", `${message}${String.fromCharCode(10, 10)}Asked at the table by ${who}.`], id);
+  }
+  const files = wt(tree, ["diff", "--name-only", tree.base, "HEAD"]).split(/\r?\n/).filter(Boolean);
+  if (!files.length) return null;
+  const head = wt(tree, ["rev-parse", "HEAD"]);
+  const commit = head.slice(0, 7);
+  const sideOf = () => `${branch}-${String(who || "part").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`.slice(0, 100);
+  // Work on the table's own repository: the branch is written there, moved only from where this work started.
+  if (!tree.url) {
+    const was = tree.continued ? tree.base : "0".repeat(head.length);
+    try {
+      if (checkedOutAt(tree.repo, branch)) throw new Error("checked out by its person");
+      tgit(tree.repo, ["update-ref", `refs/heads/${branch}`, head, was]); return { files, commit, branch, pushed: true, apart: false, local: true }; }
+    catch {
+      const side = sideOf();
+      try { safeBranch(side); tgit(tree.repo, ["update-ref", `refs/heads/${side}`, head]); return { files, commit, branch: side, pushed: true, apart: true, local: true }; }
+      catch (e) { log(`work could not be kept as a branch: ${String(e.message).split(/\r?\n/)[0]}`); return { files, commit, branch, pushed: false }; }
+    }
+  }
+  const push = (to) => wt(tree, ["push", "--quiet", "--no-verify", tree.url, `HEAD:refs/heads/${to}`]);
+  let landed = branch;
+  let pushed = false;
+  try { push(branch); pushed = true; } catch (e) {
+    log(`push of ${branch} failed: ${String(e.message).split(/\r?\n/)[0]}`);
+    // Another part landed on the branch first (two people's work on one task): put the two together and try again;
+    // when they touch the same lines, this part goes on a branch of its own beside it, as the other work does.
+    try {
+      wt(tree, ["fetch", "--quiet", "--no-tags", tree.url, `refs/heads/${branch}`]);
+      wt(tree, ["merge", "--quiet", "--no-edit", "--no-verify", "FETCH_HEAD"], id);
+      push(branch);
+      pushed = true;
+    } catch {
+      try { wt(tree, ["merge", "--abort"]); } catch {}
+      try { wt(tree, ["checkout", "--quiet", "--force", "--detach", head]); } catch {}
+      const side = sideOf();
+      try { safeBranch(side); push(side); pushed = true; landed = side; } catch (e2) { log(`push of ${side} failed: ${String(e2.message).split(/\r?\n/)[0]}`); }
+    }
+  }
+  const now = wt(tree, ["rev-parse", "HEAD"]);
+  // Nothing could be pushed: the commit is kept as the branch in the repository here, so the next request carries on.
+  if (!pushed) {
+    try { tgit(tree.repo, ["update-ref", `refs/heads/${branch}`, now]); } catch (e) { log(`work that could not be pushed could not be kept either: ${e.message}`); }
+    // Marked as held only here, so no tidying ever removes the clone that holds it.
+    if (tree.shared) { try { tgit(tree.repo, ["update-ref", `refs/longtable-held/${branch}`, now]); } catch {} }
+  } else if (tree.shared) { try { tgit(tree.repo, ["update-ref", "-d", `refs/longtable-held/${landed}`]); } catch {} }
+  return { files, commit: pushed ? now.slice(0, 7) : commit, branch: landed, pushed, apart: landed !== branch };
+}
+
+// A job is done with its checkout: the kept ones stay for the next job, one made only for this job goes.
+export function closeTree(tree) {
+  if (!tree?.tree) return;
+  try { rmSync(join(tree.dir, ".longtable-yours"), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (e) { log(`could not clear what was laid for a job: ${e.message}`); }
+  giveSlot(tree.key, tree.slot);
+  if (tree.slot === "work" || tree.slot === "read") return;
+  try { tgit(tree.repo, ["worktree", "remove", "--force", tree.dir]); } catch (e) { log(`could not remove a checkout made for one job: ${String(e.message).split(/\r?\n/)[0]}`); }
+  rmSync(tree.dir, { recursive: true, force: true });
+}
+
+// The checkouts and clones Longtable keeps, tidied when no job runs. A checkout with changes not committed is never
+// touched. A reading checkout goes after an hour unused (it is quick to make again); a working one after a week; a
+// shared clone no table uses any more after a week. Checkouts from before (one per task, one per table) go when
+// clean, and a branch of ours that holds nothing of its own goes with them. The person's own worktrees are never
+// looked at.
+export function tidyTrees(repos, { quietDays = 7, readHours = 1, now = Date.now(), inUse = () => slotsInUse() > 0 } = {}) {
   const real = (p) => { try { return realpathSync.native(p); } catch { return resolve(p); } };
   const key = (p) => real(p).replace(/\\/g, "/").toLowerCase() + "/";
   const ours = key(join(home, "trees"));
   const out = { removed: [], deleted: [], kept: [] };
-  for (const repo of [...new Set((repos || []).filter(Boolean))]) {
+  if (inUse()) return out;
+  let sharedClones = [];
+  try { sharedClones = readdirSync(join(home, "repos")).filter((n) => n.endsWith(".git")).map((n) => join(home, "repos", n)); } catch {}
+  for (const repo of [...new Set([...(repos || []).filter(Boolean), ...sharedClones])]) {
     let list = "";
     try { list = tgit(repo, ["worktree", "list", "--porcelain"]); } catch { continue; }
     for (const block of list.split(/\r?\n\r?\n/)) {
       const path = /^worktree (.+)$/m.exec(block)?.[1];
       const ref = /^branch (refs\/heads\/.+)$/m.exec(block)?.[1] || null;
       if (!path || !existsSync(path) || !key(path).startsWith(ours)) continue;
+      const slot = path.replace(/[\\/]+$/, "").split(/[\\/]/).pop();
+      // Read only through the git folder found from the repository's side, hooks and fsmonitor off: nothing an AI
+      // wrote into the checkout is run.
+      let gd = null;
+      try { gd = gitDirOf(commonDir(repo), path); } catch {}
+      const look = (args) => wt({ dir: path, gitDir: gd }, args);
       let dirty = true;
-      try { dirty = tgit(path, ["status", "--porcelain"]) !== ""; } catch {}
+      try { if (gd) dirty = look(["status", "--porcelain"]) !== ""; } catch {}
       if (dirty) { out.kept.push({ path, why: "changes not committed" }); continue; }
+      let at = 0;
+      try { at = statSync(path).mtimeMs; } catch {}
+      if (slot === "read" && now - at < readHours * 3600 * 1000) { out.kept.push({ path, why: "read from recently" }); continue; }
       const branch = ref ? ref.slice("refs/heads/".length) : null;
       const mine = !!branch && branch.startsWith("longtable/");
       let unique = false;
@@ -577,122 +936,117 @@ export function tidyTrees(repos, { quietDays = 7 } = {}) {
           unique = !tgit(repo, ["for-each-ref", "--contains", tip, "--format=%(refname)"]).split(/\r?\n/).some((r) => r && !r.startsWith("refs/heads/longtable/"));
         } catch { unique = true; }
       }
-      if (unique) {
-        let at = 0;
-        try { at = Number(tgit(path, ["log", "-1", "--format=%ct"])) * 1000; } catch {}
-        if (Date.now() - at < quietDays * 24 * 3600 * 1000) { out.kept.push({ path, why: "work from this week" }); continue; }
+      if (slot === "work" || unique) {
+        // A kept working checkout counts from when a job last opened it; one from before, from its last commit.
+        let used = slot === "work" ? at : 0;
+        try { used = Math.max(used, Number(look(["log", "-1", "--format=%ct"])) * 1000); } catch {}
+        if (now - used < quietDays * 24 * 3600 * 1000) { out.kept.push({ path, why: "work from this week" }); continue; }
       }
       try { tgit(repo, ["worktree", "remove", "--force", path]); out.removed.push(path); } catch { out.kept.push({ path, why: "could not be removed" }); continue; }
       if (mine && !unique) { try { tgit(repo, ["branch", "-D", branch]); out.deleted.push(branch); } catch {} }
     }
     try { tgit(repo, ["worktree", "prune"]); } catch {}
   }
+  // A shared clone with no checkout left that nothing has fetched into for a week.
+  for (const clone of sharedClones) {
+    try {
+      const left = tgit(clone, ["worktree", "list", "--porcelain"]).split(/\r?\n\r?\n/).filter((b) => /^worktree /m.test(b) && !/^bare$/m.test(b)).length;
+      const held = tgit(clone, ["for-each-ref", "--format=%(refname)", "refs/longtable-held/"]);
+      if (held) { out.kept.push({ path: clone, why: "work not pushed yet" }); continue; }
+      if (!left && now - statSync(join(clone, "FETCH_HEAD")).mtimeMs > quietDays * 24 * 3600 * 1000) { rmSync(clone, { recursive: true, force: true }); out.removed.push(clone); }
+    } catch {}
+  }
   return out;
 }
 
-export function openTree(seat, branch, { doing = false, job = "read" } = {}) {
-  const table = safeTable(seat.table_id);
-  if (branch) safeBranch(branch);
-  if (doing && !branch) throw new Error("work needs a branch of its own");
-  const repo = realRepo(seat) || join(home, "copies", table);
-  const dir = doing ? join(home, "trees", table, `work-${branch.slice("longtable/".length)}`)
-    : join(home, "trees", table, `read-${String(job).replace(/[^A-Za-z0-9-]/g, "").slice(0, 36) || "job"}`);
-  // The table's code: this repository itself, or the address the table reads from (never "origin" by name).
-  const local = sameRepo(seat.source, repo);
-  const url = local ? null : seat.source;
-  let onRemote = false;
-  let base = null;
-  if (local) {
-    if (branch) { try { base = tgit(repo, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]); onRemote = true; } catch {} }
-    base ??= tgit(repo, ["rev-parse", "HEAD"]);
-  } else {
-    if (branch) { base = sourceTip(repo, url, `refs/heads/${branch}`); onRemote = !!base; }
-    base ??= sourceTip(repo, url, "HEAD");
-    if (!base) throw new Error("the project's code could not be fetched from where the table reads it");
-  }
-  const fresh = !existsSync(join(dir, ".git"));
-  if (fresh) {
-    mkdirSync(join(home, "trees", table), { recursive: true });
-    // A worktree of ours whose folder is gone is let go by name; the person's own worktrees are never touched.
-    try { tgit(repo, ["worktree", "remove", "--force", dir]); } catch {}
-    if (doing && !local) {
-      // Their own local branch of the same name is never reset over work that is not on the server.
-      let mine = null;
-      try { mine = tgit(repo, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]); } catch {}
-      if (mine) {
-        try { tgit(repo, ["merge-base", "--is-ancestor", mine, base]); }
-        catch { throw new Error(`a branch named ${branch} on this computer has work that is not on the server, so it was left as it is`); }
-      }
-    }
-    tgit(repo, ["worktree", "add", "--quiet", ...(doing ? ["-B", branch, dir, base] : ["--detach", dir, base])]);
-  } else if (doing && onRemote && !local) {
-    // Work picked up again starts from what is on the server (another AI's part may have landed there since), unless
-    // this computer holds commits the server does not have yet.
-    try { tgit(dir, ["merge-base", "--is-ancestor", "HEAD", base]); tgit(dir, ["reset", "--quiet", "--hard", base]); } catch {}
-    tgit(dir, ["clean", "-qfd", "-e", ".longtable-yours"]);
-  }
-  // What is laid beside the code for the AI is never committed, in every worktree of this repository.
-  const common = resolve(dir, tgit(dir, ["rev-parse", "--git-common-dir"]));
-  mkdirSync(join(common, "info"), { recursive: true });
-  const exclude = join(common, "info", "exclude");
-  const now = existsSync(exclude) ? readFileSync(exclude, "utf8") : "";
-  const NL = String.fromCharCode(10);
-  if (!now.split(/\r?\n/).includes(".longtable-yours/")) writeFileSync(exclude, `${now}${now && !now.endsWith(NL) ? NL : ""}.longtable-yours/${NL}`);
-  if (fresh && realRepo(seat)) copyIncluded(repo, dir);
-  return { dir, repo, url, base: tgit(dir, ["rev-parse", "HEAD"]), continued: onRemote, tree: true };
+// The main branch of the person's own repository, whatever branch their folder is on now: what its own remote calls
+// its default, else main or master, else the branch they are on.
+function mainOf(repo) {
+  try { const r = tgit(repo, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]); if (r) return r.replace(/^origin\//, ""); } catch {}
+  for (const b of ["main", "master"]) { try { tgit(repo, ["rev-parse", "--verify", "--quiet", `refs/heads/${b}`]); return b; } catch {} }
+  try { return tgit(repo, ["symbolic-ref", "--short", "HEAD"]); } catch { return "main"; }
 }
 
-// What changed in the worktree since it was opened, committed or not.
-export function treeChanges(tree) {
-  try {
-    const committed = tgit(tree.dir, ["diff", "--name-only", tree.base, "HEAD"]).split(/\r?\n/).filter(Boolean);
-    const open = tgit(tree.dir, ["status", "--porcelain"]).split(/\r?\n/).filter(Boolean).map((l) => l.slice(3));
-    return [...new Set([...committed, ...open])].filter((f) => !f.startsWith(".longtable-yours"));
-  } catch { return []; }
-}
-
-// Lands a worktree's work: whatever is left uncommitted becomes one commit (Claude may have made its own along the
-// way, which stay as they are), and the branch is pushed with the person's own git sign-in. Only ever to the task's
-// longtable/ branch, and never with force.
-export function landTree(tree, branch, message, who) {
+// ---- Keeping finished work: the task's branch put into the project's default branch ----
+//
+// Asked for by "Keep it" (or by itself where the table says so). Git only, no AI. The two are put together without
+// touching any files first (merge-tree): when they changed the same lines nothing moves and that is said. Otherwise
+// the result goes where the table reads the code: pushed to the default branch there (never forced), or, when the
+// table reads the person's own repository, written into the branch their folder is on. A folder with work of its own
+// in the same files is never written over: git refuses, and that is said.
+// `auto`: kept by itself, nobody pressed anything. Then it only ever moves the person's own repository, and only when
+// the folder that would move has nothing unsaved; pushing to a server's default branch by itself needs the table set
+// to it (`chosen`). `at`: the commit the task finished at, so later pushes to its branch are never swept in.
+export function keepWork(seat, branch, title, who, { auto = false, chosen = false, at = null } = {}) {
   safeBranch(branch);
-  // The connection's own commit and push run no hooks: a hook on the branch is code other people's AIs can write.
-  const noHooks = join(home, "no-hooks");
-  mkdirSync(noHooks, { recursive: true });
-  const land = (args) => tgit(tree.dir, ["-c", `core.hooksPath=${noHooks}`, ...args]);
-  if (land(["status", "--porcelain"])) {
-    land(["add", "-A"]);
-    land(["commit", "--quiet", "--no-verify", "-m", `${message}${String.fromCharCode(10, 10)}Asked at the table by ${who}.`]);
+  const own = realRepo(seat);
+  if (!own && !seat.source) throw new Error("this table has no code connected");
+  const local = own ? sameRepo(seat.source, own) : false;
+  const repo = own || sharedClone(seat.source);
+  const url = local ? null : own ? seat.source : "origin";
+  const into = local ? mainOf(repo) : defaultName(repo, local, !own, url);
+  if (!/^[A-Za-z0-9._/-]{1,100}$/.test(into) || into.startsWith("longtable/")) throw new Error(`the default branch ${into} is not one work can be kept into`);
+  const rev = (r) => { try { return tgit(repo, ["rev-parse", "--verify", "--quiet", `${r}^{commit}`]); } catch { return null; } };
+  if (auto && !local && !chosen) return { waiting: true, into, why: "the table keeps work into a shared repository only when someone presses Keep it" };
+  const branchTip = local ? rev(`refs/heads/${branch}`) : sourceTip(repo, url, `refs/heads/${branch}`);
+  if (!branchTip) throw new Error(`the branch ${branch} is not there any more`);
+  const ancestor = (a, b) => { try { tgit(repo, ["merge-base", "--is-ancestor", a, b]); return true; } catch { return false; } };
+  // The task's own commit when it is still on its branch; anything pushed to the branch since is not this task's.
+  const done = at && /^[0-9a-f]{7,40}$/.test(at) ? rev(at) : null;
+  const tip = done && ancestor(done, branchTip) ? done : branchTip;
+  const message = `Keep: ${String(title || branch).split(/\r?\n/)[0].slice(0, 72)}${String.fromCharCode(10, 10)}Kept at the table${who ? ` by ${who}` : ""}.`;
+  let name = "", email = "";
+  try { name = tgit(repo, ["config", "user.name"]); email = tgit(repo, ["config", "user.email"]); } catch {}
+  const id = { ...quiet, GIT_AUTHOR_NAME: name || who || "Longtable", GIT_AUTHOR_EMAIL: email || "longtable@users.noreply.github.com", GIT_COMMITTER_NAME: name || who || "Longtable", GIT_COMMITTER_EMAIL: email || "longtable@users.noreply.github.com" };
+  const together = (main) => {
+    if (ancestor(tip, main)) return { already: true, commit: main };
+    if (ancestor(main, tip)) return { commit: tip };
+    let out = "";
+    try { out = execFileSync("git", ["-c", "core.quotePath=false", "merge-tree", "--write-tree", "--name-only", main, tip], { cwd: repo, env: quiet, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], timeout: 120000 }).toString(); }
+    catch (e) {
+      if (e.status === 1) return { clash: String(e.stdout || "").split(/\r?\n/).slice(1).filter((l) => l && !/^(Auto-merging|CONFLICT)/.test(l)).slice(0, 20) };
+      throw new Error(`git could not put the two together: ${String(e.stderr || e.message).split(/\r?\n/)[0]}`);
+    }
+    const tree = out.split(/\r?\n/)[0];
+    return { commit: execFileSync("git", ["commit-tree", tree, "-p", main, "-p", tip, "-m", message], { cwd: repo, env: id, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], timeout: 120000 }).toString().trim() };
+  };
+  if (local) {
+    const main = rev(`refs/heads/${into}`);
+    if (!main) throw new Error(`there is no branch ${into} to keep it into`);
+    const t = together(main);
+    if (t.clash) return { clash: true, into, files: t.clash };
+    if (t.already) return { kept: true, into, commit: main.slice(0, 7), already: true };
+    const folder = checkedOutAt(repo, into);
+    if (!folder) { tgit(repo, ["update-ref", `refs/heads/${into}`, t.commit, main]); return { kept: true, into, commit: t.commit.slice(0, 7) }; }
+    // Kept by itself: only into a folder with nothing unsaved, so it never lands in the middle of their own work.
+    if (auto) {
+      let unsaved = "x";
+      try { unsaved = execFileSync("git", ["status", "--porcelain"], { cwd: folder, env: quiet, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], timeout: 120000 }).toString().trim(); } catch {}
+      if (unsaved) return { waiting: true, into, why: "the folder it would go into has work not saved yet" };
+    }
+    // Their folder is on that branch: brought forward by git itself, which refuses rather than write over their work.
+    try { execFileSync("git", ["-c", `core.hooksPath=${noHooks()}`, "merge", "--ff-only", "--quiet", t.commit], { cwd: folder, env: quiet, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], timeout: 120000 }); }
+    catch (e) {
+      const why = String(e.stderr || e.message);
+      if (/would be overwritten|untracked working tree files/i.test(why)) return { failed: true, into, why: "the folder it would go into has changes of its own in the same files, not saved yet" };
+      throw new Error(`git could not bring the folder forward: ${why.split(/\r?\n/)[0]}`);
+    }
+    return { kept: true, into, commit: t.commit.slice(0, 7) };
   }
-  const files = land(["diff", "--name-only", tree.base, "HEAD"]).split(/\r?\n/).filter(Boolean);
-  if (!files.length) return null;
-  const commit = land(["rev-parse", "--short", "HEAD"]);
-  let pushed = false;
-  let landed = branch;
-  // Work on the table's own repository is already on its branch there: nothing is pushed anywhere.
-  // Kept as a branch in their own repository, pushed nowhere: it is there, on their computer only.
-  if (!tree.url) return { files, commit, branch, pushed: true, apart: false, local: true };
-  const push = (to) => land(["push", "--quiet", "--no-verify", tree.url, `HEAD:refs/heads/${to}`]);
-  try { push(branch); pushed = true; } catch (e) {
-    log(`push of ${branch} failed: ${String(e.message).split(/\r?\n/)[0]}`);
-    // Another part landed on the branch first (two people's work on one task): put the two together and try again;
-    // when they touch the same lines, this part goes on a branch of its own beside it, as the other work does.
+  // Pushed to the default branch where the table reads the code: tried again if it moved meanwhile, never forced.
+  for (let i = 0; i < 3; i++) {
+    const main = sourceTip(repo, url, `refs/heads/${into}`);
+    if (!main) throw new Error(`there is no branch ${into} to keep it into`);
+    const t = together(main);
+    if (t.clash) return { clash: true, into, files: t.clash };
+    if (t.already) return { kept: true, into, commit: main.slice(0, 7), already: true };
     try {
-      land(["fetch", "--quiet", "--no-tags", tree.url, `refs/heads/${branch}`]);
-      land(["merge", "--quiet", "--no-edit", "--no-verify", "FETCH_HEAD"]);
-      push(branch);
-      pushed = true;
-    } catch {
-      try { land(["merge", "--abort"]); } catch {}
-      const side = `${branch}-${String(who || "part").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`.slice(0, 100);
-      try { safeBranch(side); push(side); pushed = true; landed = side; } catch (e2) { log(`push of ${side} failed: ${String(e2.message).split(/\r?\n/)[0]}`); }
+      execFileSync("git", ["-c", `core.hooksPath=${noHooks()}`, "push", "--quiet", "--no-verify", url, `${t.commit}:refs/heads/${into}`], { cwd: repo, env: quiet, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], timeout: 120000 });
+      return { kept: true, into, commit: t.commit.slice(0, 7) };
+    } catch (e) {
+      const why = String(e.stderr || e.message);
+      if (!/rejected|fetch first|non-fast-forward|stale info/i.test(why)) throw new Error(`git could not push to ${into}: ${why.split(/\r?\n/).find((l) => l.trim()) || "no reason given"}`);
     }
   }
-  return { files, commit: pushed ? land(["rev-parse", "--short", "HEAD"]) : commit, branch: landed, pushed, apart: landed !== branch };
-}
-
-// A job's reading worktree goes when the job ends.
-export function closeTree(tree) {
-  if (!tree?.tree || !/[\\/]read-[^\\/]+$/.test(tree.dir)) return;
-  try { tgit(tree.repo, ["worktree", "remove", "--force", tree.dir]); } catch (e) { log(`could not remove a reading worktree: ${String(e.message).split(/\r?\n/)[0]}`); }
+  throw new Error(`${into} kept moving while this was being kept; try again`);
 }

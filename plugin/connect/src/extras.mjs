@@ -1,11 +1,13 @@
 // Three things a job can carry besides the conversation: the person's own commands and skills ("/" at the table),
 // what was attached to the messages, and what another person's AI shared from their own computer.
 
-import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { cut, hideSecrets, log } from "./store.mjs";
+import { cut, hideSecrets, home, log } from "./store.mjs";
+import { readable } from "./documents.mjs";
 import { clock, videoLinks, watchLink, watchMedia } from "./media.mjs";
 import { inert } from "./fence.mjs";
 import { isSecretName } from "./pointed.mjs";
@@ -288,7 +290,8 @@ export function shareable(laid) {
   return out;
 }
 
-const AI_CAP = 15 * 1024 * 1024;
+// The same as anyone may attach (uploads are capped at 25 MB).
+const AI_CAP = 25 * 1024 * 1024;
 // A video or a recording can be as large as anything attached in the chat.
 const MEDIA_CAP = 30 * 1024 * 1024;
 // Whether an address is in this table's own folder in Longtable's own storage. An address that cannot even be read
@@ -298,12 +301,38 @@ export function attachmentAddress(base, tableId, url) {
   try { path = decodeURIComponent(url.pathname); } catch { return false; }
   return url.origin === new URL(base).origin && path.includes(`/storage/v1/object/sign/attachments/${tableId}/`);
 }
+
+// Attachments are kept by where they are stored (every upload has a place of its own and never changes), so one
+// attached file is downloaded once however many requests use it, and what is laid beside it to read is made once.
+// A week unused and it goes.
+export const filesHome = () => join(home, "media", "files");
+const KEEP_FILES_MS = 7 * 24 * 60 * 60 * 1000;
+export function tidyFiles(now = Date.now()) {
+  let entries = [];
+  try { entries = readdirSync(filesHome()); } catch { return; }
+  for (const k of entries) {
+    try { if (now - statSync(join(filesHome(), k, "used")).mtimeMs > KEEP_FILES_MS) rmSync(join(filesHome(), k), { recursive: true, force: true }); }
+    catch { rmSync(join(filesHome(), k), { recursive: true, force: true }); }
+  }
+}
+const keyOf = (url) => createHash("sha256").update(decodeURIComponent(url.pathname).split("/storage/v1/object/sign/attachments/")[1] || url.pathname).digest("hex").slice(0, 32);
+// Into the job's folder as a link to the kept file (no second copy), or a copy where links cannot be made.
+function linkIn(from, to) {
+  rmSync(to, { recursive: true, force: true });
+  try { linkSync(from, to); } catch { copyFileSync(from, to); }
+}
+function linkDir(from, to) {
+  mkdirSync(to, { recursive: true });
+  for (const f of readdirSync(from)) linkIn(join(from, f), join(to, f));
+}
+
 // Brings what was attached in the chat to where the AI can read it. Only ever from this table's own folder in
-// Longtable's storage: an address pointing anywhere else is left alone.
+// Longtable's storage: an address pointing anywhere else is left alone. A file attached twice is handed once.
 export async function fetchAttachments(base, tableId, list, into) {
   const dest = join(into, "attached");
   try { rmSync(dest, { recursive: true, force: true }); } catch {}
   const out = { here: [], not: [] };
+  const seen = new Set();
   let n = 0;
   for (const a of list || []) {
     const label = { name: a.name, from: a.from, kind: a.kind };
@@ -314,13 +343,37 @@ export async function fetchAttachments(base, tableId, list, into) {
     try { url = new URL(a.url, base); } catch { out.not.push({ ...label, why: "its address is not readable" }); continue; }
     if (!attachmentAddress(base, tableId, url)) { out.not.push({ ...label, why: "its address is not this table's" }); continue; }
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(60000) });
-      if (!res.ok) { out.not.push({ ...label, why: res.status === 400 || res.status === 403 ? "its link has run out" : "it could not be fetched" }); continue; }
-      const bytes = Buffer.from(await res.arrayBuffer());
-      if (bytes.length > cap) { out.not.push({ ...label, why: `it is larger than ${cap >> 20} MB` }); continue; }
+      const kept = join(filesHome(), keyOf(url));
+      const file = join(kept, "file");
+      // A kept file is linked into each job's folder, so a job that changed it changed the kept one too: checked
+      // against what was fetched, and fetched again when it no longer matches.
+      if (existsSync(file)) {
+        let same = false;
+        try { same = createHash("sha256").update(readFileSync(file)).digest("hex") === readFileSync(join(kept, "sha"), "utf8"); } catch {}
+        if (!same) rmSync(kept, { recursive: true, force: true });
+      }
+      if (!existsSync(file)) {
+        const res = await fetch(url, { signal: AbortSignal.timeout(120000) });
+        if (!res.ok) { out.not.push({ ...label, why: res.status === 400 || res.status === 403 ? "its link has run out" : "it could not be fetched" }); continue; }
+        const bytes = Buffer.from(await res.arrayBuffer());
+        if (bytes.length > cap) { out.not.push({ ...label, why: `it is larger than ${cap >> 20} MB` }); continue; }
+        mkdirSync(kept, { recursive: true });
+        writeFileSync(`${file}.part`, bytes);
+        renameSync(`${file}.part`, file);
+        writeFileSync(join(kept, "sha"), createHash("sha256").update(bytes).digest("hex"));
+      }
+      writeFileSync(join(kept, "used"), "");
+      const now = new Date();
+      try { utimesSync(join(kept, "used"), now, now); } catch {}
+      // The same file attached again (the same bytes under the same name) is handed once.
+      let sha = "";
+      try { sha = readFileSync(join(kept, "sha"), "utf8"); } catch {}
+      const twice = `${sha}:${a.name}`;
+      if (sha && seen.has(twice)) continue;
+      seen.add(twice);
       mkdirSync(dest, { recursive: true });
       const at = join(dest, `${++n}-${String(a.name || "file").replace(/[^A-Za-z0-9._ -]/g, "_").slice(0, 80)}`);
-      writeFileSync(at, bytes);
+      linkIn(file, at);
       // No AI can play it, so it is made into pictures and the words said in it. The file itself stays beside them.
       if (playable) {
         try { out.here.push({ ...label, at, watched: await watchMedia(at, `${at}-seen`) }); }
@@ -330,8 +383,18 @@ export async function fetchAttachments(base, tableId, list, into) {
         }
         continue;
       }
-      out.here.push({ ...label, at });
-    } catch { out.not.push({ ...label, why: "it could not be fetched" }); }
+      // A PDF or an Office file is also laid as text (and an Office file's pictures), made once and kept with it.
+      const read = await readable(file, String(a.name || ""), join(kept, "read"));
+      if (read?.text) {
+        const text = `${at}.txt`;
+        linkIn(read.text, text);
+        let pictures = null;
+        if (typeof read.pictures === "string") { pictures = `${at}-pictures`; linkDir(read.pictures, pictures); }
+        out.here.push({ ...label, at, text, pages: read.pages || null, pagePictures: read.pictures === true, pictures });
+        continue;
+      }
+      out.here.push({ ...label, at, ...(read && read.pictures === false ? { noPages: true } : {}) });
+    } catch (e) { log(`attachment "${a.name}" could not be handed over: ${e.message}`); out.not.push({ ...label, why: "it could not be fetched" }); }
   }
   return out;
 }
@@ -382,12 +445,19 @@ export function watchedLine(a, rel) {
   return `- ${who} (${what}${long}). You cannot play it, so it was made into what you can read: ${parts.join("; and ")}. ${w.frames ? "Read the words first, then open the pictures that matter to the question (several, never only the first). " : ""}Say what you ${w.frames ? "saw and heard" : "heard"} as from the ${a.kind === "video" ? "video" : "recording"}.`;
 }
 
+// What was laid beside a document so it can be read whole, and how to see a page.
+function readLine(a, rel) {
+  if (a.text && a.pages) return `. Its text, page by page (${a.pages} pages), is at ${rel(a.text)}: read that first${a.pagePictures ? `, and open a page as a picture (Read with pages, like "12" or "12-14") only where a drawing, a table or a layout matters` : ""}`;
+  if (a.text) return `. Its text is at ${rel(a.text)}${a.pictures ? `, and the pictures inside it are in ${rel(a.pictures)}` : ""}`;
+  if (a.noPages) return ". It could not be laid as text on this computer: open it with Read, a few pages at a time";
+  return "";
+}
 export function attachedPrompt(got, base) {
   if (!got || (!got.here.length && !got.not.length)) return "";
   // Inside the working folder by its path there; anything handed beside it (in their own folder) by its whole path.
   const rel = (at) => (at.startsWith(base) ? at.slice(base.length).replace(/^[\\/]+/, "") : at).split(sep).join("/");
   const lines = [
-    ...got.here.map((a) => (a.watched ? watchedLine(a, rel) : `- ${named(a.from)} attached "${named(a.name)}" (${a.kind === "image" ? "a picture" : "a file"}): open it at ${rel(a.at)}`)),
+    ...got.here.map((a) => (a.watched ? watchedLine(a, rel) : `- ${named(a.from)} attached "${named(a.name)}" (${a.kind === "image" ? "a picture" : "a file"}): open it at ${rel(a.at)}${readLine(a, rel)}`)),
     ...got.not.map((a) => (a.link
       ? `- ${named(a.from)} shared a link to a video, ${named(a.link)}, which is NOT here for you: ${a.why}. Say so if it matters to the answer.`
       : `- ${named(a.from)} attached "${named(a.name)}", which is NOT here for you: ${a.why}. Say so if it matters to the answer.`)),

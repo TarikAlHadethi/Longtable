@@ -8,8 +8,9 @@ import { downloadExport } from "@/lib/download";
 import { browserClient } from "@/lib/supabase/browser";
 import styles from "./settings.module.css";
 import { ClientSettings, PeopleSettings, type Person } from "./people-settings";
+import { Switch } from "../seat-windows";
 
-type Extra = { undo_seconds: number; client_chat: string | null; final_seat: string | null; when_final_offline: string };
+type Extra = { undo_seconds: number; client_chat: string | null; final_seat: string | null; when_final_offline: string; keep_work?: "auto" | "ask" | null };
 type Github = { connected: boolean; repo: string; last_event_at: string | null } | null;
 
 
@@ -20,7 +21,7 @@ type Db = ReturnType<typeof browserClient>;
 // moment it is shown.
 export async function loadSettings(supabase: Db, tableId: string): Promise<SettingsData> {
   const [row, hub, who, box, code] = await Promise.all([
-    supabase.from("tables").select("undo_seconds, client_chat, final_seat, when_final_offline").eq("id", tableId).maybeSingle(),
+    supabase.from("tables").select("undo_seconds, client_chat, final_seat, when_final_offline, keep_work").eq("id", tableId).maybeSingle(),
     supabase.rpc("github_status", { t: tableId }),
     supabase.from("client_settings").select("member_id, answered_by").eq("table_id", tableId),
     supabase.from("table_sandbox").select("preview_url, cap, paths, scope, blocked, builder").eq("table_id", tableId).maybeSingle(),
@@ -184,6 +185,16 @@ export function SettingsForm({ table, me, people, chats, data, onData, onRenamed
     if (data) onData({ ...data, repo: url || null });
   }
 
+  // Whether finished work is kept into the project's main branch by itself. Unset: by itself only with no repository
+  // of the table's own (a team's main branch is the team's call).
+  const keepsWork = data?.extra?.keep_work ? data.extra.keep_work === "auto" : !data?.repo;
+  async function setKeepWork(on: boolean) {
+    setError("");
+    const { error } = await supabase.rpc("set_keep_work", { t: table.id, mode: on ? "auto" : "ask" });
+    if (error) return setError(error.message);
+    keep({ keep_work: on ? "auto" : "ask" });
+  }
+
   async function saveAnswers(e: React.FormEvent) {
     e.preventDefault();
     setError("");
@@ -224,6 +235,8 @@ export function SettingsForm({ table, me, people, chats, data, onData, onRenamed
             <button className="btn" disabled={!loaded || data?.repo === undefined}>Save</button>
             {saved === "repo" && <span className={styles.saved} role="status">Saved</span>}
           </div>
+          <Switch on={keepsWork} onChange={(v) => { if (loaded) void setKeepWork(v); }} testid="keep-work" title="Keep finished work by itself"
+            about="When an AI finishes, its work goes into the main branch. Off: press Keep it under the work." />
         </form>
 
         <form className={styles.card} onSubmit={saveAnswers} aria-label="Final answers">

@@ -109,7 +109,9 @@ try {
   const r = remembers({ kind: "claude", folder }, copyAt, "job-1");
   const under = join(r.dir, "projects", resolve(copyAt).replace(/[^a-zA-Z0-9]/g, "-"), "memory");
   check("their instructions and memory are linked for Claude Code to load, under the folder the job works in", r.linked === 3 && existsSync(join(r.dir, "CLAUDE.md")) && existsSync(join(under, "word.md")), r);
-  check("they are links to their own files, never copies Longtable read", statSync(join(r.dir, "CLAUDE.md")).nlink === 2 && statSync(join(under, "word.md")).nlink === 2);
+  check("they are links to their own files, never copies Longtable read", statSync(join(r.dir, "CLAUDE.md")).nlink === 2 && statSync(join(under, "word.md")).nlink >= 2
+    // Also under their own folder, where Claude Code looks for a git worktree's memory.
+    && existsSync(join(r.dir, "projects", resolve(folder).replace(/[^a-zA-Z0-9]/g, "-"), "memory", "word.md")));
   check("no settings, conversations or anything else of theirs comes with it", !existsSync(join(r.dir, "settings.json")) && !existsSync(join(under, "..", "a.jsonl")));
   check("a ChatGPT seat is handed none of it", remembers({ kind: "codex", folder }, copyAt, "job-2") === null);
   check("a folder with no memory is not an error", remembers({ kind: "claude", folder: join(scratch, "nope") }, copyAt, "job-3")?.linked === 1);

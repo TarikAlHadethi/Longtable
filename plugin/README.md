@@ -65,7 +65,15 @@ Each comes from its official source at a fixed version, and is checked against a
 - **To watch a video or hear a voice note** someone attached or linked at the table: ffmpeg (from npm), the
   `sherpa-onnx` speech engine (npm) and its Whisper model (Hugging Face), and for video links `yt-dlp` (its GitHub
   release) with Deno (npm).
+- **To read a PDF someone attached**, on Windows when the computer has none: Poppler's PDF tools (the
+  `poppler-windows` GitHub release, about 44 MB once). On a Mac or Linux the computer's own are used when present.
 - **A browser for your AI**, only if you turn on "Let it open pages": Microsoft's Playwright MCP from npm.
+
+## How much room it takes
+
+Longtable keeps one copy of each project's code on this computer however many tables use it, made from your own
+repository where you have one (on a disk that can clone files, those copies take almost no room). It tidies itself and
+stays under 10 GB; `longtable storage 20` sets another limit, and `longtable storage` says how much it uses.
 
 ## Requirements
 

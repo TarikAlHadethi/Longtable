@@ -1021,7 +1021,7 @@ CREATE TABLE public.jobs (
     early boolean DEFAULT false NOT NULL,
     said jsonb DEFAULT '[]'::jsonb NOT NULL,
     CONSTRAINT jobs_client_shape CHECK (((kind = 'client'::text) = ((line_id IS NOT NULL) AND (chat_id IS NULL)))),
-    CONSTRAINT jobs_kind_check CHECK ((kind = ANY (ARRAY['answer'::text, 'view'::text, 'combine'::text, 'intro'::text, 'client'::text, 'work'::text, 'review'::text, 'listen'::text, 'look'::text, 'plan'::text, 'sandbox'::text, 'notes'::text])))
+    CONSTRAINT jobs_kind_check CHECK ((kind = ANY (ARRAY['answer'::text, 'view'::text, 'combine'::text, 'intro'::text, 'client'::text, 'work'::text, 'review'::text, 'listen'::text, 'look'::text, 'plan'::text, 'sandbox'::text, 'notes'::text, 'keep'::text])))
 );
 
 --
@@ -3036,6 +3036,52 @@ end;
 $$;
 
 --
+-- Name: keep_task(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.keep_task(task uuid) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  tk public.tasks;
+  me uuid;
+  jid uuid;
+begin
+  select * into tk from public.tasks where id = task;
+  if not found or not public.is_team(tk.table_id) or not public.can_see_chat(tk.chat_id) then
+    raise exception 'that is not yours to keep';
+  end if;
+  me := public.my_member_id(tk.table_id);
+  if not exists (select 1 from public.members m where m.id = me and m.role in ('owner', 'developer')) then
+    raise exception 'that is not yours to keep';
+  end if;
+  if tk.status <> 'done' then raise exception 'it is not finished yet'; end if;
+  if tk.kept = 'kept' then raise exception 'it is already kept'; end if;
+  if tk.kept = 'keeping' then return null; end if;
+  if tk.kept in ('clash', 'failed') then update public.tasks set kept = null where id = task; end if;
+  jid := public.queue_keep(task, me);
+  if jid is null then
+    raise exception 'turn your Claude on to keep it (Longtable 0.1.74 or later): it goes into the project with your own sign-in';
+  end if;
+  perform public.log_activity(tk.table_id, me, 'task.keep', task, '{}'::jsonb);
+  return jid;
+end;
+$$;
+
+--
+-- Name: keeps_work(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.keeps_work(t uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select coalesce((select tb.keep_work = 'auto' from public.tables tb where tb.id = t and tb.keep_work is not null),
+                  not exists (select 1 from public.table_code tc where tc.table_id = t));
+$$;
+
+--
 -- Name: kept_line(text, integer); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -3934,6 +3980,44 @@ end;
 $$;
 
 --
+-- Name: queue_keep(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.queue_keep(task uuid, asker uuid) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  tk public.tasks;
+  seat uuid;
+  jid uuid;
+  workers uuid[];
+  able uuid[];
+begin
+  select * into tk from public.tasks where id = task for update;
+  if not found or tk.status <> 'done' or coalesce(tk.kept, '') in ('keeping', 'kept') then return null; end if;
+  select array_agg(distinct w.member_id) into workers from public.jobs w
+   where w.task_id = task and w.status = 'done' and coalesce((w.outcome ->> 'changed')::boolean, false);
+  if workers is null then return null; end if;
+  select array_agg(cn.member_id) into able
+    from public.connections cn join public.members m on m.id = cn.member_id and m.role in ('owner', 'developer') and m.removed_at is null
+   where cn.table_id = tk.table_id and cn.revoked_at is null and cn.kind = 'claude' and public.member_sees_chat(tk.chat_id, cn.member_id)
+     and public.version_at_least(cn.limits ->> 'version', array[0, 1, 74]);
+  if asker is not null and asker = any(coalesce(able, '{}')) then
+    seat := asker;
+  elsif coalesce(tk.result, '') ~ ', only on .+''s computer' or asker is null then
+    select x into seat from unnest(workers) x where x = any(coalesce(able, '{}')) limit 1;
+  end if;
+  if seat is null then return null; end if;
+  insert into public.jobs (table_id, chat_id, member_id, kind, task_id, brief)
+    values (tk.table_id, tk.chat_id, seat, 'keep', task, (select display_name from public.members where id = asker))
+    returning id into jid;
+  update public.tasks set kept = 'keeping', kept_note = null where id = task;
+  return jid;
+end;
+$$;
+
+--
 -- Name: release_rounds(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -4381,6 +4465,8 @@ begin
       and attempts < 3
       and (kind not in ('work', 'plan', 'sandbox') or c.kind = 'claude')
       and (chat_id is null or public.member_sees_chat(chat_id, member_id))
+      -- Keeping finished work is known only to connections from 0.1.74 on.
+      and (kind <> 'keep' or public.version_at_least(c.limits ->> 'version', array[0, 1, 74]))
       and case lane when 'heavy' then kind in ('work', 'answer', 'sandbox') when 'light' then kind not in ('work', 'answer', 'sandbox')
                else kind in ('answer', 'view', 'combine', 'intro', 'client') end
     order by (kind in ('client', 'listen')) desc, (kind = 'sandbox'), (kind in ('combine', 'work', 'review')) desc, created_at
@@ -4402,6 +4488,19 @@ begin
   if j.kind = 'sandbox' then
     -- A client's copy is a branch of the team's repository too.
     return public.sandbox_job_payload(j) || jsonb_build_object('repo', (select tc.repo_url from public.table_code tc where tc.table_id = j.table_id), 'use_repo', c.use_repo);
+  end if;
+  if j.kind = 'keep' then
+    -- Only what git needs: the task's branch, and who asked for it to be kept.
+    return jsonb_build_object('job_id', j.id, 'kind', 'keep', 'table_id', j.table_id, 'chat_id', j.chat_id, 'task_id', j.task_id,
+      'branch', (select x.branch from public.tasks x where x.id = j.task_id),
+      'title', (select x.title from public.tasks x where x.id = j.task_id),
+      'me', (select display_name from public.members where id = c.member_id),
+      'who', j.brief,
+      -- Kept by itself into a shared repository only when the table chose that, not by default.
+      'chosen', coalesce((select tb.keep_work = 'auto' from public.tables tb where tb.id = j.table_id), false),
+      -- The commit the task finished at, so later pushes to its branch are not swept in.
+      'at', (select substring(x.result from '@ ([0-9a-f]{7,40})') from public.tasks x where x.id = j.task_id),
+      'repo', (select tc.repo_url from public.table_code tc where tc.table_id = j.table_id), 'use_repo', c.use_repo);
   end if;
   select * into q from public.messages where id = j.question_id;
 
@@ -4502,6 +4601,12 @@ begin
     'reference', (select tk.reference from public.tasks tk where tk.id = j.task_id),
     'task_title', (select tk.title from public.tasks tk where tk.id = j.task_id),
     'branch', (select tk.branch from public.tasks tk where tk.id = j.task_id),
+    'base_branch', (select tk.base_branch from public.tasks tk where tk.id = j.task_id),
+    -- The chat's latest work not kept into the project yet, so a question in the chat reads what was just made.
+    'chat_branch', (select case when coalesce(tk.kept, '') = 'kept' then null else tk.branch end from public.tasks tk
+                     where tk.chat_id = j.chat_id and tk.status <> 'stopped'
+                       and exists (select 1 from public.jobs w where w.task_id = tk.id and w.status = 'done' and coalesce((w.outcome ->> 'changed')::boolean, false))
+                     order by tk.created_at desc limit 1),
     'team', (select coalesce(jsonb_agg(distinct mem.display_name), '[]'::jsonb)
                from public.connections cn join public.members mem on mem.id = cn.member_id and mem.role in ('owner', 'developer')
               where cn.table_id = j.table_id and cn.revoked_at is null and cn.kind = 'claude'
@@ -4583,6 +4688,11 @@ begin
     perform public.give_up_client_job(j.id, reason);
     return;
   end if;
+  if j.kind = 'keep' then
+    update public.jobs set status = 'failed', error = public.hide_secrets(left(coalesce(reason, ''), 500)), lease_until = null where id = j.id;
+    update public.tasks set kept = 'failed', kept_note = public.hide_secrets(left(coalesce(reason, 'it could not be kept'), 300)) where id = j.task_id;
+    return;
+  end if;
   update public.jobs
      set status = case when j.attempts >= 3 or j.kind = 'listen' then 'failed'::public.job_status else 'queued'::public.job_status end,
          error = public.hide_secrets(left(coalesce(reason, ''), 500)), lease_until = null,
@@ -4633,6 +4743,29 @@ begin
   select * into j from public.jobs where id = job for update;
   if not found or j.member_id <> c.member_id or j.status <> 'running' then
     raise exception 'this job is not yours to finish';
+  end if;
+
+  if j.kind = 'keep' then
+    update public.jobs set status = 'done', finished_at = now(), lease_until = null where id = j.id;
+    -- Kept by itself, but not now: left as finished work with Keep it under it, nothing said.
+    if coalesce((info ->> 'waiting')::boolean, false) then
+      update public.tasks set kept = null where id = j.task_id;
+      return null;
+    end if;
+    if coalesce((info ->> 'kept')::boolean, false) then
+      update public.tasks set kept = 'kept', kept_at = now(), kept_note = public.hide_secrets(left(coalesce(info ->> 'into', ''), 200)) where id = j.task_id;
+    else
+      update public.tasks set kept = case when coalesce((info ->> 'clash')::boolean, false) then 'clash' else 'failed' end,
+             kept_note = public.hide_secrets(left(coalesce(nullif(btrim(clean), ''), 'it could not be kept'), 300)) where id = j.task_id;
+      -- Said once in the chat, plainly, so whoever is there knows it needs someone to put the two together.
+      if btrim(clean) <> '' and j.chat_id is not null then
+        insert into public.messages (table_id, chat_id, member_id, kind, body, by_ai, meta)
+          values (j.table_id, j.chat_id, j.member_id, 'answer', left(clean, 2000), true, jsonb_build_object('part', 'keep', 'task', j.task_id))
+          returning id into msg;
+      end if;
+    end if;
+    perform public.log_activity(j.table_id, j.member_id, 'task.kept', j.task_id, jsonb_build_object('job', j.id, 'kept', coalesce((info ->> 'kept')::boolean, false)));
+    return msg;
   end if;
 
   if j.kind = 'client' then
@@ -4902,6 +5035,10 @@ begin
     update public.tasks set status = 'done', finished_at = now(), result = public.hide_secrets(left(info ->> 'read', 200))
      where id = j.task_id and status = 'working'
        and not exists (select 1 from public.jobs o where o.task_id = j.task_id and o.id <> j.id and o.status in ('queued', 'running', 'waiting'));
+    -- Finished work is kept into the project by itself where the table says so.
+    if found and public.keeps_work(j.table_id) then
+      perform public.queue_keep(j.task_id, null);
+    end if;
   end if;
   if j.round is not null then
     perform public.release_rounds();
@@ -5224,6 +5361,11 @@ begin
                  then public.hide_secrets(runner_report.limits -> 'reads' ->> 'folder') end,
                'known', coalesce(runner_report.limits -> 'reads' ->> 'known', 'true') <> 'false')
              else c.limits -> 'reads' end,
+           -- How much room Longtable takes on that computer, in whole megabytes, and the most it keeps itself to.
+           'storage', case when jsonb_typeof(runner_report.limits -> 'storage') = 'object'
+                           and (runner_report.limits -> 'storage' ->> 'used') ~ '^[0-9]{1,9}$' and (runner_report.limits -> 'storage' ->> 'budget') ~ '^[0-9]{1,9}$'
+             then jsonb_build_object('used', (runner_report.limits -> 'storage' ->> 'used')::bigint, 'budget', (runner_report.limits -> 'storage' ->> 'budget')::bigint)
+             else c.limits -> 'storage' end,
            -- Whether fast mode can serve this AI, as its Claude Code said, and why not.
            'fast', case when runner_report.limits ->> 'fast' in ('off', 'on', 'cooldown') then runner_report.limits ->> 'fast' else c.limits ->> 'fast' end,
            'fast_why', case when runner_report.limits ? 'fast' then left(nullif(regexp_replace(coalesce(runner_report.limits ->> 'fast_why', ''), '[^a-z_]', '', 'g'), ''), 40) else c.limits ->> 'fast_why' end,
@@ -5808,6 +5950,22 @@ end;
 $$;
 
 --
+-- Name: set_keep_work(uuid, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.set_keep_work(t uuid, mode text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  if not public.may(t, 'settings') then raise exception 'only someone who may change settings can change that'; end if;
+  if mode not in ('auto', 'ask') then raise exception 'auto or ask'; end if;
+  update public.tables set keep_work = mode where id = t;
+  perform public.log_activity(t, public.my_member_id(t), 'table.keep_work', t, jsonb_build_object('mode', mode));
+end;
+$$;
+
+--
 -- Name: set_member_access(uuid, boolean, boolean, boolean); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -6217,9 +6375,15 @@ begin
   if task is null then
     name := btrim(public.hide_secrets(coalesce(nullif(btrim(title), ''), (select left(split_part(m.body, E'\n', 1), 70) from public.messages m where m.id = q), 'Work')));
     task := gen_random_uuid();
-    insert into public.tasks (id, table_id, chat_id, member_id, title, branch)
+    -- A chat carries on its own work: a new task starts from the chat's latest work that changed something, unless
+    -- that was kept into the project already, so a follow-up the listener called new still sees what was just made.
+    insert into public.tasks (id, table_id, chat_id, member_id, title, branch, base_branch)
       values (task, t, c, me, left(coalesce(nullif(name, ''), 'Work'), 120),
-              'longtable/' || coalesce(nullif(btrim(left(regexp_replace(lower(name), '[^a-z0-9]+', '-', 'g'), 40), '-'), ''), 'work') || '-' || left(task::text, 8));
+              'longtable/' || coalesce(nullif(btrim(left(regexp_replace(lower(name), '[^a-z0-9]+', '-', 'g'), 40), '-'), ''), 'work') || '-' || left(task::text, 8),
+              (select case when coalesce(tk.kept, '') = 'kept' then null else tk.branch end from public.tasks tk
+                where tk.chat_id = c and tk.status <> 'stopped'
+                  and exists (select 1 from public.jobs w where w.task_id = tk.id and w.status = 'done' and coalesce((w.outcome ->> 'changed')::boolean, false))
+                order by tk.created_at desc limit 1));
   else
     update public.tasks set status = 'working', finished_at = null where id = task;
   end if;
@@ -6796,6 +6960,17 @@ CREATE FUNCTION public.upload_slot_open(t text, folder text) RETURNS boolean
   select folder ~ '^ai-[0-9a-f]{32}$' and exists (select 1 from public.upload_slots s
     where s.key = substring(folder from 4) and s.table_id::text = t and s.expires_at > now())
     and not exists (select 1 from storage.objects o where o.bucket_id = 'attachments' and o.name like t || '/' || folder || '/%');
+$_$;
+
+--
+-- Name: version_at_least(text, integer[]); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.version_at_least(v text, want integer[]) RETURNS boolean
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO ''
+    AS $_$
+  select coalesce(v ~ '^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$' and string_to_array(v, '.')::integer[] >= want, false);
 $_$;
 
 --
@@ -7450,6 +7625,8 @@ CREATE TABLE public.tables (
     when_final_offline text DEFAULT 'wait'::text NOT NULL,
     client_chat uuid,
     main_owner uuid,
+    keep_work text,
+    CONSTRAINT tables_keep_work_check CHECK ((keep_work = ANY (ARRAY['auto'::text, 'ask'::text]))),
     CONSTRAINT tables_name_check CHECK (((char_length(btrim(name)) >= 1) AND (char_length(btrim(name)) <= 80))),
     CONSTRAINT tables_undo_seconds_check CHECK (((undo_seconds >= 5) AND (undo_seconds <= 300))),
     CONSTRAINT tables_when_final_offline_check CHECK ((when_final_offline = ANY (ARRAY['wait'::text, 'next'::text])))
@@ -7471,6 +7648,11 @@ CREATE TABLE public.tasks (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     finished_at timestamp with time zone,
     reference jsonb,
+    base_branch text,
+    kept text,
+    kept_at timestamp with time zone,
+    kept_note text,
+    CONSTRAINT tasks_kept_check CHECK ((kept = ANY (ARRAY['keeping'::text, 'kept'::text, 'clash'::text, 'failed'::text]))),
     CONSTRAINT tasks_status_check CHECK ((status = ANY (ARRAY['working'::text, 'done'::text, 'stopped'::text]))),
     CONSTRAINT tasks_title_check CHECK (((char_length(title) >= 1) AND (char_length(title) <= 120)))
 );
@@ -10797,6 +10979,22 @@ GRANT ALL ON FUNCTION public.judge_change(change uuid, answer text, said text) T
 GRANT ALL ON FUNCTION public.judge_change(change uuid, answer text, said text) TO service_role;
 
 --
+-- Name: FUNCTION keep_task(task uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.keep_task(task uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.keep_task(task uuid) TO authenticated;
+GRANT ALL ON FUNCTION public.keep_task(task uuid) TO service_role;
+
+--
+-- Name: FUNCTION keeps_work(t uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.keeps_work(t uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.keeps_work(t uuid) TO authenticated;
+GRANT ALL ON FUNCTION public.keeps_work(t uuid) TO service_role;
+
+--
 -- Name: FUNCTION kept_line(v text, n integer); Type: ACL; Schema: public; Owner: -
 --
 
@@ -11107,6 +11305,13 @@ GRANT ALL ON FUNCTION public.place_ai(t uuid, device uuid, env text) TO service_
 REVOKE ALL ON FUNCTION public.prepare_client_sandbox(m uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.prepare_client_sandbox(m uuid) TO authenticated;
 GRANT ALL ON FUNCTION public.prepare_client_sandbox(m uuid) TO service_role;
+
+--
+-- Name: FUNCTION queue_keep(task uuid, asker uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.queue_keep(task uuid, asker uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.queue_keep(task uuid, asker uuid) TO service_role;
 
 --
 -- Name: FUNCTION release_rounds(); Type: ACL; Schema: public; Owner: -
@@ -11534,6 +11739,14 @@ GRANT ALL ON FUNCTION public.set_full_claude(conn uuid, full_on boolean) TO auth
 GRANT ALL ON FUNCTION public.set_full_claude(conn uuid, full_on boolean) TO service_role;
 
 --
+-- Name: FUNCTION set_keep_work(t uuid, mode text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.set_keep_work(t uuid, mode text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.set_keep_work(t uuid, mode text) TO authenticated;
+GRANT ALL ON FUNCTION public.set_keep_work(t uuid, mode text) TO service_role;
+
+--
 -- Name: FUNCTION set_member_access(m uuid, settings boolean, invite boolean, clients boolean); Type: ACL; Schema: public; Owner: -
 --
 
@@ -11798,6 +12011,14 @@ REVOKE ALL ON FUNCTION public.upload_slot_open(t text, folder text) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.upload_slot_open(t text, folder text) TO anon;
 GRANT ALL ON FUNCTION public.upload_slot_open(t text, folder text) TO authenticated;
 GRANT ALL ON FUNCTION public.upload_slot_open(t text, folder text) TO service_role;
+
+--
+-- Name: FUNCTION version_at_least(v text, want integer[]); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.version_at_least(v text, want integer[]) TO anon;
+GRANT ALL ON FUNCTION public.version_at_least(v text, want integer[]) TO authenticated;
+GRANT ALL ON FUNCTION public.version_at_least(v text, want integer[]) TO service_role;
 
 --
 -- Name: TABLE activity; Type: ACL; Schema: public; Owner: -

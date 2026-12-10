@@ -64,7 +64,7 @@ export type Job = {
   created_at: string;
 };
 
-export type Limits = { ai?: string | null; plan?: string | null; model?: string | null; status?: string | null; models?: string[]; fast?: string | null; fast_why?: string | null; version?: string | null; reads?: { repo: string | null; folder: string | null; known: boolean } | null; tools?: string[] | null; wake?: boolean; windows?: { name: string; used: number; resets: string | null }[] };
+export type Limits = { storage?: { used: number; budget: number }; ai?: string | null; plan?: string | null; model?: string | null; status?: string | null; models?: string[]; fast?: string | null; fast_why?: string | null; version?: string | null; reads?: { repo: string | null; folder: string | null; known: boolean } | null; tools?: string[] | null; wake?: boolean; windows?: { name: string; used: number; resets: string | null }[] };
 // A person's own command or skill on their computer: its name and a line on what it is for.
 export type Command = { name: string; about: string; kind: "command" | "skill" | "prompt" | "builtin" };
 export type Connection = { id: string; member_id: string; kind: "claude" | "codex"; last_seen: string | null; revoked_at: string | null; created_at: string; limits?: Limits | null; model_choice?: string | null;
@@ -141,8 +141,10 @@ export type SandboxChange = {
 };
 export const CHANGE_COLUMNS = "id, member_id, words, status, summary, detail, files, commit, stale, verdict, note, task_id, created_at, finished_at, test, undone";
 // One piece of work the AIs took on: its title, the branch it is on, and how it ended.
-export type Task = { id: string; chat_id: string; member_id: string | null; title: string; branch: string; status: "working" | "done" | "stopped"; result: string | null; created_at: string; finished_at: string | null };
-export const TASK_COLUMNS = "id, chat_id, member_id, title, branch, status, result, created_at, finished_at";
+// kept: whether finished work was put into the project's main branch ("Keep it", or by itself where the table says so).
+export type Task = { id: string; chat_id: string; member_id: string | null; title: string; branch: string; status: "working" | "done" | "stopped"; result: string | null; created_at: string; finished_at: string | null;
+  kept?: "keeping" | "kept" | "clash" | "failed" | null; kept_note?: string | null };
+export const TASK_COLUMNS = "id, chat_id, member_id, title, branch, status, result, created_at, finished_at, kept, kept_note";
 export const NOTE_COLUMNS = "id, member_id, kind, title, body, updated_at";
 export const CONNECTION_COLUMNS = "id, member_id, kind, last_seen, revoked_at, created_at, limits, model_choice, open_paths, share_paths, effort, fast, full_claude, in_folder, push_anywhere, use_repo, browser, mode";
 export const DECISION_COLUMNS =

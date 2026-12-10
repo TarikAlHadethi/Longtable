@@ -12,7 +12,7 @@ import { newer, ownDir, ownVersion, restartOnNew, updateTo, updatesFromPlugin } 
 import { keepStartupCurrent, keepWakeLink } from "./autostart.mjs";
 import { SESSION_IDLE_MS, endAllSessions, endIdleSessions, endSession, keepForSession, stopLeftovers, stopProcs, touchSession } from "./procs.mjs";
 import { forgetSession, giveBackSession, sessionInUse, newSessionId, remember as rememberSession, sessionFor, takeSession, unseen } from "./sessions.mjs";
-import { attachedPrompt, commandPrompt, fetchAttachments, fetchLinks, linksIn, loadCommand, materialsPrompt, scanCommands, shareable } from "./extras.mjs";
+import { attachedPrompt, commandPrompt, fetchAttachments, tidyFiles, fetchLinks, linksIn, loadCommand, materialsPrompt, scanCommands, shareable } from "./extras.mjs";
 import { execFile, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir, uptime } from "node:os";
@@ -21,7 +21,7 @@ import { client } from "./api.mjs";
 import { ask, findClaude, stopAll } from "./claude.mjs";
 import { askCodex, codexLimits, findCodex } from "./codex.mjs";
 import { packCode } from "./pack.mjs";
-import { changedSoFar, closeTree, fileFolder, folderChanges, folderState, freshCopy, isAddress, pushPlan, sourceFor, trustedRepo, landTree, landWork, neverCommit, openBranch, openTree, openWork, ownFolder, layTree, tidyTrees, patchOf, realRepo, refreshBranch, safeTable, treeChanges, undoCommit, workBranch } from "./repo.mjs";
+import { changedSoFar, closeTree, keepWork, fileFolder, folderChanges, folderState, freshCopy, isAddress, pushPlan, sourceFor, trustedRepo, landTree, landWork, neverCommit, openBranch, openTree, openWork, ownFolder, layTree, tidyTrees, patchOf, realRepo, refreshBranch, safeTable, treeChanges, undoCommit, workBranch } from "./repo.mjs";
 import { alwaysRules } from "./approve-server.mjs";
 import { bridgeKey, forkBridge } from "./local.mjs";
 import { fileURLToPath } from "node:url";
@@ -30,9 +30,12 @@ import { forgetDevice, isLinked, syncDevice } from "./device.mjs";
 import { CLIENT_LOOK_SYSTEM, DOING, FOLDER_DOING, FOLDER_READING, FULL_DOING, FULL_READING, KINDS, NL, PLANNING, TALK_ROOM, buildPrompt, clientLookPrompt, clientPrompt, clientSchema, listenPrompt, listenSchema, listenSystem, notesPrompt, notesSystem, sandboxPrompt, sandboxSystem, stamped, systemFor, withPasted, yours } from "./prompts.mjs";
 import { SESSION_KINDS, YOURS, cleanSources, folderBusy, folderSessions, forgetRemembers, handoutPlace, mind, remember, remembers, remembersRoot, sessionOnDisk, sessionsGrew } from "./context.mjs";
 import { sandboxRefusal } from "./copy-guard.mjs";
+import { keepToBudget, leftovers, storageReport } from "./storage.mjs";
 
 // Whether longtable:// on this computer starts the connection (keepWakeLink, at start).
 let wakeLink = false;
+// How much room Longtable takes here, as last counted (storage.mjs), for the AI window.
+let roomUsed = null;
 
 // After each job, the person's plan limits go to the table, so its Usage page shows real numbers.
 // The model that did the work goes with them, so the table's home shows what each person's AI is running.
@@ -40,7 +43,7 @@ async function report(rpc, seat, limits, model) {
   if (!limits && !model) return;
   // Whether fast mode can serve this person's Claude, as Claude Code itself last said, so their AI's window can say so.
   const fast = seat.kind === "claude" && claudeSays.fast ? { fast: claudeSays.fast, fast_why: claudeSays.fastWhy } : {};
-  try { await rpc("runner_report", { token: seat.token, limits: { ai: seat.kind, ...(limits || {}), ...fast, version: ownVersion(), wake: wakeLink, reads: readsOf(seat), tools: toolsHere(), ...(model ? { model } : {}) } }); } catch (e) { log(`limits report failed: ${e.message}`); }
+  try { await rpc("runner_report", { token: seat.token, limits: { ai: seat.kind, ...(limits || {}), ...fast, version: ownVersion(), wake: wakeLink, reads: readsOf(seat), tools: toolsHere(), ...(roomUsed ? { storage: roomUsed } : {}), ...(model ? { model } : {}) } }); } catch (e) { log(`limits report failed: ${e.message}`); }
 }
 
 // What its AI window says it reads: the repository's address (never a sign-in in it), the name of their own folder
@@ -149,7 +152,9 @@ async function checked(job, prompt, once, opts) {
 
 async function workClientLook(rpc, seat, engines, job) {
   if (!engines.claude) throw new Error("Claude Code is not on this computer");
-  const copy = freshCopy(seat.table_id, seat.source);
+  const tree = realRepo(seat) || seat.source ? openTree(seat, null) : null;
+  const copy = tree || freshCopy(seat.table_id, null);
+  try {
   const once = async (prompt) => {
     const result = await ask({ claude: engines.claude, cwd: copy.dir, prompt, system: CLIENT_LOOK_SYSTEM, schema: clientFields(job, { look: true }),
       // A quick model and a light effort whatever the person picked for their own work: a client is waiting in a chat,
@@ -168,6 +173,7 @@ async function workClientLook(rpc, seat, engines, job) {
     info: { ...info, pass_on: s.pass_on === true, title: s.title || "" },
   });
   log(`client job ${job.job_id}: a deeper look answered from the code${s.pass_on === true ? ` and passed it on (${s.reason || "no reason"})` : ""}`);
+  } finally { closeTree(tree); }
 }
 
 // A team member's ChatGPT: no tools, so the connection packs the related code into the question. The schema and the
@@ -501,6 +507,24 @@ async function failed(rpc, seat, job, e) {
   try { await rpc("runner_fail", { token: seat.token, job: job.job_id, reason: plain(e) }); } catch (f) { log(`could not tell the table the job failed: ${f.message}`); }
 }
 
+// Keeping a finished task's work in the project: git only, no AI. Said in the chat only when it needs someone.
+async function workKeep(rpc, seat, job) {
+  const r = keepWork(seat, job.branch, job.title, job.who || job.me, { auto: !job.who, chosen: job.chosen === true, at: job.at || null });
+  // Kept by itself but not now (their folder has unsaved work, or a shared repository waits for someone to press it):
+  // left as finished work with Keep it under it, nothing said in the chat.
+  if (r.waiting) {
+    await rpc("runner_finish", { token: seat.token, job: job.job_id, answer: "", info: { kept: false, waiting: true, into: r.into } });
+    log(`keep job ${job.job_id}: left for someone to press Keep it (${r.why})`);
+    return;
+  }
+  const what = `"${String(job.title || job.branch).replace(/"/g, "'")}"`;
+  const files = (r.files || []).slice(0, 6).map((f) => `\`${f}\``).join(", ");
+  const answer = r.clash ? `${what} could not be kept into ${r.into} by itself: it and ${r.into} both changed ${files || "the same lines"}. Ask an AI here to put the two together, then press Keep it again.`
+    : r.failed ? `${what} was not kept into ${r.into}: ${r.why}. Once that is saved or put aside, press Keep it again.` : "";
+  await rpc("runner_finish", { token: seat.token, job: job.job_id, answer, info: { kept: !!r.kept, clash: !!r.clash, into: r.kept ? `${r.into} @ ${r.commit}` : r.into } });
+  log(`keep job ${job.job_id}: ${r.kept ? (r.already ? `already in ${r.into}` : `kept into ${r.into}`) : r.clash ? `clashed with ${r.into}` : `not kept (${r.why})`}`);
+}
+
 async function work(rpc, seat, engines, raw) {
   let job = cleanNames(raw);
   log(`${job.kind} job ${job.job_id} for ${job.me}`);
@@ -519,6 +543,10 @@ async function work(rpc, seat, engines, raw) {
       }
       await workSandbox(rpc, { ...seat, model: await chosenModel(rpc, seat, job) }, engines, job);
     } catch (e) { await failed(rpc, seat, job, e); }
+    return;
+  }
+  if (job.kind === "keep") {
+    try { await workKeep(rpc, seat, job); } catch (e) { await failed(rpc, seat, job, e); }
     return;
   }
   if (job.kind === "listen") {
@@ -557,14 +585,16 @@ async function work(rpc, seat, engines, raw) {
   try {
     // A request that runs in the person's own folder never reads the connection's copy: it is not fetched (a network
     // fetch and six git calls, up to two seconds, that held both lanes).
-    const inFolder = job.full === true && seat.kind === "claude" && job.in_folder !== false && !!ownFolder(seat);
-    const copy = inFolder ? null : freshCopy(seat.table_id, seat.source);
+    // With no code connected at all, an empty folder of its own.
+    const noCode = !realRepo(seat) && !seat.source;
+    const copy = noCode ? freshCopy(seat.table_id, null) : null;
     if (seat.kind === "codex") {
       // A ChatGPT seat that looks work over, or reports it, is handed the branch the work is on, not the default one.
       const b = seat.source && job.work_read && (job.kind === "review" || job.kind === "combine") ? job.branch || workBranch(job.chat_name) : null;
-      const o = b ? openWork(seat.table_id, b, "look") : null;
-      if (job.kind === "review" && o && !o.continued) throw new Error(`this computer cannot see the branch ${b}; set the table's repository in Settings so every AI reads the same one`);
-      return await workPacked(rpc, seat, engines, job, o ? { dir: o.dir, read: `${b} @ ${o.base.slice(0, 7)}` } : copy);
+      const o = noCode ? null : openTree(seat, b);
+      if (o) tree = o;
+      if (job.kind === "review" && b && o && !o.continued) throw new Error(`this computer cannot see the branch ${b}; set the table's repository in Settings so every AI reads the same one`);
+      return await workPacked(rpc, seat, engines, job, o ? { dir: o.dir, read: o.read } : copy);
     }
     if (!claude) throw new Error("Claude Code is not on this computer");
     // The table's own answer may also do the work the team asked for: in a folder of its own, onto the chat's branch.
@@ -583,8 +613,12 @@ async function work(rpc, seat, engines, raw) {
     const branch = !folder && (doing || onBranch) ? job.branch || workBranch(job.chat_name) : null;
     // Their full Claude Code, when they turned it on: in a git worktree of their own repository, with their own
     // settings and Claude Code's permission prompts brought to them in Longtable.
-    const full = job.full === true && seat.kind === "claude" && !!(realRepo(seat) || seat.source);
-    const opened = folder ? null : full ? openTree(seat, branch, { doing, job: job.job_id }) : branch ? openWork(seat.table_id, branch, doing ? "work" : "look") : null;
+    const full = job.full === true && seat.kind === "claude" && !noCode;
+    // Every job that reads or changes the code works in this project's kept checkout, moved to its version.
+    // A question in a chat reads that chat's latest work when it is not in the project yet, so "why is there so much
+    // empty space" is asked about the sheet just made, not the default branch.
+    const reads = !branch && !doing && job.chat_branch && ["look", "answer", "view", "plan"].includes(job.kind) ? job.chat_branch : branch;
+    const opened = folder || noCode ? null : openTree(seat, reads, { doing, from: job.base_branch || null });
     if (opened?.tree) tree = opened;
     // A review of work this computer cannot see would look over the default branch and call that the work. It says
     // so instead, and the round goes on without it. (Two people's AIs reading different repositories: the table's
@@ -640,6 +674,7 @@ async function work(rpc, seat, engines, raw) {
     // A look beats often: an early start the listener turned out not to need is stopped within a few seconds.
     beat = setInterval(tell, job.kind === "look" ? 4000 : 20000);
     const dir = folder || (opened ? opened.dir : copy.dir);
+    if (opened?.leftOut?.length) job = { ...job, leftOut: opened.leftOut };
     // What the connection hands this job (places they pointed at, attachments) sits beside their folder, never in it.
     if (folder) { side = join(home, "side", String(job.job_id).replace(/[^a-f0-9-]/gi, "")); rmSync(side, { recursive: true, force: true }); mkdirSync(side, { recursive: true }); }
     const handed = side || dir;
@@ -657,7 +692,7 @@ async function work(rpc, seat, engines, raw) {
     if (job.own_paths && seat.kind === "claude") {
       const at = pointedPaths(job.question);
       if (at.length) {
-        if (seat.source && !folder) neverCommit(seat.table_id, YOURS);
+        if (!opened && seat.source && !folder) neverCommit(seat.table_id, YOURS);
         laid = layPointed(join(handed, YOURS), at, { reading: !doing, home });
         log(`job ${job.job_id}: opened ${laid.files.length + laid.dirs.length + laid.copied.length} pointed place(s), left ${laid.skipped.length}`);
         // And, while their person leaves it on, the text of them for the other AIs on this same request.
@@ -670,13 +705,13 @@ async function work(rpc, seat, engines, raw) {
     // What was attached in the chat, fetched to where this AI can open it.
     let attached = null;
     if (job.attachments?.length && seat.kind === "claude") {
-      if (seat.source && !folder) neverCommit(seat.table_id, YOURS);
+      if (!opened && seat.source && !folder) neverCommit(seat.table_id, YOURS);
       attached = await fetchAttachments(rpc.base, seat.table_id, job.attachments, join(handed, YOURS));
       log(`job ${job.job_id}: ${attached.here.length} attachment(s) here, ${attached.not.length} not`);
     }
     // And the videos people linked to, fetched and made into pictures and words the same way.
     if (seat.kind === "claude" && linksIn(job).length) {
-      if (seat.source && !folder) neverCommit(seat.table_id, YOURS);
+      if (!opened && seat.source && !folder) neverCommit(seat.table_id, YOURS);
       note = "Watching a linked video"; soon();
       const linked = await fetchLinks(job, join(handed, YOURS));
       log(`job ${job.job_id}: ${linked.here.length} linked video(s) watched, ${linked.not.length} not`);
@@ -687,7 +722,7 @@ async function work(rpc, seat, engines, raw) {
     if (cmd) log(`job ${job.job_id}: running their /${cmd.name}`);
     files = !full && seat.kind === "claude" && ["look", "answer", "work", "combine"].includes(job.kind) ? await lockedFiles(rpc, seat, job, dir) : null;
     if (files) log(`job ${job.job_id}: can make PDFs and put files on its answer`);
-    if (full) { if (seat.source && !folder) neverCommit(seat.table_id, YOURS); fullRun = await fullSetup(rpc, seat, job, !!folder, dir, join(handed, YOURS, "watched")); log(`job ${job.job_id}: running as their full Claude Code in ${folder ? "their own folder" : opened.dir}`); }
+    if (full) { if (!opened && seat.source && !folder) neverCommit(seat.table_id, YOURS); fullRun = await fullSetup(rpc, seat, job, !!folder, dir, join(handed, YOURS, "watched")); log(`job ${job.job_id}: running as their full Claude Code in ${folder ? "their own folder" : opened.dir}`); }
     const before = folder ? folderState(folder) : null;
     // Their own Claude Code is at work in the same folder right now: said to both, never stopped.
     const folderInUse = folder ? folderBusy(folder) : false;
@@ -767,7 +802,7 @@ async function work(rpc, seat, engines, raw) {
         handoffs: job.kind === "plan" ? s.handoffs || [] : undefined,
         ok: job.kind === "review" ? s.ok !== false : true,
         read: folder ? (moved.length ? `changed ${moved.length} ${moved.length === 1 ? "file" : "files"} in ${job.me}'s folder` : `${job.me}'s folder`)
-          : job.kind === "combine" && job.work_read ? job.work_read : landed?.pushed ? `changed ${n} ${n === 1 ? "file" : "files"} on ${landed.branch} @ ${landed.commit}${landed.local ? `, only on ${job.me}'s computer` : ""}` : opened?.continued ? `${branch} @ ${opened.base.slice(0, 7)}` : copy.read,
+          : job.kind === "combine" && job.work_read ? job.work_read : landed?.pushed ? `changed ${n} ${n === 1 ? "file" : "files"} on ${landed.branch} @ ${landed.commit}${landed.local ? `, only on ${job.me}'s computer` : ""}` : opened ? opened.read : copy?.read || "no code connected",
         model: usedModel(result, seat) || "default",
         sources: cleanSources(dir, (s.sources || []).length || job.kind !== "combine" ? s.sources : (job.views || []).filter((v) => v.meta?.part === "work").flatMap((v) => v.meta?.sources || [])),
         how: s.how || "",
@@ -1107,6 +1142,14 @@ export async function runLoop({ pollMs = 1000, backup = false } = {}) {
       const t = tidyTrees(seats.filter((s) => s.kind === "claude").map((s) => realRepo(s)));
       if (t.removed.length || t.kept.length) log(`tidied its working copies: removed ${t.removed.length} (and ${t.deleted.length} empty branches), left ${t.kept.length}${t.kept.length ? ` (${[...new Set(t.kept.map((k) => k.why))].join(", ")})` : ""}`);
     } catch (e) { log(`could not tidy its working copies: ${e.message}`); }
+    try { tidyFiles(); } catch (e) { log(`could not tidy kept attachments: ${e.message}`); }
+    try { const g = leftovers(); if (g.length) log(`removed ${g.length} leftovers of older versions`); } catch (e) { log(`could not remove leftovers: ${e.message}`); }
+    // Kept under its budget: what is made again on demand first, oldest first, then checkouts no job is using.
+    try {
+      const r = keepToBudget(seats.filter((s) => s.kind === "claude").map((s) => realRepo(s)));
+      roomUsed = storageReport(r.after, r.limit);
+      if (r.after < r.before) log(`made room: Longtable used ${(r.before / 1024 ** 3).toFixed(1)} GB here, now ${(r.after / 1024 ** 3).toFixed(1)} GB`);
+    } catch (e) { log(`could not count the room it takes: ${e.message}`); }
   };
   tidy();
   setInterval(tidy, 6 * 3600 * 1000).unref?.();

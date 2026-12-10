@@ -29,6 +29,7 @@ import { stopLeftovers } from "../src/procs.mjs";
 import { endConnection, runLoop, runningConnection } from "../src/run.mjs";
 import { handOffTo, newer, ownVersion } from "../src/update.mjs";
 import { isLinked, linkDevice } from "../src/device.mjs";
+import { budget, sizeOf } from "../src/storage.mjs";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { forgetSecret, home, loadSecret, log, readConfig, saveSecret, writeConfig } from "../src/store.mjs";
@@ -250,6 +251,17 @@ function environments() {
   for (const e of envs) say(`${e.name}  (${e.where})${e.git ? "" : ", not a git project"}`);
 }
 
+// How much room Longtable takes here, and the most it keeps itself to: `longtable storage 20` sets 20 GB.
+function storage() {
+  const want = Number(args[0]);
+  if (args[0] !== undefined) {
+    if (!(want >= 1 && want <= 2000)) return say("Give the most Longtable may use here in GB, from 1 to 2000, like: longtable storage 20");
+    writeConfig({ ...readConfig(), storageGB: Math.round(want) });
+  }
+  const used = sizeOf(home);
+  say(`Longtable uses ${(used / 1024 ** 3).toFixed(1)} GB on this computer, and keeps itself under ${(budget() / 1024 ** 3).toFixed(0)} GB.`);
+}
+
 async function disconnect() {
   const config = readConfig();
   // The table is told first, so it takes the AI off at once (its list of commands goes with it).
@@ -299,8 +311,9 @@ try {
   }
   else if (command === "status") await status();
   else if (command === "environments") environments();
+  else if (command === "storage") storage();
   else if (command === "disconnect") await disconnect();
-  else say("Usage: longtable connect <code> | run | status | disconnect");
+  else say("Usage: longtable connect <code> | run | status | environments | storage [GB] | disconnect");
 } catch (e) {
   log(`error: ${e.message}`);
   process.stderr.write(`${e.message}\n`);

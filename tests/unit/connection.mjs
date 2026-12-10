@@ -92,11 +92,13 @@ try {
   check("a git older than 2.38 is told apart from one that can put two parts together", !gitCanJoin("git version 2.37.9").ok && gitCanJoin("git version 2.38.0").ok && gitCanJoin("git version 2.53.0.windows.1").ok);
   // Disconnecting takes the project's copies with it.
   const t = "11111111-2222-3333-4444-555555555555";
+  for (const place of ["trees/abcd/work", "repos/abcd.git", "media/files/abcd"]) { mkdirSync(join(process.env.LONGTABLE_HOME, place), { recursive: true }); writeFileSync(join(process.env.LONGTABLE_HOME, place, "a.txt"), "x"); }
   for (const place of ["copies", "work", "look", "pointed"]) { mkdirSync(join(process.env.LONGTABLE_HOME, place, place === "pointed" ? "abc" : t), { recursive: true }); writeFileSync(join(process.env.LONGTABLE_HOME, place, place === "pointed" ? "abc" : t, "a.txt"), "x"); }
   writeFileSync(join(process.env.LONGTABLE_HOME, "claude-sign-in-stand-in"), "kept");
   forgetCopies([t]);
   const left = ["copies", "work", "look"].filter((place) => existsSync(join(process.env.LONGTABLE_HOME, place, t)));
   check("disconnecting removes the project's copies, work and reading folders and the kept folder copies", left.length === 0 && !existsSync(join(process.env.LONGTABLE_HOME, "pointed")), left);
+  check("and the shared checkouts, clones and files fetched for jobs", ["trees", "repos", "media/files"].every((p) => !existsSync(join(process.env.LONGTABLE_HOME, p))));
   check("and leaves the person's own sign-in", existsSync(join(process.env.LONGTABLE_HOME, "claude-sign-in-stand-in")));
   // A cut never splits a character in two.
   const emoji = "ab😀";

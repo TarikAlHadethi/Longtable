@@ -1028,6 +1028,13 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
     }
   }
   // Stopping work says so when it did not stop.
+  function keepTask(id: string) {
+    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, kept: "keeping", kept_note: null } : t)));
+    supabase.rpc("keep_task", { task: id }).then(({ error }: { error: { message?: string } | null }) => {
+      if (error) didNotTake(error.message && !/^[A-Z0-9]{5}$/.test(error.message) ? `Not kept: ${error.message}.` : "That work was not kept. Try again.");
+      catchUp(true);
+    });
+  }
   function stopJob(id: string) {
     supabase.rpc("stop_job", { job: id }).then(({ error }: { error: unknown }) => { if (error) didNotTake("That work was not stopped. Try again."); catchUp(true); });
   }
@@ -1357,7 +1364,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
         ) : (
           <WorkPanel review={toReview.map((x) => ({ id: x.m.id, name: firstName(x.m.display_name), n: x.n }))} onReview={openSandbox} tasks={shownTasks} jobs={jobs} members={byId} aiWord={aiWord} open={rightOpen}
             onOpenChat={(id) => openChat(id)} onClear={clearTasks}
-            onStop={stopJob} repo={tableRepo ?? null} />
+            onStop={stopJob} onKeep={keepTask} repo={tableRepo ?? null} />
         )}
       </div>
 
