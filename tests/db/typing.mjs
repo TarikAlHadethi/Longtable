@@ -20,7 +20,7 @@ try {
   const ibrahim = await join(browser, await inviteLink(maya.page, "developer"), `typing-ib-${run}@example.test`, "Ibrahim");
   const id = (name) => sql(`select id from public.members where table_id = '${t}' and display_name = '${name}'`);
   const [samId, ibId] = [id("Sam"), id("Ibrahim")];
-  sql(`update public.members set bubble = 'blue' where id = '${ibId}'`);
+  sql(`update public.members set bubble = null where table_id = '${t}' and bubble = 'blue'; update public.members set bubble = 'blue' where id = '${ibId}'`);
   for (const p of [maya.page, sam.page, ibrahim.page]) { await p.reload(); await p.waitForSelector("[data-live]", { timeout: 20000 }); }
   const typers = (p) => p.evaluate(() => [...document.querySelectorAll("[data-typer]:not([data-out])")].map((e) => e.getAttribute("data-typer")));
   const until = async (fn, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn()) return true; await sleep(150); } return false; };
@@ -37,6 +37,21 @@ try {
   check("their bars move", /typer-bar/.test(bar), bar);
   const rowHides = await maya.page.locator("[data-testid=typing]").evaluate((e) => getComputedStyle(e).overflow);
   check("they rise from behind the box's edge, never drawn below it", rowHides === "hidden", rowHides);
+  {
+    sql(`insert into public.messages (table_id, chat_id, member_id, body, by_ai, kind) select '${t}', id, '${samId}', 'An answer to line up with', true, 'answer' from public.chats where table_id = '${t}' and is_general`);
+    await maya.page.waitForSelector("text=An answer to line up with");
+    for (const vw of [1280, 1600, 1920]) {
+      await maya.page.setViewportSize({ width: vw, height: 900 }); await sleep(800);
+      const at = await maya.page.evaluate(() => {
+        const z = parseFloat(getComputedStyle(document.body).zoom) || 1;
+        const box = document.querySelector("textarea").closest("[class*=composer]").getBoundingClientRect();
+        const words = [...document.querySelectorAll("p, div")].find((e) => e.childElementCount === 0 && e.textContent === "An answer to line up with").getBoundingClientRect();
+        const bars = document.querySelector("[data-typer]")?.getBoundingClientRect();
+        return { zoom: z, answerFromBox: (words.left - box.left), barsFromBox: bars && (bars.left - box.left), gapBelowBars: bars && (box.top - bars.bottom) };
+      });
+      check(`at ${vw} wide the bars start where the messages' words start, snug on the box`, Math.abs(at.barsFromBox - at.answerFromBox) < 1 && at.gapBelowBars <= 2, at);
+    }
+  }
   if (process.env.SHOT) { await sleep(1200); await maya.page.screenshot({ path: process.env.SHOT }); }
   check("Sam sees Ibrahim, not himself", await until(async () => (await typers(sam.page)).join() === ibId), await typers(sam.page));
 
