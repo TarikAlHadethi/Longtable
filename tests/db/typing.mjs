@@ -49,7 +49,7 @@ try {
         const bars = document.querySelector("[data-typer]")?.getBoundingClientRect();
         return { zoom: z, answerFromBox: (words.left - box.left), barsFromBox: bars && (bars.left - box.left), gapBelowBars: bars && (box.top - bars.bottom) };
       });
-      check(`at ${vw} wide the bars start where the messages' words start, snug on the box`, Math.abs(at.barsFromBox - at.answerFromBox) < 1 && at.gapBelowBars <= 2, at);
+      check(`at ${vw} wide the bars start where the messages' words start, tucked behind the box's edge`, Math.abs(at.barsFromBox - at.answerFromBox) < 1 && at.gapBelowBars <= 0 && at.gapBelowBars >= -3, at);
     }
   }
   if (process.env.SHOT) { await sleep(1200); await maya.page.screenshot({ path: process.env.SHOT }); }
