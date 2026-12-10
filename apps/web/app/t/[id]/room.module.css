@@ -755,10 +755,10 @@
 }
 .typer i {
   width: 4px; height: 100%; border-radius: 2px; background: var(--bubble-dot); transform-origin: 50% 100%;
-  animation: typer-bar 0.5s ease-in-out infinite alternate;
+  animation: typer-bar 0.25s ease-in-out infinite alternate;
 }
-.typer i:nth-child(2) { animation-duration: 0.4s; animation-delay: -0.2s; }
-.typer i:nth-child(3) { animation-duration: 0.6s; animation-delay: -0.35s; }
+.typer i:nth-child(2) { animation-duration: 0.2s; animation-delay: -0.1s; }
+.typer i:nth-child(3) { animation-duration: 0.3s; animation-delay: -0.17s; }
 .typerOut { width: 0; margin-right: 0; transform: translateY(120%); opacity: 0; }
 @keyframes typer-in { from { transform: translateY(120%); } to { transform: none; } }
 @keyframes typer-bar { from { transform: scaleY(0.28); } to { transform: scaleY(1); } }
