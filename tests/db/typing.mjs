@@ -37,7 +37,7 @@ try {
   check("their bars move", /typer-bar/.test(bar), bar);
   const rowHides = await maya.page.locator("[data-testid=typing]").evaluate((e) => getComputedStyle(e).overflow);
   check("they rise from behind the box's edge, never drawn below it", rowHides === "hidden", rowHides);
-  if (process.env.SHOT) await maya.page.screenshot({ path: process.env.SHOT });
+  if (process.env.SHOT) { await sleep(1200); await maya.page.screenshot({ path: process.env.SHOT }); }
   check("Sam sees Ibrahim, not himself", await until(async () => (await typers(sam.page)).join() === ibId), await typers(sam.page));
 
   const xBefore = await maya.page.locator(`[data-typer="${ibId}"]`).evaluate((e) => e.getBoundingClientRect().left);
