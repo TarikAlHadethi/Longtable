@@ -1,7 +1,7 @@
 {
   "name": "longtable",
   "displayName": "Longtable",
-  "version": "0.1.75",
+  "version": "0.1.76",
   "description": "Brings your own Claude Code to your team's tables on longtable.chat, in the background, on your own plan.",
   "author": {
     "name": "Longtable",

@@ -18,7 +18,7 @@ import { refused } from "./pointed.mjs";
 import { videoLinks, watchLink } from "./media.mjs";
 import { watchedLine } from "./extras.mjs";
 import { hideSecrets, home } from "./store.mjs";
-import { printPage, printProblems } from "./print.mjs";
+import { printPage, printProblems, printScale } from "./print.mjs";
 import { client } from "./api.mjs";
 
 const NL = String.fromCharCode(10);
@@ -254,25 +254,39 @@ export async function makePdf(path, html = null, name = null) {
   mkdirSync(out, { recursive: true });
   const pdf = join(out, basename(real).replace(/\.(html?|svg)$/i, "") + ".pdf");
   let checked = null, why = "";
+  const clear = async (profile) => { for (let i = 0; i < 5; i++) { try { rmSync(profile, { recursive: true, force: true }); return; } catch { await new Promise((r) => setTimeout(r, 300)); } } };
+  // Printed and checked (print.mjs) by the first browser that can be spoken to; every browser is tried that way before
+  // any prints the plain way, unchecked, which shrinks a page with screen-reader text on it (a browser mid-update
+  // refuses the pipe now and then).
   for (const browser of browsers) {
-  const profile = join(out, `.profile-${randomUUID()}`);
-  // Printed and checked (print.mjs); if the browser cannot be spoken to, printed the plain way, unchecked.
-  try {
-    checked = await printPage(browser, pathToFileURL(real).href, profile);
-    writeFileSync(pdf, checked.pdf);
-  } catch (e) {
-    process.stderr.write(`make_pdf: printing with checks failed, printing plainly: ${String(e?.message || e).slice(0, 200)}\n`);
-    try { rmSync(profile, { recursive: true, force: true }); } catch {}
-    const { spawnSync } = await import("node:child_process");
-    const r = spawnSync(browser, ["--headless=new", "--disable-gpu", "--no-first-run", "--no-pdf-header-footer", `--user-data-dir=${profile}`, "--virtual-time-budget=15000",
-      `--print-to-pdf=${pdf}`, pathToFileURL(real).href], { timeout: 90 * 1000, windowsHide: true, encoding: "utf8" });
-    why = String(r.error?.message || r.stderr || "").slice(0, 300);
+    const profile = join(out, `.profile-${randomUUID()}`);
+    try {
+      checked = await printPage(browser, pathToFileURL(real).href, profile);
+      writeFileSync(pdf, checked.pdf);
+    } catch (e) {
+      checked = null;
+      process.stderr.write(`make_pdf: ${basename(browser)} could not print with checks: ${String(e?.message || e).slice(0, 200)}\n`);
+    }
+    await clear(profile);
+    if (checked) break;
   }
-  for (let i = 0; i < 5; i++) { try { rmSync(profile, { recursive: true, force: true }); break; } catch { await new Promise((r) => setTimeout(r, 300)); } }
-  let printed = false;
-  try { printed = statSync(pdf).size > 0; } catch {}
-  if (printed) break;
-  process.stderr.write(`make_pdf: ${basename(browser)} could not print${why ? `: ${why}` : ""}; trying the next browser\n`);
+  if (!checked) {
+    const { spawnSync } = await import("node:child_process");
+    for (const browser of browsers) {
+      const profile = join(out, `.profile-${randomUUID()}`);
+      const r = spawnSync(browser, ["--headless=new", "--disable-gpu", "--no-first-run", "--no-pdf-header-footer", `--user-data-dir=${profile}`, "--virtual-time-budget=15000",
+        `--print-to-pdf=${pdf}`, pathToFileURL(real).href], { timeout: 90 * 1000, windowsHide: true, encoding: "utf8" });
+      why = String(r.error?.message || r.stderr || "").slice(0, 300);
+      await clear(profile);
+      let printed = false;
+      try { printed = statSync(pdf).size > 0; } catch {}
+      if (printed) {
+        // Unchecked for cut-off text, but how much it was shrunk can still be read from the file.
+        try { checked = { cut: [], scale: printScale(readFileSync(pdf)) }; } catch {}
+        break;
+      }
+      process.stderr.write(`make_pdf: ${basename(browser)} could not print${why ? `: ${why}` : ""}; trying the next browser\n`);
+    }
   }
   let made = false;
   try { made = statSync(pdf).size > 0; } catch {}
