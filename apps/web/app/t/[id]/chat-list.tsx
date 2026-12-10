@@ -9,9 +9,11 @@ import styles from "./room.module.css";
 // or from the menu behind the dots that show when the pointer is over it; the same menu deletes it.
 // The "+" opens the window that sets a new chat up (who is in it, notes, how the AIs answer); the same window changes
 // a chat later, from its menu, for whoever made it or an owner. A private chat carries a lock.
-export function ChatList({ chats, activeId, canDelete, canSetUp, onOpen, onNew, onSetUp, onRename, onDelete }: {
+export function ChatList({ chats, activeId, unread = {}, canDelete, canSetUp, onOpen, onNew, onSetUp, onRename, onDelete }: {
   chats: Chat[];
   activeId: string | null;
+  // Messages waiting in each chat for this person, shown at the row's end.
+  unread?: Record<string, number>;
   canDelete: (c: Chat) => boolean;
   canSetUp: (c: Chat) => boolean;
   onOpen: (id: string) => void;
@@ -80,6 +82,9 @@ export function ChatList({ chats, activeId, canDelete, canSetUp, onOpen, onNew, 
                 <span className={styles.chatName}><span className={styles.chatHash} aria-hidden="true">#</span>{c.name}</span>
                 {c.private && <span className={styles.chatLock} title="Private: only its people see it" aria-label="Private"><Lock size={13} /></span>}
               </button>
+              {/* Keyed on the number, so each new one pops in. */}
+              {!!unread[c.id] && c.id !== activeId && <span key={unread[c.id]} className={styles.unread} data-testid="chat-unread" data-n={unread[c.id] > 99 ? "99+" : unread[c.id]}
+                aria-label={`${unread[c.id]} new`}>{unread[c.id] > 99 ? "99+" : unread[c.id]}</span>}
               {!c.pending && <button className={styles.chatMore} aria-label={`More for ${c.name}`} aria-haspopup="menu" aria-expanded={menu === c.id} data-chat-menu
                 onClick={() => setMenu(menu === c.id ? null : c.id)}>
                 <Dots size={16} />

@@ -17,6 +17,8 @@ import { AiWindow, TableWindow } from "./seat-windows";
 import { PageIcon, PagesList, PageWindow } from "./page-window";
 import { arrived, MessageRow, NONE } from "./message-row";
 import { ChatList } from "./chat-list";
+import { useUnread } from "./use-unread";
+import { TypingBars } from "./typing";
 import { DecisionCard } from "./decision-card";
 import { Invite } from "./invite";
 import { BugButton, LogsPanel } from "./panels";
@@ -179,9 +181,43 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
   const { pages, pageVersions, pageComments, pageValues, pins, setPins, openPage, setOpenPage, pagesOpen, setPagesOpen, viewing, setViewing, readPages, applyPage, pagesByJob } = usePages(supabase, table.id, me.id);
   const channelRef = useRef<RealtimeChannel | null>(null);
   // Who else has a page open: told through the team's own presence, never stored.
-  useEffect(() => { channelRef.current?.track({ at: Date.now(), page: openPage }).catch(() => {}); }, [openPage]);
+  // and who is typing in which chat (for the bars over the box), both in the one presence each person keeps.
+  const presenceRef = useRef<{ at: number; page: string | null; typing: string | null; since: number | null }>({ at: Date.now(), page: null, typing: null, since: null });
+  // At most one presence change a second (the realtime server drops a channel that sends faster), the newest one last.
+  const toldAt = useRef(0);
+  const tellLater = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tell = useCallback((patch: Partial<{ page: string | null; typing: string | null; since: number | null }>) => {
+    presenceRef.current = { ...presenceRef.current, ...patch, at: Date.now() };
+    if (tellLater.current) return;
+    const send = () => {
+      tellLater.current = null;
+      toldAt.current = Date.now();
+      channelRef.current?.track(presenceRef.current).catch((e: unknown) => console.warn("[presence] could not be told:", e));
+    };
+    const wait = toldAt.current + 1000 - Date.now();
+    if (wait <= 0) send(); else tellLater.current = setTimeout(send, wait);
+  }, []);
+  useEffect(() => () => { if (tellLater.current) clearTimeout(tellLater.current); }, []);
+  useEffect(() => { tell({ page: openPage }); }, [openPage, tell]);
+  const [typers, setTypers] = useState<{ who: string; chat: string; since: number }[]>([]);
+  // Typing: said once when it starts, and again when it stops (4 s after the last key, on sending, or leaving the chat).
+  const typingStop = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stopTyping = useCallback(() => {
+    if (typingStop.current) clearTimeout(typingStop.current);
+    typingStop.current = null;
+    if (presenceRef.current.typing) tell({ typing: null, since: null });
+  }, [tell]);
+  const typed = useCallback((text: string, where: string | undefined) => {
+    if (!where || !text.trim()) return stopTyping();
+    if (presenceRef.current.typing !== where) tell({ typing: where, since: Date.now() });
+    if (typingStop.current) clearTimeout(typingStop.current);
+    typingStop.current = setTimeout(stopTyping, 4000);
+  }, [tell, stopTyping]);
   const [tableOpen, setTableOpen] = useState(false);
   const [draft, setDraft] = useDraft(`lt-draft:${table.id}`);
+  // Sent or emptied: no longer typing; nor once they leave the chat or the page.
+  useEffect(() => { if (!draft.trim()) stopTyping(); }, [draft, stopTyping]);
+  useEffect(() => stopTyping, [chatId, stopTyping]);
   const [rightOpen, setRightOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   // The sidebar put away on a wide screen (kept per device), and whether it is showing over the room for the moment.
@@ -319,6 +355,12 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
   // Who hears a decision meant for the client: one client by name; with several, every one of them.
   const clientName = clients.length > 1 ? "every client" : client?.display_name ?? "the client";
   const chat = chatById.get(chatId) ?? chats[0];
+  // How many messages wait in each chat, beside it in the sidebar, counted live as they arrive.
+  const { unread, heard, readUnread } = useUnread({ supabase, tableId: table.id, meId: me.id, openChat: view === "chat" ? chat?.id ?? null : null });
+  const heardRef = useRef(heard);
+  heardRef.current = heard;
+  const readUnreadRef = useRef(readUnread);
+  readUnreadRef.current = readUnread;
   const unset = chat?.set_up === false;
   const myConnection = connections.find((c) => !c.revoked_at && c.member_id === me.id);
   // Their own computer's terminal (computer.tsx): only while their AI runs as their full Claude Code, which
@@ -421,7 +463,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
     if (!light) lastFull.current = Date.now();
     const none = Promise.resolve({ data: null });
     const ask = (go: boolean, read: () => PromiseLike<{ data: unknown }>) => (go ? read() : none);
-    if (!light) { readApprovals(); readJoinsRef.current(); readWroteRef.current(); }
+    if (!light) { readApprovals(); readJoinsRef.current(); readWroteRef.current(); readUnreadRef.current(); }
     const [{ data: recent }, { data: inFlight }, { data: ds }, { data: rq }, { data: cs }, { data: tk }, { data: sc }, { data: bx }, { data: ch }] = await Promise.all([
       read.messages(light ? 40 : 100),
       read.jobs(),
@@ -490,7 +532,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
       if (name === "messages") {
         const m = record as unknown as Message;
         setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev.map((x) => (x.id === m.id ? { ...x, ...m } : x)) : arrived(prev, [m])));
-        if (kind === "INSERT") mentionRef.current(m);
+        if (kind === "INSERT") { mentionRef.current(m); heardRef.current(m); }
         if (!known.current.has(m.member_id)) refreshMembers();
       } else if (name === "members") {
         const { id, display_name, role, color, created_at, avatar, name_color, status, bubble, test } = record as unknown as Member;
@@ -570,7 +612,11 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
       ch.on("broadcast", { event: "INSERT" }, onChange("INSERT"))
         .on("broadcast", { event: "UPDATE" }, onChange("UPDATE"))
         .on("presence", { event: "sync" }, () => {
-          const state = ch.presenceState() as Record<string, { page?: string | null }[]>;
+          const state = ch.presenceState() as Record<string, { page?: string | null; typing?: string | null; since?: number | null }[]>;
+          setTypers(Object.entries(state).filter(([who]) => who !== me.id).flatMap(([who, metas]) => {
+            const t = metas.find((x) => x.typing);
+            return t?.typing ? [{ who, chat: t.typing, since: t.since ?? 0 }] : [];
+          }));
           const ids = new Set(Object.keys(state));
           ids.add(me.id);
           setOnline(ids);
@@ -583,7 +629,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
           setLive(status === "SUBSCRIBED");
           if (status === "SUBSCRIBED") {
             channelRef.current = ch;
-            await ch.track({ at: Date.now(), page: null });
+            await ch.track({ ...presenceRef.current, at: Date.now() });
             // The first join right after the page was made would only read again what the server just read for it
             // (about thirty requests for nothing). Rejoining, or joining late, may have missed something, so it reads.
             const first = !joined.current;
@@ -1139,7 +1185,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
         <aside className={`${styles.aside} ${drawerOpen ? styles.asideOpen : ""} ${sideAway && sidePeek ? styles.asidePeek : ""}`} aria-label="Menu"
           onMouseLeave={() => { if (sideAway) setSidePeek(false); }} data-away={sideAway || undefined}>
           <div className={styles.drawerProject}>{tableName}</div>
-          <ChatList chats={chats} activeId={view === "chat" ? chat?.id ?? null : null}
+          <ChatList chats={chats} activeId={view === "chat" ? chat?.id ?? null : null} unread={unread}
             canDelete={(c) => !c.is_general && (self.role === "owner" || c.created_by === me.id)}
             canSetUp={canSetUp} onNew={() => { setNewName(""); setSetupFor("new"); }} onSetUp={(c) => setSetupFor(c)}
             onOpen={openChat} onRename={renameChat} onDelete={deleteChat} />
@@ -1329,8 +1375,9 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
           <DropOverlay add={attach.add} off={unset} />
           <div className={styles.composerWrap} {...dropHandlers(attach)} hidden={unset}>
             <AttachTray a={attach} />
+            <TypingBars typers={typers.filter((t) => t.chat === chat?.id)} members={members} />
             <Composer draft={draft} setDraft={setDraft} inputRef={inputRef} grow={grow} attach={attach} myConnection={myConnection} myCommands={myCommands}
-              members={members} me={me} chat={chat} aiWord={aiWord} send={send} askTable={askTable} doSlash={doSlash} pastedRef={pastedRef} />
+              members={members} me={me} chat={chat} aiWord={aiWord} send={send} askTable={askTable} doSlash={doSlash} pastedRef={pastedRef} onType={(text) => typed(text, chat?.id)} />
             <div className={styles.composerTools}>
               {chat?.answers !== "off" && myConnection?.kind === "claude" && myConnection.full_claude && (
                 <ModePick value={myConnection.mode ?? "auto"} onPick={(m) => setMode(myConnection.id, m)} />

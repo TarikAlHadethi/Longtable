@@ -15,10 +15,12 @@ const CLAUDE_ALSO: Record<string, true> = { model: true, status: true, effort: t
 export const runsHere = (myCommands: Command[], name: string) => myCommands.some((c) => c.name.toLowerCase() === name.toLowerCase() && (c.kind !== "builtin" || !!c.about));
 
 // The box a person writes in, with their own "/" commands and the team's people to ping offered as they type.
-export function Composer({ draft, setDraft, inputRef, grow, attach, myConnection, myCommands, members, me, chat, aiWord, send, askTable, doSlash, pastedRef }: {
+export function Composer({ draft, setDraft, inputRef, grow, attach, myConnection, myCommands, members, me, chat, aiWord, send, askTable, doSlash, pastedRef, onType }: {
   draft: string; setDraft: Dispatch<SetStateAction<string>>; inputRef: RefObject<HTMLTextAreaElement | null>; grow: () => void;
   attach: ReturnType<typeof useAttach>; myConnection: Connection | undefined; myCommands: Command[]; members: Member[]; me: Pick<Member, "id">;
   chat: Chat | undefined; aiWord: (id: string) => string; send: () => void; askTable: () => void; doSlash: (body: string) => boolean; pastedRef: RefObject<string[]>;
+  // Told of every key typed, so the others see this person typing.
+  onType?: (text: string) => void;
 }) {
   const [slashAt, setSlashAt] = useState(0);
   // Their own AI's commands and skills, offered while a "/" and the start of a name are being typed: at the start of
@@ -105,7 +107,7 @@ export function Composer({ draft, setDraft, inputRef, grow, attach, myConnection
             const t = e.clipboardData.getData("text/plain");
             if (t && (t.length >= 150 || (t.match(/\n/g) || []).length >= 2)) pastedRef.current.push(t);
           }}
-          onChange={(e) => { setDraft(e.target.value); setSlashAt(0); grow(); }}
+          onChange={(e) => { setDraft(e.target.value); setSlashAt(0); grow(); onType?.(e.target.value); }}
           onKeyDown={(e) => {
             // With the list of their own commands open, the arrows move through it and Enter or Tab takes one.
             if (slash.length > 0) {

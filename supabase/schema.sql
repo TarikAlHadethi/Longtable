@@ -878,6 +878,27 @@ end;
 $$;
 
 --
+-- Name: chat_read(uuid, timestamp with time zone); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.chat_read(c uuid, upto timestamp with time zone) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  t uuid;
+  me uuid;
+begin
+  select table_id into t from public.chats where id = c;
+  if t is null or not public.is_team(t) or not public.can_see_chat(c) then raise exception 'not a chat you can see'; end if;
+  me := public.my_member_id(t);
+  insert into public.chat_reads (member_id, chat_id, read_at)
+  values (me, c, least(coalesce(upto, now()), now()))
+  on conflict (member_id, chat_id) do update set read_at = greatest(public.chat_reads.read_at, excluded.read_at);
+end;
+$$;
+
+--
 -- Name: chat_topic(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -886,6 +907,27 @@ CREATE FUNCTION public.chat_topic(t uuid, c uuid) RETURNS text
     SET search_path TO ''
     AS $$
   select case when c is not null and public.chat_is_private(c) then 'room:' || c::text else 'team:' || t::text end;
+$$;
+
+--
+-- Name: chats_unread(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.chats_unread(t uuid) RETURNS TABLE(chat uuid, n integer)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select c.id, (select count(*)::integer from (
+      select 1 from public.messages x
+       where x.chat_id = c.id and x.kind in ('chat', 'answer', 'client', 'github')
+         and x.created_at > coalesce(r.read_at, greatest(me.created_at, c.created_at))
+         and (x.by_ai or x.member_id <> me.id)
+       limit 100) y)
+    from public.members me
+    join public.chats c on c.table_id = me.table_id
+    left join public.chat_reads r on r.member_id = me.id and r.chat_id = c.id
+   where me.table_id = t and me.user_id = auth.uid() and me.removed_at is null and me.role <> 'client'
+     and public.can_see_chat(c.id);
 $$;
 
 --
@@ -7081,6 +7123,16 @@ CREATE TABLE public.chat_people (
 );
 
 --
+-- Name: chat_reads; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.chat_reads (
+    member_id uuid NOT NULL,
+    chat_id uuid NOT NULL,
+    read_at timestamp with time zone NOT NULL
+);
+
+--
 -- Name: chats; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -7716,6 +7768,13 @@ ALTER TABLE ONLY public.bug_reports
 
 ALTER TABLE ONLY public.chat_people
     ADD CONSTRAINT chat_people_pkey PRIMARY KEY (chat_id, member_id);
+
+--
+-- Name: chat_reads chat_reads_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chat_reads
+    ADD CONSTRAINT chat_reads_pkey PRIMARY KEY (member_id, chat_id);
 
 --
 -- Name: chats chats_id_table_id_key; Type: CONSTRAINT; Schema: public; Owner: -
@@ -8709,6 +8768,20 @@ ALTER TABLE ONLY public.chat_people
     ADD CONSTRAINT chat_people_member_id_fkey FOREIGN KEY (member_id) REFERENCES public.members(id) ON DELETE CASCADE;
 
 --
+-- Name: chat_reads chat_reads_chat_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chat_reads
+    ADD CONSTRAINT chat_reads_chat_id_fkey FOREIGN KEY (chat_id) REFERENCES public.chats(id) ON DELETE CASCADE;
+
+--
+-- Name: chat_reads chat_reads_member_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chat_reads
+    ADD CONSTRAINT chat_reads_member_id_fkey FOREIGN KEY (member_id) REFERENCES public.members(id) ON DELETE CASCADE;
+
+--
 -- Name: chats chats_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -9512,6 +9585,12 @@ ALTER TABLE public.bug_reports ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.chat_people ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: chat_reads; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.chat_reads ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: chats; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -10215,11 +10294,27 @@ REVOKE ALL ON FUNCTION public.chat_off_ends_work() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.chat_off_ends_work() TO service_role;
 
 --
+-- Name: FUNCTION chat_read(c uuid, upto timestamp with time zone); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.chat_read(c uuid, upto timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.chat_read(c uuid, upto timestamp with time zone) TO authenticated;
+GRANT ALL ON FUNCTION public.chat_read(c uuid, upto timestamp with time zone) TO service_role;
+
+--
 -- Name: FUNCTION chat_topic(t uuid, c uuid); Type: ACL; Schema: public; Owner: -
 --
 
 REVOKE ALL ON FUNCTION public.chat_topic(t uuid, c uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.chat_topic(t uuid, c uuid) TO service_role;
+
+--
+-- Name: FUNCTION chats_unread(t uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.chats_unread(t uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.chats_unread(t uuid) TO authenticated;
+GRANT ALL ON FUNCTION public.chats_unread(t uuid) TO service_role;
 
 --
 -- Name: FUNCTION clear_tasks(t uuid); Type: ACL; Schema: public; Owner: -
@@ -12075,6 +12170,12 @@ GRANT ALL ON TABLE public.bug_reports TO service_role;
 GRANT ALL ON TABLE public.chat_people TO anon;
 GRANT ALL ON TABLE public.chat_people TO authenticated;
 GRANT ALL ON TABLE public.chat_people TO service_role;
+
+--
+-- Name: TABLE chat_reads; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.chat_reads TO service_role;
 
 --
 -- Name: TABLE chats; Type: ACL; Schema: public; Owner: -
