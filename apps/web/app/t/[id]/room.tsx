@@ -19,6 +19,7 @@ import { arrived, MessageRow, NONE } from "./message-row";
 import { ChatList } from "./chat-list";
 import { useUnread } from "./use-unread";
 import { TypingBars } from "./typing";
+import { useFreshLinks } from "./use-fresh-links";
 import { DecisionCard } from "./decision-card";
 import { Invite } from "./invite";
 import { BugButton, LogsPanel } from "./panels";
@@ -355,6 +356,8 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
   // Who hears a decision meant for the client: one client by name; with several, every one of them.
   const clientName = clients.length > 1 ? "every client" : client?.display_name ?? "the client";
   const chat = chatById.get(chatId) ?? chats[0];
+  // Every file sent in this chat stays reachable for the AIs: its links are signed afresh when opened or written in.
+  const renewLinks = useFreshLinks(supabase, chat?.id);
   // How many messages wait in each chat, beside it in the sidebar, counted live as they arrive.
   const { unread, heard, readUnread } = useUnread({ supabase, tableId: table.id, meId: me.id, openChat: view === "chat" ? chat?.id ?? null : null });
   const heardRef = useRef(heard);
@@ -802,6 +805,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
   async function sendFiles(ask = false) {
     if (!chat || attach.busy || sendingFiles.current) return;
     sendingFiles.current = true;
+    renewLinks();
     const body = draft.trim();
     const pasted = takePasted(body);
     const putBack = () => { setDraft((d) => (d.trim() ? `${body}\n${d}` : body)); requestAnimationFrame(grow); };
@@ -860,6 +864,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
     if (/^\/poll\s*$/i.test(body)) { setDraft(""); requestAnimationFrame(grow); setAskingFor(null); setAsking(true); return; }
     if (body.startsWith("/") && doSlash(body)) { setDraft(""); requestAnimationFrame(grow); return; }
     if (body.startsWith("!") && bang(body)) return;
+    renewLinks();
     setDraft("");
     requestAnimationFrame(grow);
     atBottom.current = true;
@@ -891,6 +896,8 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
     if (/^\/poll\s*$/i.test(body)) { setDraft(""); requestAnimationFrame(grow); setAskingFor(null); setAsking(true); return; }
     if (body.startsWith("/") && doSlash(body)) { setDraft(""); requestAnimationFrame(grow); return; }
     if (body.startsWith("!") && bang(body)) return;
+    // Asked outright, an AI may pick it up at once: the chat's files are made reachable first (quick when none ran out).
+    await renewLinks();
     setDraft("");
     setNotice("");
     requestAnimationFrame(grow);

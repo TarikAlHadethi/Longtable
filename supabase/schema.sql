@@ -4220,6 +4220,35 @@ end;
 $$;
 
 --
+-- Name: renew_attachment_links(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.renew_attachment_links(links jsonb) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare
+  x jsonb;
+  a record;
+  n integer := 0;
+begin
+  if auth.uid() is null then raise exception 'sign in first'; end if;
+  for x in select v from jsonb_array_elements(coalesce(links, '[]'::jsonb)) v limit 100 loop
+    select at.id, at.path, m.chat_id, ch.table_id into a
+      from public.attachments at join public.messages m on m.id = at.message_id join public.chats ch on ch.id = m.chat_id
+     where at.id = (x ->> 'id')::uuid;
+    if not found or not public.is_team(a.table_id) or not public.can_see_chat(a.chat_id) then continue; end if;
+    -- Only this very file's signed address is kept.
+    if position('/storage/v1/object/sign/attachments/' || replace(a.path, ' ', '%20') || '?token=' in coalesce(x ->> 'url', '')) = 0
+       and position('/storage/v1/object/sign/attachments/' || a.path || '?token=' in coalesce(x ->> 'url', '')) = 0 then continue; end if;
+    update public.attachment_links set url = x ->> 'url', expires_at = now() + interval '23 hours' where attachment_id = a.id;
+    n := n + 1;
+  end loop;
+  return n;
+end;
+$$;
+
+--
 -- Name: report_bug(uuid, text, text, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -4609,17 +4638,25 @@ begin
                    where rm.question_id = q.id and rm.member_id <> c.member_id and mem.removed_at is null
                      and exists (select 1 from public.connections sc where sc.member_id = rm.member_id and sc.revoked_at is null
                                    and sc.open_paths and sc.share_paths)),
-    -- What people sent in this chat over the last week (the newest twelve, a file sent again counted once), and what the
-    -- AIs made in it over the last two hours: a follow-up hours later still has the slides it is about.
+    -- What people sent in this chat, however long ago (the newest thirty files and four videos or recordings, each made into pictures and words, a file
+    -- sent again counted once), and what the
+    -- AIs made in it over the last two hours. A link that ran out is renewed by the page of whoever writes in the chat.
     'attachments', (select coalesce(jsonb_agg(x order by x.created_at), '[]'::jsonb) from (
                       (select p.* from (
                          select distinct on (a.name, a.size) a.id, a.name, a.mime, a.size, a.kind, a.path, l.url, a.created_at, mem.display_name as "from"
                            from public.attachments a join public.attachment_links l on l.attachment_id = a.id
                            join public.messages am on am.id = a.message_id join public.members mem on mem.id = a.member_id
-                          where am.chat_id = j.chat_id and am.created_at <= q.created_at and not am.by_ai
-                            and am.created_at > q.created_at - interval '7 days'
+                          where am.chat_id = j.chat_id and am.created_at <= q.created_at and not am.by_ai and a.kind not in ('video', 'audio')
                           order by a.name, a.size, a.created_at desc) p
-                        order by p.created_at desc limit 12)
+                        order by p.created_at desc limit 30)
+                      union all
+                      (select p.* from (
+                         select distinct on (a.name, a.size) a.id, a.name, a.mime, a.size, a.kind, a.path, l.url, a.created_at, mem.display_name as "from"
+                           from public.attachments a join public.attachment_links l on l.attachment_id = a.id
+                           join public.messages am on am.id = a.message_id join public.members mem on mem.id = a.member_id
+                          where am.chat_id = j.chat_id and am.created_at <= q.created_at and not am.by_ai and a.kind in ('video', 'audio')
+                          order by a.name, a.size, a.created_at desc) p
+                        order by p.created_at desc limit 4)
                       union all
                       (select a.id, a.name, a.mime, a.size, a.kind, a.path, l.url, a.created_at, mem.display_name as "from"
                          from public.attachments a join public.attachment_links l on l.attachment_id = a.id
@@ -6344,6 +6381,22 @@ end;
 $$;
 
 --
+-- Name: stale_attachment_links(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.stale_attachment_links(c uuid) RETURNS TABLE(id uuid, path text)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select a.id, a.path
+    from public.attachments a join public.attachment_links l on l.attachment_id = a.id
+    join public.messages m on m.id = a.message_id join public.chats ch on ch.id = m.chat_id
+   where m.chat_id = c and public.is_team(ch.table_id) and public.can_see_chat(c)
+     and l.expires_at < now() + interval '6 hours'
+   order by a.created_at desc limit 100;
+$$;
+
+--
 -- Name: start_look(uuid, uuid, uuid, uuid, boolean); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -7084,7 +7137,8 @@ CREATE TABLE public.approvals (
 
 CREATE TABLE public.attachment_links (
     attachment_id uuid NOT NULL,
-    url text NOT NULL
+    url text NOT NULL,
+    expires_at timestamp with time zone DEFAULT (now() + '23:00:00'::interval) NOT NULL
 );
 
 --
@@ -11467,6 +11521,14 @@ GRANT ALL ON FUNCTION public.rename_page(p uuid, title text, about text) TO auth
 GRANT ALL ON FUNCTION public.rename_page(p uuid, title text, about text) TO service_role;
 
 --
+-- Name: FUNCTION renew_attachment_links(links jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.renew_attachment_links(links jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.renew_attachment_links(links jsonb) TO authenticated;
+GRANT ALL ON FUNCTION public.renew_attachment_links(links jsonb) TO service_role;
+
+--
 -- Name: FUNCTION report_bug(t uuid, body text, place text, browser text); Type: ACL; Schema: public; Owner: -
 --
 
@@ -11939,6 +12001,14 @@ GRANT ALL ON FUNCTION public.set_work_in_folder(conn uuid, on_ boolean) TO servi
 REVOKE ALL ON FUNCTION public.setup_chat(c uuid, chat_name text, chat_about text, who text, people uuid[], take_notes boolean, ai_answers text) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.setup_chat(c uuid, chat_name text, chat_about text, who text, people uuid[], take_notes boolean, ai_answers text) TO authenticated;
 GRANT ALL ON FUNCTION public.setup_chat(c uuid, chat_name text, chat_about text, who text, people uuid[], take_notes boolean, ai_answers text) TO service_role;
+
+--
+-- Name: FUNCTION stale_attachment_links(c uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.stale_attachment_links(c uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.stale_attachment_links(c uuid) TO authenticated;
+GRANT ALL ON FUNCTION public.stale_attachment_links(c uuid) TO service_role;
 
 --
 -- Name: FUNCTION start_look(t uuid, c uuid, q uuid, writer uuid, early_ boolean); Type: ACL; Schema: public; Owner: -

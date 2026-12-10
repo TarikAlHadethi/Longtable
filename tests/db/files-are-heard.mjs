@@ -1,6 +1,6 @@
 // A message with a file attached (5 Dec 2026, on a live table: "what ab this" with a document got no answer). The
 // listener used to see only the words; now a message with a file always reaches it, and it sees each file by name,
-// on the message it decides about and on earlier ones. And a follow-up hours later is still handed the files of its chat.
+// on the message it decides about and on earlier ones. And a follow-up, however much later, is still handed the files of its chat, with links signed afresh.
 // Played with a stand-in connection; no real AI.
 //
 //   node tests/db/files-are-heard.mjs
@@ -75,9 +75,22 @@ try {
   check("hours later the AI is still handed the file sent in its chat", notes(later) === 1, later?.attachments);
   const again = await said("here they are again", doc);
   check("a file sent twice is handed once", notes(again) === 1, again?.attachments);
-  sql(`update public.messages set created_at = created_at - interval '8 days' where table_id = '${table}'`);
-  const old = await said("anything from last week?");
-  check("a file from over a week ago is not handed", notes(old) === 0, old?.attachments);
+  // However old: a year later the file is still handed, and its link, run out long ago, is signed afresh by the page of
+  // whoever writes in the chat before the AI fetches it.
+  sql(`update public.messages set created_at = created_at - interval '365 days' where table_id = '${table}'`);
+  sql(`update public.attachment_links l set expires_at = now() - interval '300 days', url = replace(url, 'token=', 'token=gone') from public.attachments a where a.id = l.attachment_id and a.table_id = '${table}'`);
+  const yearOn = await said("make the guide from the notes from last year");
+  check("a year later the file is still handed", notes(yearOn) === 1, yearOn?.attachments);
+  const link = (yearOn?.attachments || []).find((a) => a.name === "Notes for the team.txt")?.url || "";
+  const fresh = sql(`select count(*) from public.attachment_links l join public.attachments a on a.id = l.attachment_id where a.table_id = '${table}' and l.expires_at > now() + interval '20 hours' and l.url not like '%token=gone%'`);
+  check("its link was signed afresh when someone wrote in the chat", Number(fresh) >= 1 && !/token=gone/.test(link), { fresh, link: link.slice(0, 80) });
+  const got = await fetch(link.startsWith("http") ? link : `${API}/storage/v1${link}`);
+  check("and the AI can fetch it with that link", got.ok && (await got.text()) === "some notes", got.status);
+  const forged = await rpc(token, "renew_attachment_links", { links: [{ id: (yearOn?.attachments || [])[0]?.id, url: "https://evil.example/storage/v1/object/sign/attachments/x?token=1" }] });
+  check("a link that is not that very file's signed address is never kept", forged.body === 0, forged.body);
+  const outsider = await startTable(browser, `heard-out-${run}@example.test`, "Elsewhere", "Zed");
+  const theirs = await rpc(await accessToken(outsider.context), "stale_attachment_links", { c: sql(`select chat_id from public.messages where table_id = '${table}' limit 1`) });
+  check("someone from another table learns nothing of the chat's files", Array.isArray(theirs.body) ? theirs.body.length === 0 : theirs.status >= 400, theirs.body);
   const stored = sql(`select body from public.messages where table_id = '${table}' and meta ? 'files' limit 1`);
   check("the message itself is unchanged", stored === "lol", stored);
   clearInterval(pulse);
