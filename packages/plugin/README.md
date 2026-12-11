@@ -22,8 +22,8 @@ In Claude Code:
    - **No Node.js on this computer?** The hook then adds one short note to Claude's context instead, and Claude offers
      once, in a sentence, to install Node.js for you: with winget on Windows, Homebrew or Node's own installer on macOS,
      or Node's official download (checked against its published checksum) into your home folder on Linux. Nothing is
-     installed unless you say yes and approve the command. Say no and it stops offering until you ask Claude to set up
-     Longtable.
+     installed unless you say yes and approve the command. Say no and it waits a week before offering once more (you
+     can also say "set up Longtable" any time).
 2. If this computer is not linked to your Longtable account yet, a page opens in your browser: **Link this computer?**
    Linking needs you, signed in to longtable.chat, to press Link.
 3. The background connection gets its own Claude sign-in, through Claude Code's own `claude setup-token` page in your

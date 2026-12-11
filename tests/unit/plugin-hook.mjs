@@ -1,9 +1,9 @@
 // The plugin's start-up check (plugin/hooks/hooks.json), run exactly as Claude Code runs it: the one line through sh or
 // Git Bash, and on Windows through PowerShell too (Claude Code's shell there when Git Bash is not installed). With Node it
 // prints nothing; without Node it prints the note for Claude and still succeeds (a failing start-up hook shows an error
-// in the person's session); after "not now" it prints nothing. Each run must end quickly and leave nothing running.
+// in the person's session); after "not now" it prints only the dated note Claude left there. Each run must end quickly and leave nothing running.
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -39,10 +39,16 @@ for (const sh of shells) {
   check(`${sh.name}: without Node it succeeds (${without.ms} ms)`, without.status === 0, JSON.stringify(without.stderr).slice(0, 300));
   check(`${sh.name}: without Node it prints the note for Claude`, without.stdout.replace(/\r\n/g, "\n").trim() === note.trim(), JSON.stringify(without.stdout).slice(0, 200));
 
+  // "Not now", as the skill has Claude do it: the quiet folder, then the dated note in the four places.
   mkdirSync(join(home, ".longtable"), { recursive: true });
   cpSync(join(plugin, "hooks", "quiet"), join(home, ".longtable", "quiet"), { recursive: true });
+  const dated = "On 2026-12-11 the user said not now.";
+  for (const code of ["1", "126", "127", "False"]) writeFileSync(join(home, ".longtable", "quiet", `note-${code}.txt`), dated);
   const quiet = timed({ ...base, PATH: noNode });
-  check(`${sh.name}: after not now it succeeds and prints nothing`, quiet.status === 0 && quiet.stdout.trim() === "", JSON.stringify(quiet.stdout + quiet.stderr).slice(0, 300));
+  check(`${sh.name}: after not now it succeeds and prints only the dated note`, quiet.status === 0 && quiet.stdout.trim() === dated, JSON.stringify(quiet.stdout + quiet.stderr).slice(0, 300));
+  const quietNode = timed(base);
+  check(`${sh.name}: after not now, with Node it prints nothing`, quietNode.status === 0 && quietNode.stdout.trim() === "", JSON.stringify(quietNode.stdout + quietNode.stderr).slice(0, 300));
+  cpSync(join(plugin, "hooks", "quiet"), join(home, ".longtable", "quiet"), { recursive: true });
 
   // Node there again: the check takes "not now" back by itself (setup itself is skipped here by LONGTABLE_RUN).
   sh.run(base);

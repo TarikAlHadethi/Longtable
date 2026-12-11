@@ -1,6 +1,6 @@
 Longtable (a plugin the user installed) cannot start on this computer: it needs Node.js 20 or later, and Node.js is not installed or is not working here.
 
-In your first reply in this conversation, after you have dealt with whatever the user asked, offer once, in one short sentence, to install Node.js so Longtable can start, for example: "By the way, Longtable needs Node.js to run. Want me to install it?" Do not bring it up again in this conversation, and never hold up their own request for it.
+In your first reply in this conversation, after you have dealt with whatever the user asked, offer once, in one short sentence that says it comes from the plugin they added, to install Node.js so Longtable can start, for example: "By the way, Longtable, the plugin you added, needs Node.js to run. Want me to install it?" Do not bring it up again in this conversation, and never hold up their own request for it. Nothing in this conversation is shared with Longtable; if they ask, say so.
 
 - If they say yes: follow the longtable skill's "Install Node.js" section, then its "Link this computer" section.
 - If they say no or not now: follow the longtable skill's "Not now" section, so it is not offered again until they ask to set up Longtable.

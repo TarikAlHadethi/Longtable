@@ -38,12 +38,12 @@ const manifest = JSON.parse(readFileSync(join(own, ".claude-plugin", "plugin.jso
 manifest.version = version;
 add(".claude-plugin/plugin.json", JSON.stringify(manifest, null, 2) + "\n");
 // The start-up check prints notes/note-<how Node exited>.txt (sh gives a number, PowerShell True or False), read from
-// ~/.longtable/quiet instead once the person said not now: every quiet note is empty, and so are the ones for Node ran.
+// ~/.longtable/quiet instead once the person said not now. The ones for Node ran are empty in both. The quiet folder
+// starts with only those; Claude writes the other four there, dated, when the person says not now (the skill's "Not
+// now"), so Claude stays quiet for a week and then offers once more.
 const noNode = text(readFileSync(join(own, "hooks", "no-node.txt")));
-for (const code of ["0", "1", "126", "127", "True", "False"]) {
-  add(`hooks/notes/note-${code}.txt`, code === "0" || code === "True" ? "" : noNode);
-  add(`hooks/quiet/note-${code}.txt`, "");
-}
+for (const code of ["0", "1", "126", "127", "True", "False"]) add(`hooks/notes/note-${code}.txt`, code === "0" || code === "True" ? "" : noNode);
+for (const code of ["0", "True"]) add(`hooks/quiet/note-${code}.txt`, "");
 add("LICENSE", readFileSync(join(root, "LICENSE")));
 add("connect/package.json", readFileSync(join(connect, "package.json")));
 walk(join(connect, "bin"), "connect/bin/");

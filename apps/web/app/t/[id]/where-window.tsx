@@ -110,6 +110,7 @@ export function WhereWindow({ tableId, mine, onClose, onOlderWay }: {
                   <span>Waiting for Claude. Once it is added, start Claude Code and your browser asks you to link this computer.</span>
                 </div>
               )}
+              {!added && <p className={s.lead}>Added it already? Tell Claude Code "set up Longtable".</p>}
               <button type="button" className={s.link} onClick={onOlderWay}>Use ChatGPT, or connect the older way</button>
             </div>
           </Grow>
