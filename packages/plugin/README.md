@@ -16,7 +16,14 @@ In Claude Code:
 ## What happens when you install it
 
 1. The next time Claude Code starts, the plugin's start-up hook runs Longtable's setup in the background. It prints
-   nothing and adds nothing to your conversation.
+   nothing and adds nothing to your conversation. The hook is one line that runs in your own shell (sh, Git Bash or
+   PowerShell), takes well under a second, and leaves nothing running; when several sessions start at once, only one
+   setup runs.
+   - **No Node.js on this computer?** The hook then adds one short note to Claude's context instead, and Claude offers
+     once, in a sentence, to install Node.js for you: with winget on Windows, Homebrew or Node's own installer on macOS,
+     or Node's official download (checked against its published checksum) into your home folder on Linux. Nothing is
+     installed unless you say yes and approve the command. Say no and it stops offering until you ask Claude to set up
+     Longtable.
 2. If this computer is not linked to your Longtable account yet, a page opens in your browser: **Link this computer?**
    Linking needs you, signed in to longtable.chat, to press Link.
 3. The background connection gets its own Claude sign-in, through Claude Code's own `claude setup-token` page in your
@@ -77,7 +84,8 @@ stays under 10 GB; `longtable storage 20` sets another limit, and `longtable sto
 
 ## Requirements
 
-Node.js 20 or later, and Claude Code. Windows, macOS or Linux.
+Claude Code, on Windows, macOS or Linux. Longtable runs on Node.js 20 or later; without it, Claude offers to install it
+(see above).
 
 ## Troubleshooting
 

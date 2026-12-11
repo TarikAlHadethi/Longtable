@@ -8,7 +8,28 @@ description: Check, link or unlink Longtable on this computer. Use when the user
 Longtable (longtable.chat) is one room where a small software team, their AIs and their client work together. This
 plugin keeps a background connection running so the user's own Claude Code can take part at their tables on their own
 plan. Everything below runs the plugin's own program with Node. Run each command as written, from any folder, with
-`<base>` being this skill's base directory.
+`<base>` being this skill's base directory. If `node` is not found, or is older than version 20, start with "Install
+Node.js" below.
+
+## Install Node.js
+
+Only with the user's yes. Tell them what you are about to run and that their system may ask them to allow it.
+
+- **Windows:** `winget install --id OpenJS.NodeJS.LTS -e --silent --accept-source-agreements --accept-package-agreements`.
+  Windows asks the user to allow the installer; tell them to press Yes. Without winget, download
+  `https://nodejs.org/dist/v22.23.5/node-v22.23.5-x64.msi` and run `msiexec /i` on it. Node is then at
+  `C:\Program Files\nodejs\node.exe`.
+- **macOS:** with Homebrew (`brew --version` works), `brew install node`; Node is then at `/opt/homebrew/bin/node` (Apple
+  silicon) or `/usr/local/bin/node`. Without Homebrew, download `https://nodejs.org/dist/v22.23.5/node-v22.23.5.pkg` and
+  `open` it: the user clicks through Apple's installer. Node is then at `/usr/local/bin/node`.
+- **Linux:** no administrator password needed. Download
+  `https://nodejs.org/dist/v22.23.5/node-v22.23.5-linux-x64.tar.xz` (`linux-arm64` on an ARM computer) and
+  `https://nodejs.org/dist/v22.23.5/SHASUMS256.txt`, check the file's sha256 against its line there (stop if it does not
+  match), unpack it into `~/.local/lib/nodejs`, and link its `bin/node`, `bin/npm` and `bin/npx` into `~/.local/bin`.
+  Node is then at `~/.local/bin/node`.
+
+This conversation's PATH does not see the new Node yet, so run the next step with Node's full path in place of `node`.
+New sessions find it by themselves.
 
 ## Is it set up?
 
@@ -40,6 +61,19 @@ node "<base>/../../connect/bin/longtable.mjs" environments
 These are the folders Claude Code has been opened in on this computer (from Claude Code's own list, never from
 conversations). At each table, the user picks one of them in the "Where should it work?" window on longtable.chat.
 
+## Not now
+
+When the user does not want Node.js installed now, run this once, so Longtable stops offering until they ask to set it
+up (it is undone by itself once Node.js is there):
+
+```
+mkdir -p ~/.longtable && cp -R "<base>/../../hooks/quiet" ~/.longtable/
+```
+
+In PowerShell: `New-Item -ItemType Directory -Force ~/.longtable | Out-Null; Copy-Item -Recurse -Force "<base>/../../hooks/quiet" ~/.longtable/`
+
+Tell them they can say "set up Longtable" any time.
+
 ## Stop it on this computer
 
 Only when the user clearly asks to remove or stop Longtable here, and after they confirm: it takes their AI off every
@@ -51,7 +85,6 @@ node "<base>/../../connect/bin/longtable.mjs" disconnect
 
 ## If something fails
 
-- `node` not found: Longtable needs Node.js 20 or later. Offer to install the current LTS from nodejs.org with the
-  user's permission, then start a new Claude Code session.
+- `node` not found, or older than 20: offer "Install Node.js" above.
 - The background connection keeps a log at `~/.longtable/runner.log`. Read its last lines to see what went wrong, and
   explain it in plain words.
