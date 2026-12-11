@@ -63,19 +63,15 @@ conversations). At each table, the user picks one of them in the "Where should i
 
 ## Not now
 
-When the user does not want Node.js installed now, so Longtable waits a week before offering once more:
+When the user does not want Node.js installed now, run this once, so Longtable waits a week before offering again:
 
-1. Copy the plugin's quiet folder into their Longtable folder:
-   `mkdir -p ~/.longtable && cp -R "<base>/../../hooks/quiet" ~/.longtable/`
-   (in PowerShell: `New-Item -ItemType Directory -Force ~/.longtable | Out-Null; Copy-Item -Recurse -Force "<base>/../../hooks/quiet" ~/.longtable/`).
-2. With your file-writing tool, write the same text into each of `~/.longtable/quiet/note-1.txt`, `note-126.txt`,
-   `note-127.txt` and `note-False.txt`, with today's date (YYYY-MM-DD) in place of DATE:
+```
+mkdir -p ~/.longtable && touch ~/.longtable/node-not-now
+```
 
-   ```
-   Longtable (a plugin the user installed) still cannot start on this computer: it needs Node.js 20 or later. On DATE the user said not now to installing it. If today is less than 7 days after DATE, do not mention it. Otherwise, after dealing with whatever the user asked, offer once, in one short sentence that says it comes from Longtable, the plugin they added, to install Node.js so it can start. If they say yes, follow the longtable skill's "Install Node.js" and "Link this computer" sections; if they say no again, follow its "Not now" section, which sets a new date.
-   ```
+In PowerShell: `New-Item -ItemType Directory -Force ~/.longtable | Out-Null; New-Item -ItemType File -Force ~/.longtable/node-not-now | Out-Null`
 
-Tell them they can say "set up Longtable" any time. Once Node.js is there, all of this is undone by itself.
+Tell them they can say "set up Longtable" any time.
 
 ## Stop it on this computer
 
