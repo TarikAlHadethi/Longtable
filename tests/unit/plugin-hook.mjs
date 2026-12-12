@@ -29,10 +29,11 @@ if (!win) shells.push({ name: "sh", run: (env) => spawnSync("/bin/sh", ["-c", li
 if (gitBash) shells.push({ name: "Git Bash", run: (env) => spawnSync(gitBash, ["-c", line], { env: { ...env, MSYSTEM: "MINGW64" }, encoding: "utf8" }) });
 // A Windows computer with no Git Bash has no sh either.
 const noSh = (path) => path.split(delimiter).filter((d) => !["sh", "sh.exe"].some((n) => existsSync(join(d, n)))).join(delimiter);
-if (win) shells.push({ name: "PowerShell", run: (env) => spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", line], { env: { ...env, PATH: noSh(env.PATH) }, encoding: "utf8" }) });
+if (win) shells.push({ name: "PowerShell", run: (env) => spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", line], { env: { ...env, [pathKey]: noSh(env[pathKey]) }, encoding: "utf8" }) });
 
 // PATH without any folder holding node, the way a computer with no Node.js has it.
-const noNode = process.env.PATH.split(delimiter).filter((d) => !["node", "node.exe"].some((n) => existsSync(join(d, n)))).join(delimiter);
+const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === "PATH");
+const noNode = process.env[pathKey].split(delimiter).filter((d) => !["node", "node.exe"].some((n) => existsSync(join(d, n)))).join(delimiter);
 const clean = (s) => s.replace(/\r\n/g, "\n").trim();
 
 for (const sh of shells) {
@@ -44,18 +45,18 @@ for (const sh of shells) {
 
   const withNode = timed(base);
   check(`${sh.name}: with Node it succeeds and prints nothing (${withNode.ms} ms)`, withNode.status === 0 && clean(withNode.stdout) === "", show(withNode));
-  const without = timed({ ...base, PATH: noNode });
+  const without = timed({ ...base, [pathKey]: noNode });
   check(`${sh.name}: without Node it succeeds and prints the note for Claude (${without.ms} ms)`, without.status === 0 && clean(without.stdout) === clean(note), show(without));
 
   // "Not now", as the skill has Claude do it.
   mkdirSync(join(home, ".longtable"), { recursive: true });
   const mark = join(home, ".longtable", "node-not-now");
   writeFileSync(mark, "");
-  const quiet = timed({ ...base, PATH: noNode });
+  const quiet = timed({ ...base, [pathKey]: noNode });
   check(`${sh.name}: in the week after not now it prints nothing`, quiet.status === 0 && clean(quiet.stdout) === "", show(quiet));
   const old = (Date.now() - 8 * 24 * 3600 * 1000) / 1000;
   utimesSync(mark, old, old);
-  const again = timed({ ...base, PATH: noNode });
+  const again = timed({ ...base, [pathKey]: noNode });
   check(`${sh.name}: a week after not now it offers again`, again.status === 0 && clean(again.stdout) === clean(note), show(again));
 
   // PowerShell given a brand-new home folder (as here) rebuilds its module cache at each start, about 2 s more than on a
