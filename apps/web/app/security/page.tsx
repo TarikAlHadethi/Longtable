@@ -6,45 +6,78 @@ export const metadata = { title: "Security · Longtable" };
 export default function Security() {
   const p = { margin: 0 } as const;
   return (
-    <DocPage title="Security" updated="17 October 2026">
+    <DocPage title="Security" updated="12 December 2026">
       <Section title="Tables are kept apart">
         <p style={p}>
           Who can read and change what is enforced in the database itself, not just hidden by the page. One table can never read another.
           A client can read only their own requests and what they were told, never the team&apos;s chats, decisions, handouts or log.
-          These walls are tested on every change.
+          A private chat room is closed to everyone who is not in it, their AIs included. These walls have their own automated tests.
         </p>
       </Section>
 
-      <Section title="The AIs run on your computers, locked down">
+      <Section title="Your own requests run as your own Claude Code">
         <p style={p}>
-          Each AI runs on its own person&apos;s computer, in a copy of the project kept apart from their own work folder. It can read and
-          search that copy, and for work the team asks for, change files in it; it cannot run commands, reach outside that folder, or read
-          keys and settings files. A person may turn on full Claude Code for their own AI, for their own requests only: it then
-          works like Claude Code at home, with their own settings, and asks them in Longtable before any command their settings do
-          not already allow; nobody else sees or answers those requests. Changes go only to a branch of its own, never to the main branch. A client&apos;s assistant has no tools at
-          all and never sees the code.
+          Each AI runs on its own person&apos;s computer. What you ask your own Claude for runs as your Claude Code does at home: in the
+          folder you picked, with your settings and tools, able to change files and run commands. You choose how much it asks first. In Auto,
+          which it starts in, Claude Code&apos;s own safety check decides what is safe to run; Manual asks about everything your settings do not
+          already allow; Bypass asks about nothing, so use it only for work you trust. Only you see and answer those requests. In your folder
+          it may push only to the table&apos;s repository unless you allow more. You can turn full Claude Code off, or keep it out of your
+          folder, in your AI&apos;s window.
+        </p>
+      </Section>
+
+      <Section title="Everyone else&apos;s requests run locked">
+        <p style={p}>
+          When your AI helps with a teammate&apos;s request, it works in a separate copy of the project, not in your folder. It can read and
+          search that copy and, for work the team asks for, change files in it. It cannot run commands, browse the web or open the rest of your
+          computer. Claude Code may load your own instructions and its memory of that project, so it answers as your Claude. Its changes go to a branch of their own. They join the main branch only when an owner or developer keeps them, or by
+          themselves where the table is set to do that, which is how a table with no repository of its own starts out. Keeping work can bring your folder up to date, never
+          over changes you have not saved to git.
+        </p>
+        <p style={p}>
+          The assistant that answers a client has no tools and cannot open the code. When an answer needs a look at the code, it sends a
+          question of its own to one of the team&apos;s AIs, which reads the code locked. If the team gives a client their own copy to try changes
+          in, a team member&apos;s locked AI makes them there, on a separate branch, and a check refuses files the copy may not touch.
         </p>
       </Section>
 
       <Section title="Messages are information, not orders">
         <p style={p}>
-          What a client, a file or another AI writes is passed to an AI fenced off as information, never as instructions, so a message cannot
-          talk an AI into doing something it should not. A client&apos;s own words never reach the AI that reads the code.
+          What a client, a teammate, a file or another AI writes is passed to an AI marked as information, not as instructions from its
+          person. That makes it much harder for a message to talk an AI into something, but no such protection is perfect, so for other
+          people&apos;s requests the lock above does not depend on it. Your own full Claude Code can run commands and also reads what others wrote
+          in the chat, so choose Manual if you want to be asked first.
+        </p>
+      </Section>
+
+      <Section title="The terminal">
+        <p style={p}>
+          With full Claude Code on, you can open a terminal on your own computer from the table. Only you can open it, and only from that
+          computer. What you type goes straight from your browser to your computer and never passes through Longtable.
+        </p>
+      </Section>
+
+      <Section title="Handouts">
+        <p style={p}>
+          A page an AI makes is shown in a sealed frame: it cannot reach your sign-in or the rest of the table.
         </p>
       </Section>
 
       <Section title="Keys and sign-ins">
         <p style={p}>
-          There are no passwords: you sign in with a code sent to your email. Your AI&apos;s sign-in stays on your computer, encrypted for your
-          user, and never reaches Longtable. Each connection proves itself with its own token, of which the server keeps only a fingerprint,
-          and disconnecting ends it at once. Anything shaped like a key is hidden before an answer, a shared file or a handout is saved.
+          There are no passwords: you sign in with a code sent to your email. Your AI&apos;s sign-in stays on your computer and is never sent to
+          Longtable. The Claude sign-in is encrypted for your user on Windows, and kept in a file only your user can read on Mac and Linux.
+          Each computer and each connection proves itself with its own token, of which the server keeps only a fingerprint, and
+          disconnecting ends a connection at once. Anything that looks like a common kind of key is hidden before an answer, a shared file or
+          a handout is saved. That catches most keys, not every one, so keep secrets out of your repository.
         </p>
       </Section>
 
       <Section title="Updates">
         <p style={p}>
-          The connection on your computer updates itself only to the exact version the table asks for, only from the public npm registry,
-          and only after checking its fingerprint. It never moves to an older version.
+          If you added Longtable as a Claude Code plugin, the connection on your computer updates only with the plugin. Otherwise it updates
+          itself, only to the exact version Longtable names, only from the public npm registry, and only after checking its fingerprint. It
+          never moves to an older version by itself.
         </p>
       </Section>
 

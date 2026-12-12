@@ -1,7 +1,7 @@
 # Longtable threat model
 
 What Longtable protects, from whom, how, and which test proves it. Gaps are listed as gaps, not hidden. Kept against
-the code as it is (last brought up to date 17 Oct 2026); update it with every change to who can see or do what.
+the code as it is (last brought up to date 12 Dec 2026); update it with every change to who can see or do what.
 
 ## What is worth protecting
 
@@ -111,15 +111,16 @@ Client messages (30 an hour, 60 with a copy), new tables (10 a day), connect cod
 - **Windows sign-in start.** The connection starts from Task Scheduler; a start at Windows sign-in has not been seen
   end to end.
 - **Full Claude Code mode is the person's own Claude Code**, so an allowed command runs as them, on their computer,
-  with what they can reach. On Mac and Linux it runs in Claude Code's sandbox; Windows has none, so there the
-  person's own judgement on each request is the wall. A command they allow can read the job's own approval key and
+  with what they can reach. In their own folder, the default, Longtable adds no sandbox of its own: their rules, the
+  mode they picked and their answers are the wall. With "Work in my folder" off it runs in Claude Code's sandbox on
+  Mac and Linux; Windows has none. A command they allow can read the job's own approval key and
   the connection's Claude sign-in from its environment: the key only asks that person about that job, and the
   sign-in only makes model requests on their own plan.
 - **In full Claude Code mode, other people's words still reach a Claude that can run commands.** It is told that only
   its own person decides what it runs, and everything from others is fenced as information, but a teammate's message,
   a client's words in the history, another AI's view or a handout could still talk it into a command that the
-  person's own rules allow, or that auto mode judges safe. On Mac and Linux the sandbox limits what such a command can
-  reach; on Windows the person's own rules and answers are the only wall. Manual mode asks about every command their
+  person's own rules allow, or that auto mode judges safe. With "Work in my folder" off on Mac and Linux
+  the sandbox limits what such a command can reach; otherwise the person's own rules and answers are the only wall. Manual mode asks about every command their
   rules do not already allow.
 - **The terminal trusts Longtable's site.** Whoever controls longtable.chat's code, or signs in as the
   person, can run commands on that person's computer through their bridge, as they already could by approving their
