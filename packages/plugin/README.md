@@ -25,7 +25,9 @@ In Claude Code:
 2. If this computer is not linked to your Longtable account yet, a page opens in your browser: **Link this computer?**
    Linking needs you, signed in to longtable.chat, to press Link.
 3. The background connection gets its own Claude sign-in, through Claude Code's own `claude setup-token` page in your
-   browser (you approve it there). It is kept encrypted on this computer and never sent to Longtable.
+   browser (you approve it there). It is kept on this computer only (encrypted for
+   your user on Windows; on macOS and Linux, in a file only your user can read), handed only to Claude Code itself, and
+   never sent to Longtable.
 4. The connection starts with the computer from then on (Windows Task Scheduler, a macOS LaunchAgent, or a systemd
    user service), with no window.
 5. On longtable.chat, each table asks **Where should it work?** and lists your Claude Code environments. You pick one.
