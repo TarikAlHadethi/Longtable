@@ -1,6 +1,6 @@
 ---
 name: longtable
-description: Check, link or unlink Longtable on this computer. Use when the user asks whether Longtable is set up or connected, asks to link this computer to their Longtable account, asks which folders Longtable can work in, or asks to stop or remove Longtable here.
+description: Check, set up, link or unlink Longtable on this computer. Use when the user asks whether Longtable is set up or connected, asks to set it up or link this computer to their Longtable account, asks which folders Longtable can work in, asks to stop or remove Longtable here, or mentions a start-up or SessionStart hook error saying node was not found (Longtable needs Node.js; offer to install it).
 ---
 
 # Longtable on this computer

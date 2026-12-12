@@ -15,15 +15,13 @@ In Claude Code:
 
 ## What happens when you install it
 
-1. The next time Claude Code starts, the plugin's start-up hook runs Longtable's setup in the background. It prints
-   nothing and adds nothing to your conversation. The hook is one line that runs in your own shell (sh, Git Bash or
-   PowerShell), takes well under a second, and leaves nothing running; when several sessions start at once, only one
-   setup runs.
-   - **No Node.js on this computer?** The hook then adds one short note to Claude's context instead, and Claude offers
-     once, in a sentence, to install Node.js for you: with winget on Windows, Homebrew or Node's own installer on macOS,
-     or Node's official download (checked against its published checksum) into your home folder on Linux. Nothing is
-     installed unless you say yes and approve the command. Say no and it waits a week before offering once more (you
-     can also say "set up Longtable" any time).
+1. The next time Claude Code starts, the plugin's start-up hook (Node.js running `hooks/start.mjs`) runs Longtable's
+   setup in the background. It prints nothing, adds nothing to your conversation, takes well under a second and leaves
+   nothing running; when several sessions start at once, only one setup runs.
+   - **No Node.js on this computer?** Claude Code then shows "SessionStart hook failed ... node" when it starts. Tell
+     Claude "set up Longtable" (or ask about that line) and it offers to install Node.js for you: with winget on Windows,
+     Homebrew or Node's own installer on macOS, or Node's official download (checked against its published checksum)
+     into your home folder on Linux. Nothing is installed unless you say yes and approve the command.
 2. If this computer is not linked to your Longtable account yet, a page opens in your browser: **Link this computer?**
    Linking needs you, signed in to longtable.chat, to press Link.
 3. The background connection gets its own Claude sign-in, through Claude Code's own `claude setup-token` page in your

@@ -1,4 +1,4 @@
-Longtable (a plugin the user installed) cannot start on this computer: it needs Node.js 20 or later, and Node.js is not installed or is not working here.
+Longtable (a plugin the user installed) cannot start on this computer: it needs Node.js 20 or later, and the Node.js here is older.
 
 In your first reply in this conversation, after you have dealt with whatever the user asked, offer once, in one short sentence that says it comes from the plugin they added, to install Node.js so Longtable can start, for example: "By the way, Longtable, the plugin you added, needs Node.js to run. Want me to install it?" Do not bring it up again in this conversation, and never hold up their own request for it. Nothing in this conversation is shared with Longtable; if they ask, say so.
 
