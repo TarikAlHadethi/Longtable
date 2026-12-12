@@ -7,7 +7,7 @@ export const metadata = { title: "Privacy · Longtable" };
 export default function Privacy() {
   const p = { margin: 0 } as const;
   return (
-    <DocPage title="Privacy" updated="18 October 2026" note="This page is written in plain words and will be reviewed by a lawyer before paid plans launch.">
+    <DocPage title="Privacy" updated="12 December 2026" note="This page is written in plain words and will be reviewed by a lawyer before paid plans launch.">
       <Section title="Who is responsible">
         <p style={p}>
           Clarus LLC, a company licensed in the Sharjah Media City (Shams) free zone, United Arab Emirates, runs the hosted service
@@ -47,9 +47,8 @@ export default function Privacy() {
 
       <Section title="What it never keeps">
         <p style={p}>
-          Your code. Each person&apos;s AI reads its own copy of the project on that person&apos;s own computer, and only its answers come
-          back. When the team asks the AIs to change something, the change goes from that computer to a branch of the team&apos;s own
-          repository (on GitHub or wherever it lives), never to Longtable. Your AI sign-in: Claude Code and Codex sign in on your computer and their keys stay there. Passwords:
+          Your project&apos;s files. Your own requests work in the folder you picked; everyone else&apos;s work in a separate copy on your
+          computer. Longtable receives the answers, which can quote code, and any files you or your AI share. Your AI sign-in: Claude Code and Codex sign in on your computer and their keys stay there. Passwords:
           there are none. Anything shaped like a key is hidden before an answer is saved. Your conversations with Claude: Longtable never
           reads them. Your own instructions and Claude&apos;s memory are loaded by Claude Code itself when your AI works at a table, as they
           are at home; Longtable does not open them, and nothing in them is sent anywhere by Longtable.
@@ -114,7 +113,8 @@ export default function Privacy() {
       <Section title="Where it is kept, and who helps">
         <p style={p}>
           Supabase keeps the database and attached files, in Frankfurt (EU). Vercel serves the website, from Frankfurt, and counts
-          visits. Sentry receives error reports, stored in the EU. name.com forwards mail sent to our address. These companies may
+          visits. Resend sends our emails, such as your sign-in code, and so handles your email address. Sentry receives error reports, stored
+          in the EU. name.com forwards mail sent to our address. These companies may
           be based outside the UAE and the EU; where they handle data there, it is under their data protection terms.
         </p>
       </Section>
