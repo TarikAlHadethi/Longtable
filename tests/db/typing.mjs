@@ -77,6 +77,16 @@ try {
   await box(sam.page).pressSequentially("in another chat", { delay: 30 });
   await sleep(1500);
   check("typing in another chat does not show here", (await typers(maya.page)).length === 0, await typers(maya.page));
+
+  // 13 Dec 2026: the bars were told through presence, which the realtime server allows five times in thirty seconds,
+  // so writing a few messages in a row closed the writer's whole team channel. Six in a row keep it open now.
+  for (let i = 0; i < 6; i++) {
+    await box(sam.page).pressSequentially(`quick one ${i}`, { delay: 20 });
+    await box(sam.page).press("Enter");
+    await sleep(700);
+  }
+  await sleep(2500);
+  check("six messages in a row keep the writer's live channel open", await sam.page.evaluate(() => document.querySelector("[data-live]")?.getAttribute("data-live")) === "true");
 } finally {
   await browser.close();
 }

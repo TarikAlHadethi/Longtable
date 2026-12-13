@@ -8,6 +8,12 @@ import { AttachButtons, type useAttach } from "./attach";
 import type { Chat, Command, Connection, Member } from "./types";
 import styles from "./room.module.css";
 
+// The AIs a message can tag. A tagged message is always answered by an AI (the listener cannot leave it).
+export const AI_TAGS = [
+  { kind: "claude", name: "Claude", about: "An AI answers, every time" },
+  { kind: "codex", name: "ChatGPT", about: "An AI answers, every time" },
+];
+
 // Names both Claude Code and Codex have: shown for a Claude too.
 const CLAUDE_ALSO: Record<string, true> = { model: true, status: true, effort: true, usage: true, rename: true, color: true, compact: true, mcp: true };
 
@@ -15,12 +21,14 @@ const CLAUDE_ALSO: Record<string, true> = { model: true, status: true, effort: t
 export const runsHere = (myCommands: Command[], name: string) => myCommands.some((c) => c.name.toLowerCase() === name.toLowerCase() && (c.kind !== "builtin" || !!c.about));
 
 // The box a person writes in, with their own "/" commands and the team's people to ping offered as they type.
-export function Composer({ draft, setDraft, inputRef, grow, attach, myConnection, myCommands, members, me, chat, aiWord, send, askTable, doSlash, pastedRef, onType }: {
+export function Composer({ draft, setDraft, inputRef, grow, attach, myConnection, myCommands, members, me, chat, aiWord, send, askTable, doSlash, pastedRef, onType, ais = [] }: {
   draft: string; setDraft: Dispatch<SetStateAction<string>>; inputRef: RefObject<HTMLTextAreaElement | null>; grow: () => void;
   attach: ReturnType<typeof useAttach>; myConnection: Connection | undefined; myCommands: Command[]; members: Member[]; me: Pick<Member, "id">;
   chat: Chat | undefined; aiWord: (id: string) => string; send: () => void; askTable: () => void; doSlash: (body: string) => boolean; pastedRef: RefObject<string[]>;
   // Told of every key typed, so the others see this person typing.
   onType?: (text: string) => void;
+  // The kinds of AI connected at the table (claude, codex): each can be tagged, and a tagged message is always answered.
+  ais?: string[];
 }) {
   const [slashAt, setSlashAt] = useState(0);
   // Their own AI's commands and skills, offered while a "/" and the start of a name are being typed: at the start of
@@ -50,12 +58,17 @@ export function Composer({ draft, setDraft, inputRef, grow, attach, myConnection
   // "@" and the start of a name offers the team's people to ping; picking one sounds a chime for them when it is sent.
   const atWord = slash.length ? undefined : draft.match(/(?:^|\s)@([\p{L}\p{N}]*)$/u)?.[1];
   const pingable = members.filter((p) => p.role !== "client" && !p.test && p.id !== me.id);
-  const atList = atWord === undefined ? [] : pingable.filter((p) => firstName(p.display_name).toLowerCase().startsWith(atWord.toLowerCase())
-    || p.display_name.toLowerCase().includes(atWord.toLowerCase())).slice(0, 8);
+  // The AIs come first: tagging one means an AI answers, every time.
+  const aiTags = AI_TAGS.filter((t) => ais.includes(t.kind)).map((t) => ({ id: `ai:${t.kind}`, display_name: t.name, ai: true, about: t.about }));
+  const atList = atWord === undefined ? [] : [
+    ...aiTags.filter((t) => t.display_name.toLowerCase().startsWith(atWord.toLowerCase())),
+    ...pingable.filter((p) => firstName(p.display_name).toLowerCase().startsWith(atWord.toLowerCase())
+      || p.display_name.toLowerCase().includes(atWord.toLowerCase())).map((p) => ({ id: p.id, display_name: p.display_name, ai: false, about: `${p.display_name}${p.role === "owner" ? ", owner" : ""}` })),
+  ].slice(0, 8);
   const atIndex = Math.min(slashAt, Math.max(0, atList.length - 1));
-  function pickAt(p: Member) {
+  function pickAt(p: { display_name: string; ai: boolean }) {
     setSlashAt(0);
-    setDraft((d) => d.replace(/@[\p{L}\p{N}]*$/u, `@${firstName(p.display_name)} `));
+    setDraft((d) => d.replace(/@[\p{L}\p{N}]*$/u, `@${p.ai ? p.display_name : firstName(p.display_name)} `));
     requestAnimationFrame(() => { grow(); inputRef.current?.focus(); });
   }
   function pickSlash(name: string) {
@@ -89,7 +102,7 @@ export function Composer({ draft, setDraft, inputRef, grow, attach, myConnection
           {atList.map((p, i) => (
             <button key={p.id} type="button" role="option" aria-selected={i === atIndex} className={`${styles.slashItem} ${i === atIndex ? styles.slashOn : ""}`} style={{ "--i": i } as React.CSSProperties}
               onMouseMove={() => { if (i !== atIndex) setSlashAt(i); }} onMouseDown={(e) => { e.preventDefault(); pickAt(p); }}>
-              <b>@{firstName(p.display_name)}</b><span>{p.display_name}{p.role === "owner" ? ", owner" : ""}</span>
+              <b>@{p.ai ? p.display_name : firstName(p.display_name)}</b><span>{p.about}</span>
             </button>
           ))}
         </div>

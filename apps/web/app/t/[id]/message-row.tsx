@@ -15,7 +15,7 @@ import styles from "./room.module.css";
 // every message: in a long chat that cost tens of milliseconds a key.
 export const NONE: never[] = [];
 // The first names a message can ping with @: the team's people, never a client.
-const pingNames = (members: Map<string, Member>) => [...members.values()].filter((p) => p.role !== "client" && !p.test).map((p) => firstName(p.display_name));
+const pingNames = (members: Map<string, Member>) => [...[...members.values()].filter((p) => p.role !== "client" && !p.test).map((p) => firstName(p.display_name)), "Claude", "ChatGPT"];
 
 export const MessageRow = memo(function MessageRow({ m, who, mine, follows, held, supabase, members, views, pages, onOpenPage, repo, again, onRun }: {
   m: Message; who: Member | undefined; mine: boolean; follows: boolean; held: boolean; supabase: ReturnType<typeof browserClient>;

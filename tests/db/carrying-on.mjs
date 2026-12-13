@@ -65,9 +65,12 @@ try {
   const cool = await said("cool thanks, hows the build doing");
   check("a question after cool thanks, with hows, is heard", cool.heard, cool);
   const ok = await said("ok");
-  check("a plain ok is still not heard on its own", !ok.heard, ok);
+  check("a plain ok is heard too: every message is, and the listener decides", ok.heard, ok);
   const chat = await said("lol nice");
-  check("a word between people is still not heard", !chat.heard && !chat.thinking, chat);
+  check("a word between people is heard, with no Thinking shown for it", chat.heard && !chat.thinking, chat);
+  // 13 Dec 2026, live: dropped by the word check that came before the listener.
+  const back = await said("yo im back, answer");
+  check("a nudge with no question or request word is heard", back.heard, back);
   clearInterval(pulse);
 } catch (e) {
   check("the run did not crash", false, e.stack || String(e));

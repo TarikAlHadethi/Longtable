@@ -3211,9 +3211,6 @@ CREATE FUNCTION public.listen_now() RETURNS integer
 declare
   l public.listens;
   who uuid;
-  strong boolean;
-  weak boolean;
-  after_ai boolean;
   latest uuid;
   seat uuid;
   n integer := 0;
@@ -3231,12 +3228,7 @@ begin
     delete from public.listens where chat_id = l.chat_id;
     seat := public.final_seat_now(l.table_id);
     continue when seat is null;
-    -- Was the last thing said before these messages said by an AI, a little while ago?
     skipped := null;
-    after_ai := coalesce((select p.by_ai from public.messages p
-                           where p.chat_id = l.chat_id and p.kind in ('chat', 'answer') and p.created_at < l.since
-                             and p.created_at > l.since - interval '15 minutes'
-                           order by p.created_at desc limit 1), false);
     -- Each person who wrote is heard on their own: two people asking for two things at the same moment are two
     -- requests, and each goes to its own person's AI.
     for who in select distinct m.member_id from public.messages m
@@ -3249,22 +3241,14 @@ begin
                     where m2.chat_id = l.chat_id and m2.member_id = who and m2.kind = 'chat' and not m2.by_ai and m2.created_at >= l.since));
         continue;
       end if;
-      select coalesce(bool_or(char_length(m.body) >= 40
-                 or m.meta ? 'files'
-                 or public.has_command(m.body) or m.body ~* '\?|@|\m(ai|ais|claude|claudes|chatgpt|gpt|gpts|codex|table|longtable)\M'
-                 or regexp_replace(m.body, '^\s*((ok|okay|so|alright|right|and|also|now|yo|hey|hi|hello|nice|cool|great|good|perfect|awesome|sweet|thanks|thank you|thx|ty|lol|haha|bet|oh|ah|hmm|well|btw|wait|anyway|anyways)[\s,.!]+)+', '', 'i') ~* '^\s*(can|could|would|will|please|pls|make|add|fix|change|update|remove|delete|build|write|check|look|why|how|what|where|when|which|who|whats|what''s|hows|how''s|wheres|where''s|whos|who''s|whens|when''s|whys|why''s|anything|any|should|is|are|does|do|did|implement|create|refactor|rename|move|review|explain|tell|show|find|lets|let''s|try|use|set|put|run|test|ship|revert|undo|continue|resume|pick|carry|keep|finish|retry|restart|redo|start|stop)\M'), false),
-             coalesce(bool_or(m.body ~* '^\s*(yes|yeah|yep|no|nah|ok|okay|sure|go)\M'), false)
-        into strong, weak
-        from public.messages m
-       where m.chat_id = l.chat_id and m.kind = 'chat' and not m.by_ai and m.created_at >= l.since and not public.message_taken(m.id) and m.member_id = who;
-      -- Anything said straight after an AI spoke is heard, whatever its shape: it is most likely an answer to it.
-      -- In a chat whose AIs answer only when named, only a message that names one (or runs a command) is heard.
+      -- Every message is heard: the listener decides, and it stays quiet for people talking with each other. A word
+      -- check here used to drop messages before any AI saw them ("yo im back, answer", "hello claudes", "nice so whats
+      -- left"), one shape after another. In a chat whose AIs answer only when named, only a message that names one (or
+      -- runs a command) is heard.
       if (select ch.answers from public.chats ch where ch.id = l.chat_id) = 'named' then
         continue when not exists (select 1 from public.messages m where m.chat_id = l.chat_id and m.kind = 'chat' and not m.by_ai
           and m.created_at >= l.since and m.member_id = who and not public.message_taken(m.id)
           and (public.has_command(m.body) or m.body ~* '@|\m(ai|ais|claude|claudes|chatgpt|gpt|gpts|codex|table|longtable)\M'));
-      else
-        continue when not (strong or after_ai);
       end if;
       select m.id into latest from public.messages m
        where m.chat_id = l.chat_id and m.kind = 'chat' and not m.by_ai and m.created_at >= l.since and not public.message_taken(m.id) and m.member_id = who
@@ -6874,6 +6858,17 @@ begin
   perform public.log_activity(who.table_id, me, 'table.handed_over', who.id, jsonb_build_object('name', who.display_name));
 end;
 $$;
+
+--
+-- Name: typing_topic_table_id(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.typing_topic_table_id(topic text) RETURNS uuid
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO ''
+    AS $_$
+  select case when topic ~ '^typing:[0-9a-f-]{36}$' then substring(topic from 8)::uuid else null end;
+$_$;
 
 --
 -- Name: undo_decision(uuid); Type: FUNCTION; Schema: public; Owner: -
@@ -12123,6 +12118,14 @@ GRANT ALL ON FUNCTION public.topic_table_id(topic text) TO service_role;
 REVOKE ALL ON FUNCTION public.transfer_ownership(m uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.transfer_ownership(m uuid) TO authenticated;
 GRANT ALL ON FUNCTION public.transfer_ownership(m uuid) TO service_role;
+
+--
+-- Name: FUNCTION typing_topic_table_id(topic text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.typing_topic_table_id(topic text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.typing_topic_table_id(topic text) TO authenticated;
+GRANT ALL ON FUNCTION public.typing_topic_table_id(topic text) TO service_role;
 
 --
 -- Name: FUNCTION undo_decision(d uuid); Type: ACL; Schema: public; Owner: -

@@ -58,8 +58,8 @@ try {
     return claim;
   }
 
-  const plain = await said("lol");
-  check("a short word with no file is still not heard", !plain);
+  const plain = await said("lol ok");
+  check("a short word with no file is heard too, with no file named", !!plain?.job_id && plain.question === "lol ok", plain);
   const withFile = await said("lol", doc);
   check("the same word with a file is heard", !!withFile?.job_id, withFile);
   check("the listener sees the file by name on the message it decides about", /^lol \[attached: Notes for the team\.txt\]$/.test(withFile?.question || ""), withFile?.question);

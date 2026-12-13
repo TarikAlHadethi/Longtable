@@ -82,6 +82,17 @@ try {
   // Take the next job for this person, waiting for the database's own clock to hand it out.
   const take = (name, lane, ms = 20000) => until(() => claim(name, lane), ms);
   const inChat = (chat) => jobsOf(`and chat_id = '${chat}'`);
+  // What the table hears in this chat, decided silent as a listener would: the n listen jobs it takes.
+  async function quiet(chat, n) {
+    const got = [];
+    for (let i = 0; i < n; i++) {
+      const j = await take("Maya", "light", 12000);
+      if (!j) break;
+      got.push(j);
+      await finish("Maya", j, "", { act: "silent" });
+    }
+    return got;
+  }
   const settled = (chat, ms = 25000) => until(async () => { const js = inChat(chat); return js.length && js.every((j) => !["queued", "running", "waiting"].includes(j.status)) ? js : null; }, ms);
   const cleanSlate = () => sql(`update public.jobs set status = 'skipped', error = 'sim cleanup' where table_id = '${table}' and status in ('queued','running','waiting'); delete from public.listens where table_id = '${table}'`);
 
@@ -92,17 +103,19 @@ try {
     await say("Sam", chat, "lol");
     await say("Maya", chat, "k");
     await say("Sam", chat, "brb food");
-    await sleep(9000);
-    check("1a small talk asks no model", inChat(chat).length === 0, show(inChat(chat)));
+    // Every message is heard and the listener decides (13 Dec 2026): small talk is one listen per person, left silent.
+    const smalltalk = await quiet(chat, 2);
+    check("1a small talk is heard, one listen per person who wrote", smalltalk.length === 2 && smalltalk.every((x) => x.kind === "listen") && new Set(smalltalk.map((x) => x.asker)).size === 2, smalltalk.map((x) => x.asker));
     check("1a the heard row is gone, not left behind", sql(`select count(*) from public.listens where chat_id = '${chat}'`) === "0");
 
     await say("Sam", chat, "yes");
-    await sleep(8000);
-    check("1b a bare yes with no AI before it asks no model", inChat(chat).length === 0, show(inChat(chat)));
+    const yes = await quiet(chat, 1);
+    check("1b a bare yes is heard too", yes.length === 1 && yes[0].question === "yes", yes.map((x) => x.question));
 
+    const before = inChat(chat).length;
     await say("Dana", chat, "can you add a dark mode please?");
     await sleep(8000);
-    check("1c a client's words in a team chat never start the AIs", inChat(chat).length === 0, show(inChat(chat)));
+    check("1c a client's words in a team chat never start the AIs", inChat(chat).length === before, show(inChat(chat)));
 
     await online("Maya");
     await say("Sam", chat, "can someone fix the login redirect?");
@@ -184,8 +197,8 @@ try {
     check("1l words that follow an AI are heard whatever their shape", f?.kind === "listen" && /teal/.test(f.question), f?.kind);
     if (f) await finish("Maya", f, "", { act: "silent" });
     await say("Sam", chat, "nice one");
-    await sleep(8000);
-    check("1l but small talk between people later is still free", inChat(chat).filter((j) => j.kind === "listen").length === 4, show(inChat(chat)));
+    const later = await quiet(chat, 1);
+    check("1l small talk later is heard too, and the listener may leave it", later.length === 1 && /nice one/.test(later[0].question) && inChat(chat).filter((j) => j.kind === "listen").length === 5, show(inChat(chat)));
   }
 
   // ================= 2. Two Claudes: the full round

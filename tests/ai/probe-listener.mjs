@@ -51,6 +51,12 @@ const cases = [
   ["look", { ...base, people: [...duo, { name: "Elena Ruiz", role: "client", ai: null }], history: [{ name: "Sam", body: "is there something left for me to do", created_at: "2026-12-08T17:14:10Z" }, { name: "Maya", by_ai: true, body: "Nothing needs doing now. Only small optional things are left.", created_at: "2026-12-08T17:15:51Z" }], question: "can i pls know what tf hes delaying launch for? [attached: chat1.png] [attached: chat2.png]" }],
   ["look", { ...base, people: duo, question: "why is she still not using the preview?" }],
   ["silent", { ...base, people: duo, history: [{ name: "Sam", body: "heading to the office now" }], question: "u coming in tomorrow too?" }],
+  // Tagged (13 Dec 2026): an AI answers every time, even mid-talk and even when it reads like small talk.
+  ["look", { ...base, people: duo, history: [{ name: "Sam", body: "lol same" }], question: "@Claude lol what do u think" }],
+  ["look", { ...base, people: duo, question: "@ChatGPT ok" }],
+  ["look", { ...base, people: duo, question: "yo im back, answer @Claude" }],
+  // 13 Dec 2026, live: a nudge after one's own question went unanswered.
+  ["look", { ...base, people: [...duo, { name: "Elena Ruiz", role: "client", ai: null }], history: [{ name: "Maya", body: "can i pls know what tf hes delaying launch for? [attached: chat1.png]" }], question: "yo im back, answer" }],
   ["work", { ...base, people: solo, question: "make the book button green on the booking page" }],
   ["work", { ...base, people: solo, history: [{ name: "Maya", by_ai: true, body: "I can move the search box above the list if you want." }], question: "yes do it" }],
 ];

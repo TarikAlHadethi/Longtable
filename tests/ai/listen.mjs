@@ -84,24 +84,24 @@ try {
     }
   };
 
-  // Small talk costs nothing: no model is asked at all.
+  // Small talk is heard (every message is) and the listener stays out of it.
   await say(dev.page, "lol brb");
   await say(owner.page, "k");
-  await wait(10000);
-  let all = await jobs();
-  check("small talk asks no model", all.length === 0, JSON.stringify(all));
+  let all = await settle(2);
+  check("small talk is heard and left alone", all.length === 2 && all.every((j) => j.kind === "listen" && j.outcome?.act === "silent"), JSON.stringify(all));
+  const base = all.length;
 
   // People talking to each other: the listener hears it and stays out.
   await say(dev.page, "Maya can you send me the figma link later? I need it for the meeting tomorrow");
-  all = await settle(1);
-  check("people talking to each other get no AI", all.length === 1 && all[0].kind === "listen" && all[0].outcome?.act === "silent", JSON.stringify(all));
+  all = await settle(base + 1);
+  check("people talking to each other get no AI", all.length === base + 1 && all[base].kind === "listen" && all[base].outcome?.act === "silent", JSON.stringify(all));
   const aiBefore = await owner.page.locator("[data-ai='true']").count();
 
   // A question about the code: one look, no change.
   await say(owner.page, "what does greet.js export right now?");
-  all = await settle(3);
-  results.look = all.map((j) => `${j.kind}:${j.status}:${j.outcome?.act ?? ""}`);
-  check("a question about the code gets one look", all.length === 3 && all[1].outcome?.act === "look" && all[2].kind === "look" && all[2].status === "done", JSON.stringify(results.look));
+  all = await settle(base + 3);
+  results.look = all.slice(base).map((j) => `${j.kind}:${j.status}:${j.outcome?.act ?? ""}`);
+  check("a question about the code gets one look", all.length === base + 3 && all[base + 1].outcome?.act === "look" && all[base + 2].kind === "look" && all[base + 2].status === "done", JSON.stringify(results.look));
   await owner.page.waitForFunction((n) => document.querySelectorAll("[data-ai='true']").length > n, aiBefore, { timeout: 30000 });
   check("nothing was pushed for a question", !git(scratch, "--git-dir", remote, "branch", "--list").includes("longtable/"), "");
 
@@ -110,11 +110,11 @@ try {
   await owner.page.waitForSelector("[data-testid=stop-job]", { timeout: 60000 });
   await wait(8000);
   await owner.page.click("[data-testid=stop-job]");
-  all = await settle(5, 60000);
-  results.stopped = all.slice(3).map((j) => `${j.kind}:${j.status}:${j.outcome?.act ?? j.error ?? ""}`);
-  check("the listener sent it to work, and Stop stopped it", all[3]?.outcome?.act === "work" && all[4]?.kind === "answer" && all[4]?.status === "skipped" && /stopped by Maya/.test(all[4]?.error ?? ""), JSON.stringify(results.stopped));
+  all = await settle(base + 5, 60000);
+  results.stopped = all.slice(base + 3).map((j) => `${j.kind}:${j.status}:${j.outcome?.act ?? j.error ?? ""}`);
+  check("the listener sent it to work, and Stop stopped it", all[base + 3]?.outcome?.act === "work" && all[base + 4]?.kind === "answer" && all[base + 4]?.status === "skipped" && /stopped by Maya/.test(all[base + 4]?.error ?? ""), JSON.stringify(results.stopped));
   await wait(26000);
-  check("a stopped job stays stopped", (await jobs())[4]?.status === "skipped", "");
+  check("a stopped job stays stopped", (await jobs())[base + 4]?.status === "skipped", "");
 } finally {
   for (const r of runners) r.kill();
   await browser.close();

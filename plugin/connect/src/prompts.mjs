@@ -281,6 +281,7 @@ export function listenPrompt(job) {
     ...(job.command ? ["", `That message runs ${job.asker}'s own AI command /${job.command.name}${job.command.about ? `, which is for: ${job.command.about}` : ""}. Running a command is asking for it to be done: choose look, or work when the command is about changing the project. Never silent, never reply.`] : [])].join(NL))), "TABLE>>>",
     // In a conversation with the AIs, only look and work are offered (listenSchema): this only says which.
     ...(talkingToAi(job) ? ["", `${job.asker} is in a conversation with the AIs: an AI just answered them and nobody else has spoken since. Their message is for the AIs. The AI they are talking with answers it, never you: choose work when they want what the answer said comes next done, or anything else changed, and look for everything else.`]
+      : namesAnAi(job) ? ["", `${job.asker} tagged or named an AI, so the message is for the AIs and one of them answers it, never you: choose work when they want something changed, and look for everything else.`]
       : askingTheRoom(job) ? ["", `${job.asker} asked a question that names nobody else at the table, and nobody else is talking, so it is for the AIs: choose look (or work when they want something changed; reply only for what the reply rule allows).`] : [])].join(NL);
 }
 // An AI answered this person and no one else has spoken since: their next message continues that conversation.
@@ -303,11 +304,15 @@ export function askingTheRoom(job) {
   const now = Date.now();
   return !(job.history || []).some((m) => !m.by_ai && m.name !== job.asker && (!m.created_at || now - Date.parse(m.created_at) < ROOM_QUIET_MS));
 }
-// What the listener may choose. Someone talking with the AIs is answered by them: the listener may neither ignore
-// them nor answer in their place, only say whether it is a question or work. A question put to the room is never
-// ignored either.
+// A message that tags or names an AI (@Claude, @ChatGPT, "claude can you...") is for the AIs, every time.
+export function namesAnAi(job) {
+  return /(^|[^\p{L}\p{N}])(@(claude|chatgpt|gpt|codex|ai|ais|table|longtable)|claude|claudes|chatgpt|codex)($|[^\p{L}\p{N}])/iu.test(String(job.question || ""));
+}
+// What the listener may choose. Someone talking with the AIs, or tagging one, is answered by them: the listener may
+// neither ignore them nor answer in their place, only say whether it is a question or work. A question put to the
+// room is never ignored either.
 export function listenSchema(job) {
-  if (talkingToAi(job)) {
+  if (talkingToAi(job) || namesAnAi(job)) {
     const s = structuredClone(KINDS.listen.schema);
     s.properties.act.enum = ["look", "work"];
     return s;

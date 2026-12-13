@@ -6,7 +6,7 @@
 //   node --experimental-websocket tests/db/chime.mjs
 
 import { execFileSync } from "node:child_process";
-import { accessToken, APP, inviteLink, join as joinTable, launch, rest, rpc, sleep, startTable } from "../lib.mjs";
+import { accessToken, API, APP, inviteLink, KEY, join as joinTable, launch, rest, rpc, sleep, startTable } from "../lib.mjs";
 
 const run = Date.now().toString(36);
 const results = {};
@@ -59,6 +59,17 @@ try {
   check("@ offers the team's people", offered.some((t) => t.includes("@Sam")) && !offered.some((t) => t.includes("Elena")), offered);
   await owner.page.keyboard.press("Enter");
   check("picking one writes the ping", (await owner.page.inputValue("textarea[aria-label='Message the table']")) === "hey @Sam ");
+  await owner.page.fill("textarea[aria-label='Message the table']", "");
+
+  // 13 Dec 2026: an AI can be tagged too, and then one always answers. Offered only for a kind someone has connected.
+  const code = (await rpc(await accessToken(owner.context), "start_pairing", { t: T, ai_kind: "claude" })).body;
+  await fetch(`${API}/rest/v1/rpc/pair_connection`, { method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" }, body: JSON.stringify({ code, device_label: "chime" }) });
+  sql(`update public.jobs set status = 'skipped' where table_id = '${T}' and kind = 'intro'`);
+  await owner.page.fill("textarea[aria-label='Message the table']", "hey @cl");
+  const aiOffered = await until(async () => (await owner.page.locator("[data-testid=at-menu] [role=option]").allInnerTexts().catch(() => [])).join("|"));
+  check("@ offers Claude once a Claude is connected, and never ChatGPT with none", /@Claude/.test(aiOffered || "") && !/ChatGPT/.test(aiOffered || ""), aiOffered);
+  await owner.page.keyboard.press("Enter");
+  check("picking it writes the tag", (await owner.page.inputValue("textarea[aria-label='Message the table']")) === "hey @Claude ");
   await owner.page.fill("textarea[aria-label='Message the table']", "");
 
   await settle();

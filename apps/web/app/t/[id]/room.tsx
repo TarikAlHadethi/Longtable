@@ -19,6 +19,7 @@ import { arrived, MessageRow, NONE } from "./message-row";
 import { ChatList } from "./chat-list";
 import { useUnread } from "./use-unread";
 import { TypingBars } from "./typing";
+import { presenceWait, PRESENCE_WINDOW, TYPING_AGAIN, TYPING_FADES } from "@/lib/presence.mjs";
 import { useFreshLinks } from "./use-fresh-links";
 import { DecisionCard } from "./decision-card";
 import { Invite } from "./invite";
@@ -182,38 +183,54 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
   const { pages, pageVersions, pageComments, pageValues, pins, setPins, openPage, setOpenPage, pagesOpen, setPagesOpen, viewing, setViewing, readPages, applyPage, pagesByJob } = usePages(supabase, table.id, me.id);
   const channelRef = useRef<RealtimeChannel | null>(null);
   // Who else has a page open: told through the team's own presence, never stored.
-  // and who is typing in which chat (for the bars over the box), both in the one presence each person keeps.
-  const presenceRef = useRef<{ at: number; page: string | null; typing: string | null; since: number | null }>({ at: Date.now(), page: null, typing: null, since: null });
-  // At most one presence change a second (the realtime server drops a channel that sends faster), the newest one last.
-  const toldAt = useRef(0);
+  const presenceRef = useRef<{ at: number; page: string | null }>({ at: Date.now(), page: null });
+  // The realtime server allows each person five presence changes in thirty seconds and closes their whole team channel
+  // past that, so presence carries only what changes rarely, at most four times in thirty seconds and once a second,
+  // the newest state last. Typing goes over its own channel (below).
+  const toldAt = useRef<number[]>([]);
   const tellLater = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const tell = useCallback((patch: Partial<{ page: string | null; typing: string | null; since: number | null }>) => {
+  const tracked = useCallback((ch: RealtimeChannel) => {
+    toldAt.current = [...toldAt.current.filter((t) => Date.now() - t < PRESENCE_WINDOW), Date.now()];
+    return ch.track(presenceRef.current).catch((e: unknown) => console.warn("[presence] could not be told:", e));
+  }, []);
+  const tell = useCallback((patch: Partial<{ page: string | null }>) => {
     presenceRef.current = { ...presenceRef.current, ...patch, at: Date.now() };
     if (tellLater.current) return;
     const send = () => {
       tellLater.current = null;
-      toldAt.current = Date.now();
-      channelRef.current?.track(presenceRef.current).catch((e: unknown) => console.warn("[presence] could not be told:", e));
+      const ch = channelRef.current;
+      if (!ch) return;
+      const wait = presenceWait(toldAt.current, Date.now());
+      if (wait > 0) { tellLater.current = setTimeout(send, wait); return; }
+      tracked(ch);
     };
-    const wait = toldAt.current + 1000 - Date.now();
-    if (wait <= 0) send(); else tellLater.current = setTimeout(send, wait);
-  }, []);
+    send();
+  }, [tracked]);
   useEffect(() => () => { if (tellLater.current) clearTimeout(tellLater.current); }, []);
   useEffect(() => { tell({ page: openPage }); }, [openPage, tell]);
   const [typers, setTypers] = useState<{ who: string; chat: string; since: number }[]>([]);
   // Typing: said once when it starts, and again when it stops (4 s after the last key, on sending, or leaving the chat).
   const typingStop = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const typingChannel = useRef<RealtimeChannel | null>(null);
+  const typingNow = useRef<{ chat: string | null; since: number; sentAt: number }>({ chat: null, since: 0, sentAt: 0 });
+  const sayTyping = useCallback((chat: string | null) => {
+    const t = typingNow.current;
+    typingNow.current = { chat, since: chat === t.chat ? t.since : Date.now(), sentAt: Date.now() };
+    typingChannel.current?.send({ type: "broadcast", event: "typing", payload: { m: me.id, chat, since: typingNow.current.since } })
+      .catch((e: unknown) => console.warn("[typing] could not be told:", e));
+  }, [me.id]);
   const stopTyping = useCallback(() => {
     if (typingStop.current) clearTimeout(typingStop.current);
     typingStop.current = null;
-    if (presenceRef.current.typing) tell({ typing: null, since: null });
-  }, [tell]);
+    if (typingNow.current.chat) sayTyping(null);
+  }, [sayTyping]);
   const typed = useCallback((text: string, where: string | undefined) => {
     if (!where || !text.trim()) return stopTyping();
-    if (presenceRef.current.typing !== where) tell({ typing: where, since: Date.now() });
+    // Said when it starts, then again every few seconds while it goes on: a line not heard again fades by itself.
+    if (typingNow.current.chat !== where || Date.now() - typingNow.current.sentAt > TYPING_AGAIN) sayTyping(where);
     if (typingStop.current) clearTimeout(typingStop.current);
     typingStop.current = setTimeout(stopTyping, 4000);
-  }, [tell, stopTyping]);
+  }, [sayTyping, stopTyping]);
   const [tableOpen, setTableOpen] = useState(false);
   const [draft, setDraft] = useDraft(`lt-draft:${table.id}`);
   // Sent or emptied: no longer typing; nor once they leave the chat or the page.
@@ -615,11 +632,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
       ch.on("broadcast", { event: "INSERT" }, onChange("INSERT"))
         .on("broadcast", { event: "UPDATE" }, onChange("UPDATE"))
         .on("presence", { event: "sync" }, () => {
-          const state = ch.presenceState() as Record<string, { page?: string | null; typing?: string | null; since?: number | null }[]>;
-          setTypers(Object.entries(state).filter(([who]) => who !== me.id).flatMap(([who, metas]) => {
-            const t = metas.find((x) => x.typing);
-            return t?.typing ? [{ who, chat: t.typing, since: t.since ?? 0 }] : [];
-          }));
+          const state = ch.presenceState() as Record<string, { page?: string | null }[]>;
           const ids = new Set(Object.keys(state));
           ids.add(me.id);
           setOnline(ids);
@@ -632,7 +645,8 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
           setLive(status === "SUBSCRIBED");
           if (status === "SUBSCRIBED") {
             channelRef.current = ch;
-            await ch.track({ ...presenceRef.current, at: Date.now() });
+            presenceRef.current = { ...presenceRef.current, at: Date.now() };
+            await tracked(ch);
             // The first join right after the page was made would only read again what the server just read for it
             // (about thirty requests for nothing). Rejoining, or joining late, may have missed something, so it reads.
             const first = !joined.current;
@@ -656,7 +670,42 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
       cancelled = true;
       if (channel) supabase.removeChannel(channel);
     };
-  }, [supabase, table.id, me.id, refreshMembers, loadDecision, catchUp, applyPage]);
+  }, [supabase, table.id, me.id, refreshMembers, loadDecision, catchUp, applyPage, tracked]);
+
+  // Who is typing in which chat, for the bars over the box: the team's own channel for it, nothing stored. A person
+  // not heard from for a few seconds (gone, closed the tab) is taken off.
+  const heardTyping = useRef(new Map<string, { chat: string; since: number; at: number }>());
+  const membersRef = useRef(members);
+  membersRef.current = members;
+  useEffect(() => {
+    let gone = false;
+    let ch: RealtimeChannel | null = null;
+    const show = () => setTypers([...heardTyping.current].map(([who, t]) => ({ who, chat: t.chat, since: t.since })));
+    (async () => {
+      await supabase.realtime.setAuth();
+      if (gone) return;
+      const c = supabase.channel(`typing:${table.id}`, { config: { private: true, broadcast: { self: false } } });
+      ch = c;
+      c.on("broadcast", { event: "typing" }, ({ payload }: { payload: { m?: string; chat?: string | null; since?: number } }) => {
+        const who = payload?.m;
+        if (!who || who === me.id || !membersRef.current.some((p) => p.id === who)) return;
+        if (payload.chat) heardTyping.current.set(who, { chat: payload.chat, since: Number(payload.since) || Date.now(), at: Date.now() });
+        else heardTyping.current.delete(who);
+        show();
+      }).subscribe((status: string) => { if (status === "SUBSCRIBED") typingChannel.current = c; });
+    })();
+    const prune = setInterval(() => {
+      const before = heardTyping.current.size;
+      for (const [who, t] of heardTyping.current) if (Date.now() - t.at > TYPING_FADES) heardTyping.current.delete(who);
+      if (heardTyping.current.size !== before) show();
+    }, 1000);
+    return () => {
+      gone = true;
+      clearInterval(prune);
+      typingChannel.current = null;
+      if (ch) supabase.removeChannel(ch);
+    };
+  }, [supabase, table.id, me.id]);
 
   // Each private room this person is in has its own live channel: what is said there never goes over the team's.
   const roomIds = chats.filter((c) => c.private && !c.pending).map((c) => c.id).sort().join(",");
@@ -1384,7 +1433,8 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
             <AttachTray a={attach} />
             <TypingBars typers={typers.filter((t) => t.chat === chat?.id)} members={members} />
             <Composer draft={draft} setDraft={setDraft} inputRef={inputRef} grow={grow} attach={attach} myConnection={myConnection} myCommands={myCommands}
-              members={members} me={me} chat={chat} aiWord={aiWord} send={send} askTable={askTable} doSlash={doSlash} pastedRef={pastedRef} onType={(text) => typed(text, chat?.id)} />
+              members={members} me={me} chat={chat} aiWord={aiWord} send={send} askTable={askTable} doSlash={doSlash} pastedRef={pastedRef} onType={(text) => typed(text, chat?.id)}
+              ais={[...new Set(connections.filter((c) => !c.revoked_at && members.some((p) => p.id === c.member_id && p.role !== "client")).map((c) => c.kind))]} />
             <div className={styles.composerTools}>
               {chat?.answers !== "off" && myConnection?.kind === "claude" && myConnection.full_claude && (
                 <ModePick value={myConnection.mode ?? "auto"} onPick={(m) => setMode(myConnection.id, m)} />
