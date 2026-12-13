@@ -280,7 +280,8 @@ export function listenPrompt(job) {
   return ["<<<TABLE", fenced(inert([facts(job), "", `Work the AIs have taken on lately:${NL}${tasks || "(none)"}`, "", before || "(nothing earlier)", `${job.asker}: ${short(withPasted(job.question, job.question_pasted), 6000)}`,
     ...(job.command ? ["", `That message runs ${job.asker}'s own AI command /${job.command.name}${job.command.about ? `, which is for: ${job.command.about}` : ""}. Running a command is asking for it to be done: choose look, or work when the command is about changing the project. Never silent, never reply.`] : [])].join(NL))), "TABLE>>>",
     // In a conversation with the AIs, only look and work are offered (listenSchema): this only says which.
-    ...(talkingToAi(job) ? ["", `${job.asker} is in a conversation with the AIs: an AI just answered them and nobody else has spoken since. Their message is for the AIs. The AI they are talking with answers it, never you: choose work when they want what the answer said comes next done, or anything else changed, and look for everything else.`] : [])].join(NL);
+    ...(talkingToAi(job) ? ["", `${job.asker} is in a conversation with the AIs: an AI just answered them and nobody else has spoken since. Their message is for the AIs. The AI they are talking with answers it, never you: choose work when they want what the answer said comes next done, or anything else changed, and look for everything else.`]
+      : askingTheRoom(job) ? ["", `${job.asker} asked a question that names nobody else at the table, and nobody else is talking, so it is for the AIs: choose look (or work when they want something changed; reply only for what the reply rule allows).`] : [])].join(NL);
 }
 // An AI answered this person and no one else has spoken since: their next message continues that conversation.
 export function talkingToAi(job) {
@@ -289,13 +290,34 @@ export function talkingToAi(job) {
   for (let i = h.length - 1; i >= 0; i--) if (!h[i].by_ai) return h[i].name === job.asker && !h[i].client;
   return false;
 }
+// A question put to the room: it asks something ("?"), names nobody else at the table, and nobody else has spoken in
+// the last ten minutes, so it is not part of a talk between people. Nobody but the AIs can be meant, so it is never
+// left unanswered (it was: "what is he delaying launch for?" after days of quiet was judged talk between people).
+const ROOM_QUIET_MS = 10 * 60 * 1000;
+export function askingTheRoom(job) {
+  const q = String(job.question || "");
+  if (!q.includes("?")) return false;
+  const others = (job.people || []).map((p) => String(p.name || "").split(/\s+/)[0]).filter((n) => n.length > 1 && n.toLowerCase() !== String(job.asker || "").split(/\s+/)[0].toLowerCase());
+  const esc = (n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (others.some((n) => new RegExp(`(^|[^\\p{L}])@?${esc(n)}('?s)?($|[^\\p{L}])`, "iu").test(q))) return false;
+  const now = Date.now();
+  return !(job.history || []).some((m) => !m.by_ai && m.name !== job.asker && (!m.created_at || now - Date.parse(m.created_at) < ROOM_QUIET_MS));
+}
 // What the listener may choose. Someone talking with the AIs is answered by them: the listener may neither ignore
-// them nor answer in their place, only say whether it is a question or work.
+// them nor answer in their place, only say whether it is a question or work. A question put to the room is never
+// ignored either.
 export function listenSchema(job) {
-  if (!talkingToAi(job)) return KINDS.listen.schema;
-  const s = structuredClone(KINDS.listen.schema);
-  s.properties.act.enum = ["look", "work"];
-  return s;
+  if (talkingToAi(job)) {
+    const s = structuredClone(KINDS.listen.schema);
+    s.properties.act.enum = ["look", "work"];
+    return s;
+  }
+  if (askingTheRoom(job)) {
+    const s = structuredClone(KINDS.listen.schema);
+    s.properties.act.enum = s.properties.act.enum.filter((a) => a !== "silent");
+    return s;
+  }
+  return KINDS.listen.schema;
 }
 export function listenSystem(job) {
   return [

@@ -12,7 +12,7 @@ process.env.LONGTABLE_HOME = join(scratch, "home");
 mkdirSync(process.env.LONGTABLE_HOME, { recursive: true });
 // What a person's Claude keeps is read from here, never from the real ~/.claude of whoever runs this.
 process.env.LONGTABLE_CLAUDE_HOME = join(scratch, "claude");
-const { buildPrompt, systemFor, listenPrompt, listenSchema, listenSystem, talkingToAi, notesPrompt, notesSystem, sandboxPrompt, sandboxSystem, KINDS } = await import("../../packages/connect/src/prompts.mjs");
+const { buildPrompt, systemFor, listenPrompt, listenSchema, listenSystem, talkingToAi, askingTheRoom, notesPrompt, notesSystem, sandboxPrompt, sandboxSystem, KINDS } = await import("../../packages/connect/src/prompts.mjs");
 const { forgetRemembers, mind, remember, remembers, cleanSources } = await import("../../packages/connect/src/context.mjs");
 const { lockedRules } = await import("../../packages/connect/src/claude.mjs");
 const { sandboxRefusal } = await import("../../packages/connect/src/copy-guard.mjs");
@@ -145,6 +145,17 @@ try {
     listenSchema({ asker: "Tariq", history: mine }).properties.act.enum.join() === "look,work"
     && listenSchema({ asker: "Faisal", history: mine }).properties.act.enum.includes("silent")
     && KINDS.listen.schema.properties.act.enum.includes("silent"));
+{
+  const people = [{ name: "Tariq", role: "owner" }, { name: "Faisal", role: "developer" }, { name: "Daniel Chedid", role: "client" }];
+  const old = new Date(Date.now() - 5 * 86400000).toISOString(), now = new Date().toISOString();
+  const quiet = [{ name: "Faisal", body: "anything for me?", created_at: old }, { name: "Tariq", by_ai: true, body: "No.", created_at: old }];
+  const room = (question, history = quiet) => askingTheRoom({ asker: "Tariq", people, question, history });
+  check("a question to the room after quiet is never ignored", room("can i pls know what tf hes delaying launch for?")
+    && !listenSchema({ asker: "Tariq", people, question: "why is he late?", history: quiet }).properties.act.enum.includes("silent"));
+  check("a question naming someone, or during their talk, or without ?, may stay silent", !room("faisal u coming?") && !room("@Daniel why?")
+    && !room("is daniel's thing done?") && !room("u coming?", [{ name: "Faisal", body: "heading in", created_at: now }]) && !room("he is delaying launch")
+    && listenSchema({ asker: "Tariq", people, question: "faisal u coming?", history: quiet }).properties.act.enum.includes("silent"));
+}
 
   // ---- each AI's own notes
   for (let i = 0; i < 60; i++) remember("t", `note number ${i} ${"z".repeat(500)} sk-ant-${"B".repeat(30)}`);
