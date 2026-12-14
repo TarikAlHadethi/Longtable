@@ -774,7 +774,9 @@
 /* The chat runs on behind the box: only the box, and the line of tools under it, stand in front of the messages; the
    space above the box's middle (the files tray, the typing bars) lets them show through. */
 .chatMain { position: relative; }
-.chatMain > .scroll { padding-bottom: calc(var(--below, 0px) + 24px); }
+/* Until the page has measured the box (or on a page whose code is older than its styles, as right after an update),
+   room for a box of the usual height, never none. */
+.chatMain > .scroll { padding-bottom: calc(var(--below, 96px) + 24px); }
 .chatMain > .composerWrap {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; pointer-events: none;
   background: linear-gradient(to bottom, transparent var(--clear, 0px), var(--paper) var(--clear, 0px));

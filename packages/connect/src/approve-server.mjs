@@ -10,7 +10,7 @@
 // connection's device token: a key that can only ask about this job, and dies when it ends), and the file where this
 // person's "always allow" answers are kept on this computer.
 
-import { readFileSync, realpathSync, rmSync, statSync, writeFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
 import { basename, delimiter, dirname, extname, join, resolve, sep } from "node:path";
@@ -189,6 +189,8 @@ async function shareFile(path) {
   }).catch((e) => ({ ok: false, status: e.message }));
   if (!res.ok) return `The file could not be uploaded (${res.status}). Say where it is instead.`;
   try { await rpc("runner_attach", { key, path: object, name }); } catch (e) { return `The file was not kept (${e.message}). Say where it is instead.`; }
+  // Noted beside the job, so the connection knows the answer really carries a file when it says so.
+  if (process.env.LT_OUT) { try { mkdirSync(process.env.LT_OUT, { recursive: true }); appendFileSync(join(process.env.LT_OUT, "shared.log"), `${name}\n`); } catch { /* only a note */ } }
   return `${name} is on your answer: the team sees it there.`;
 }
 

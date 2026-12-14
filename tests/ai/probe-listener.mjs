@@ -54,6 +54,12 @@ const cases = [
   // Tagged (13 Dec 2026): an AI answers every time, even mid-talk and even when it reads like small talk.
   ["look", { ...base, people: duo, history: [{ name: "Sam", body: "lol same" }], question: "@Claude lol what do u think" }],
   ["look", { ...base, people: duo, question: "@ChatGPT ok" }],
+  // 14 Dec 2026, live: people talking about Claude to each other, not to it (a plain mention no longer forces an answer).
+  ["silent", { ...base, people: duo, history: [{ name: "Sam", body: "give it internet so it can track my flight" }, { name: "Maya", body: "i will, im looking into it rn" }], question: "its very limiting to native claude so i gotta make this change" }],
+  ["silent", { ...base, people: duo, history: [{ name: "Sam", body: "Maya give it internet" }, { name: "Maya", body: "i am i am" }], question: "claudes onto it rn" }],
+  ["silent", { ...base, asker: "Sam", people: duo, history: [{ name: "Maya", body: "lol that picture" }], question: "Bro maya someone taught him to hold it right wallah even claude agrees" }],
+  ["look", { ...base, asker: "Sam", people: duo, question: "Claude what drinks do you recommend on air france flights" }],
+  ["look", { ...base, asker: "Sam", people: duo, history: [{ name: "Sam", body: "[attached: photo.jpg]" }], question: "who is this person in the middle claude" }],
   ["look", { ...base, people: duo, question: "yo im back, answer @Claude" }],
   // 13 Dec 2026, live: a nudge after one's own question went unanswered.
   ["look", { ...base, people: [...duo, { name: "Elena Ruiz", role: "client", ai: null }], history: [{ name: "Maya", body: "can i pls know what tf hes delaying launch for? [attached: chat1.png]" }], question: "yo im back, answer" }],

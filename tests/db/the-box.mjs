@@ -52,6 +52,15 @@ try {
   await sleep(300);
   const last = await p.evaluate(() => { const m = [...document.querySelectorAll("[data-mid]")].at(-1).getBoundingClientRect(); return { bottom: m.bottom, box: document.querySelector("[data-composer]").getBoundingClientRect().top }; });
   check("at the bottom, the last message sits clear above the box", last.bottom <= last.box, last);
+  // 14 Dec 2026: a tab still running the page's older code with the newer styles (right after an update) never measures
+  // the box; the styles alone must still leave the last message clear of it.
+  const unmeasured = await p.evaluate(async () => {
+    const m = document.querySelector("main[class*=chatMain]"); m.style.removeProperty("--below"); m.style.removeProperty("--clear");
+    const s = document.querySelector("[data-testid=messages]"); s.scrollTop = s.scrollHeight;
+    await new Promise((r) => setTimeout(r, 300));
+    return { bottom: [...document.querySelectorAll("[data-mid]")].at(-1).getBoundingClientRect().bottom, box: document.querySelector("[data-composer]").getBoundingClientRect().top };
+  });
+  check("even never measured, the chat scrolls all the way to its last message", unmeasured.bottom <= unmeasured.box, unmeasured);
 
   // ---- Stop
   const table = owner.tableId;

@@ -12,7 +12,7 @@ process.env.LONGTABLE_HOME = join(scratch, "home");
 mkdirSync(process.env.LONGTABLE_HOME, { recursive: true });
 // What a person's Claude keeps is read from here, never from the real ~/.claude of whoever runs this.
 process.env.LONGTABLE_CLAUDE_HOME = join(scratch, "claude");
-const { buildPrompt, systemFor, listenPrompt, listenSchema, listenSystem, talkingToAi, askingTheRoom, namesAnAi, notesPrompt, notesSystem, sandboxPrompt, sandboxSystem, KINDS } = await import("../../packages/connect/src/prompts.mjs");
+const { buildPrompt, systemFor, listenPrompt, listenSchema, listenSystem, talkingToAi, askingTheRoom, namesAnAi, claimsAttached, attachAgain, notesPrompt, notesSystem, sandboxPrompt, sandboxSystem, KINDS } = await import("../../packages/connect/src/prompts.mjs");
 const { forgetRemembers, mind, remember, remembers, cleanSources } = await import("../../packages/connect/src/context.mjs");
 const { lockedRules, webRules } = await import("../../packages/connect/src/claude.mjs");
 const { linkedSites } = await import("../../packages/connect/src/extras.mjs");
@@ -166,8 +166,14 @@ try {
   check("a question to the room after quiet is never ignored", room("can i pls know what tf hes delaying launch for?")
     && !listenSchema({ asker: "Tariq", people, question: "why is he late?", history: quiet }).properties.act.enum.includes("silent"));
   const tagged = (question) => namesAnAi({ question });
-  check("tagging or naming an AI always gets an AI: never silent, never the listener's own reply", tagged("@Claude lol") && tagged("@chatgpt thoughts") && tagged("claude can u look")
-    && tagged("hey @AI") && !tagged("claudette said hi") && !tagged("email me at a@b.co") && !tagged("the table is wide")
+  // 14 Dec 2026: "the PDF I attached is the current version" with nothing on the answer.
+  const claims = ["the PDF I attached is the current version", "I've attached the cheat sheet", "The PDF is attached.", "Here's the PDF:", "here is the file", "Attached is the new version", "see the attached sheet", "I put the PDF on this answer"];
+  const plain = ["You can attach files with the clip.", "the PDF on my earlier answer is still current", "Here's the plan:", "Ibrahim attached a screenshot", "It's attached to the wall", "here's the pdf from my earlier answer"];
+  check("an answer that says a file is on it is caught, and one that does not is left alone", claims.every(claimsAttached) && !plain.some(claimsAttached), { missed: claims.filter((c) => !claimsAttached(c)), wrong: plain.filter(claimsAttached) });
+  check("told again, it is shown its words and given the three ways out", /no file is on it/.test(attachAgain("I attached it")) && /earlier answer/.test(attachAgain("x")) && /without saying anything is attached/.test(attachAgain("x")));
+  check("only a tag always gets an AI; a plain mention of claude is the listener's to judge", tagged("@Claude lol") && tagged("@chatgpt thoughts") && tagged("hey @AI") && tagged("(@claude) look")
+    && !tagged("claude can u look") && !tagged("its very limiting to native claude so i gotta make this change") && !tagged("claudes onto it rn")
+    && !tagged("claudette said hi") && !tagged("email me at a@b.co") && !tagged("me@claude.ai") && !tagged("the table is wide")
     && listenSchema({ asker: "Tariq", people, question: "@Claude ok", history: [{ name: "Faisal", body: "yo", created_at: now }] }).properties.act.enum.join() === "look,work");
   check("a question naming someone, or during their talk, or without ?, may stay silent", !room("faisal u coming?") && !room("@Daniel why?")
     && !room("is daniel's thing done?") && !room("u coming?", [{ name: "Faisal", body: "heading in", created_at: now }]) && !room("he is delaying launch")

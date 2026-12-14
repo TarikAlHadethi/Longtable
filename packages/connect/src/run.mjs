@@ -29,7 +29,7 @@ import { bridgeKey, forkBridge } from "./local.mjs";
 import { fileURLToPath } from "node:url";
 import { cut, hideSecrets, home, loadSecret, log, readConfig, trip, writeWhole } from "./store.mjs";
 import { forgetDevice, isLinked, syncDevice } from "./device.mjs";
-import { CLIENT_LOOK_SYSTEM, DOING, FOLDER_DOING, FOLDER_READING, FULL_DOING, FULL_READING, KINDS, NL, PLANNING, TALK_ROOM, buildPrompt, clientLookPrompt, clientPrompt, clientSchema, listenPrompt, listenSchema, listenSystem, notesPrompt, notesSystem, sandboxPrompt, sandboxSystem, stamped, systemFor, withPasted, yours } from "./prompts.mjs";
+import { CLIENT_LOOK_SYSTEM, attachAgain, claimsAttached, DOING, FOLDER_DOING, FOLDER_READING, FULL_DOING, FULL_READING, KINDS, NL, PLANNING, TALK_ROOM, buildPrompt, clientLookPrompt, clientPrompt, clientSchema, listenPrompt, listenSchema, listenSystem, notesPrompt, notesSystem, sandboxPrompt, sandboxSystem, stamped, systemFor, withPasted, yours } from "./prompts.mjs";
 import { SESSION_KINDS, YOURS, cleanSources, folderBusy, folderSessions, forgetRemembers, handoutPlace, mind, remember, remembers, remembersRoot, sessionOnDisk, sessionsGrew } from "./context.mjs";
 import { sandboxRefusal } from "./copy-guard.mjs";
 import { keepToBudget, leftovers, storageReport } from "./storage.mjs";
@@ -734,7 +734,7 @@ async function work(rpc, seat, engines, raw) {
     const sessionsBefore = folder ? folderSessions(folder) : null;
     if (folderInUse) job = { ...job, folderInUse: true };
     if (folderInUse) { log(`job ${job.job_id}: another Claude Code session is at work in their folder`); note = "\"Your folder is busy in another Claude Code session"; soon(); }
-    const result = await ask({
+    const askOpts = {
       session: session ? { id: session.id, resume: session.resume } : null,
       full: fullRun ? { mcp: fullRun.mcp, allow: fullRun.allow, project: fullRun.project, mode: job.mode || null, folder: !!folder, hooks: inbox ? inbox.hooks : null,
         ...(folder ? pushPlan(folder, trustedRepo(seat, job.repo, job.use_repo), job.push_anywhere === true) : {}) } : null,
@@ -757,12 +757,23 @@ async function work(rpc, seat, engines, raw) {
       model: modelOf(seat),
       effort: job.effort || "medium",
       fast: job.fast === true,
-    }).catch((e) => {
+    };
+    const outOfTime = (e) => {
       keepOrStop(e.procs);
       // Only short jobs have a time limit now; if one that was changing files hits it, what it changed still lands.
       if (e.message !== "ran out of time" || !doing) throw e;
       return { structured_output: { answer: folder ? "I ran out of time. What I had changed up to then is in your folder. It is not finished, so look at it before building on it." : "I ran out of time. What I had changed up to then is on the branch. It is not finished, so look at it before building on it.", sources: [] }, usage: {}, modelUsage: {} };
-    });
+    };
+    let result = await ask(askOpts).catch(outOfTime);
+    // It said a file is on its answer and none is: told once, with its own words, to put it there or say where it is.
+    const outDir = fullRun?.out || files?.out || null;
+    const saidText = (r) => (r.is_error ? "" : String(r.structured_output?.answer ?? r.structured_output?.view ?? ""));
+    if (outDir && claimsAttached(saidText(result)) && !existsSync(join(outDir, "shared.log"))) {
+      log(`tripwire: job ${job.job_id}: its answer said a file is attached and none was; asked again`);
+      const again = await ask(session && fullRun ? { ...askOpts, session: { id: session.id, resume: true }, prompt: attachAgain(saidText(result)) }
+        : { ...askOpts, prompt: `${askOpts.prompt}${NL}${NL}${attachAgain(saidText(result))}` }).catch((e) => { log(`job ${job.job_id}: asking again failed: ${e.message}`); keepOrStop(e.procs); return null; });
+      if (again && !again.is_error && again.structured_output) { keepOrStop(result.procs); result = again; }
+    }
     keepOrStop(result.procs);
     const s = result.is_error ? {} : result.structured_output || {};
     const moved = folder ? folderChanges(before, folderState(folder)) : [];
