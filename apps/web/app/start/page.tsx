@@ -16,7 +16,7 @@ export default async function Start({ searchParams }: { searchParams: Promise<Re
   const given = String((Array.isArray(q.code) ? q.code[0] : q.code) ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
   const supabase = await serverClient();
   const user = await signedInUser(supabase);
-  if (!user) redirect(`/sign-in?next=${encodeURIComponent(given ? `/start?code=${given}` : q.join ? "/start?join=1" : "/start")}`);
+  if (!user) redirect(`/sign-in?next=${encodeURIComponent(given ? `/start?code=${given}` : q.join ? "/start?join=1" : q.new ? "/start?new=1" : "/start")}`);
 
   const [{ data, error }, { data: waitRows }] = await Promise.all([
     supabase
@@ -37,10 +37,11 @@ export default async function Start({ searchParams }: { searchParams: Promise<Re
   const new_ = rows.length === 0 && waits.length === 0;
 
   return (
-    <AuthShell title={rows.length > 0 ? "Your tables" : new_ ? "Welcome to Longtable" : "Almost there"}
+    // From "Create a table" in a table's own menu: the new table's name first, the list a press of Back away.
+    <AuthShell title={q.new && rows.length > 0 ? "Start a table" : rows.length > 0 ? "Your tables" : new_ ? "Welcome to Longtable" : "Almost there"}
       lead={new_ ? "Start a table for your team, or join one that already exists."
         : rows.length === 0 ? "You'll move into the table the moment an owner lets you in." : undefined}>
-      {rows.length > 0 && (
+      {rows.length > 0 && !q.new && (
         <div className={s.tables}>
           {rows.map((r) => (
             <Link key={r.table_id} href={`/t/${r.table_id}`} className={s.table}>
@@ -52,7 +53,7 @@ export default async function Start({ searchParams }: { searchParams: Promise<Re
           ))}
         </div>
       )}
-      <StartChoices waits={waits} code={given} join={!!q.join} hasTables={rows.length > 0} />
+      <StartChoices waits={waits} code={given} join={!!q.join} start={!!q.new} hasTables={rows.length > 0} />
     </AuthShell>
   );
 }

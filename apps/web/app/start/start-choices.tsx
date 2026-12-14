@@ -13,9 +13,10 @@ export type Wait = { id: string; table_id: string; table_name: string; status: "
 
 // The two ways onto a table for someone signed in: start one, or join one with the code its owners keep. After asking
 // to join, they wait here until an owner lets them in, and move into the table the moment that happens.
-export function StartChoices({ waits: first, code: given, join, hasTables }: { waits: Wait[]; code: string; join: boolean; hasTables: boolean }) {
+// `start`: opened from "Create a table" in a table's own menu, straight to naming the new one.
+export function StartChoices({ waits: first, code: given, join, start = false, hasTables }: { waits: Wait[]; code: string; join: boolean; start?: boolean; hasTables: boolean }) {
   const router = useRouter();
-  const [mode, setMode] = useState<"pick" | "start" | "join">(given || join ? "join" : "pick");
+  const [mode, setMode] = useState<"pick" | "start" | "join">(given || join ? "join" : start ? "start" : "pick");
   const [waits, setWaits] = useState(first);
   // The page is read again after asking (its title changes), and what it read is what is true.
   useEffect(() => { setWaits(first); }, [first]);
@@ -83,7 +84,8 @@ export function StartChoices({ waits: first, code: given, join, hasTables }: { w
         {mode === "start" && (
           <div className={s.choices}>
             <StartForm />
-            <button className={s.quiet} onClick={() => setMode("pick")}>Back</button>
+            {/* Come from a table's own menu, Back is the list of tables, which that page left out. */}
+            <button className={s.quiet} onClick={() => (start ? router.push("/start") : setMode("pick"))}>Back</button>
           </div>
         )}
         {mode === "join" && (

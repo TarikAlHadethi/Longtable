@@ -19,6 +19,7 @@ import { arrived, MessageRow, NONE } from "./message-row";
 import { ChatList } from "./chat-list";
 import { useUnread } from "./use-unread";
 import { TypingBars } from "./typing";
+import { TableMenu } from "./table-menu";
 import { presenceWait, PRESENCE_WINDOW, TYPING_AGAIN, TYPING_FADES } from "@/lib/presence.mjs";
 import { useFreshLinks } from "./use-fresh-links";
 import { DecisionCard } from "./decision-card";
@@ -1242,7 +1243,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
         </button>
         <button className={`${styles.brand} ${view === "table" ? styles.brandOn : ""}`} onClick={goHome} aria-current={view === "table" ? "page" : undefined} data-testid="home"><Mark size={26} /> Longtable</button>
         <div className={styles.divider} />
-        <div className={styles.project}>{tableName}</div>
+        <TableMenu supabase={supabase} tableId={table.id} tableName={tableName} className={styles.project} />
         <div className={styles.spacer} />
         <div className={styles.faces} title={`${here.length} here now`}>
           {here.filter((m) => m.id !== me.id).map((m) => (
@@ -1267,7 +1268,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
         {sideAway && <div className={styles.sideEdge} onMouseEnter={() => setSidePeek(true)} data-testid="side-edge" aria-hidden="true" />}
         <aside className={`${styles.aside} ${drawerOpen ? styles.asideOpen : ""} ${sideAway && sidePeek ? styles.asidePeek : ""}`} aria-label="Menu"
           onMouseLeave={() => { if (sideAway) setSidePeek(false); }} data-away={sideAway || undefined}>
-          <div className={styles.drawerProject}>{tableName}</div>
+          <TableMenu supabase={supabase} tableId={table.id} tableName={tableName} className={styles.drawerProject} />
           <ChatList chats={chats} activeId={view === "chat" ? chat?.id ?? null : null} unread={unread}
             canDelete={(c) => !c.is_general && (self.role === "owner" || c.created_by === me.id)}
             canSetUp={canSetUp} onNew={() => { setNewName(""); setSetupFor("new"); }} onSetUp={(c) => setSetupFor(c)}
