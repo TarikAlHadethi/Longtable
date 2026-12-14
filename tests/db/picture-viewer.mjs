@@ -118,6 +118,15 @@ try {
   await p.click("[data-testid=viewer-close]");
   await p.waitForSelector("[data-testid=viewer]", { state: "detached", timeout: 3000 }).catch(() => {});
   check("the close button closes it", !(await p.$("[data-testid=viewer]")));
+
+  // 14 Dec 2026: a picture sent with no words showed its file name in a bubble above it.
+  const before = await p.locator("[data-testid=picture]").count();
+  await p.setInputFiles("[data-testid=attach-input]", [red]);
+  await p.press("textarea", "Enter");
+  await p.waitForFunction((n) => document.querySelectorAll("[data-testid=picture]").length > n, before, { timeout: 20000 });
+  await sleep(800);
+  const last = p.locator("[data-mid]").last();
+  check("a picture sent with no words shows only the picture, never its file name", (await last.locator("[data-testid=picture]").count()) === 1 && !(await last.innerText()).includes("before.png"), await last.innerText());
 } catch (e) {
   check("the run did not crash", false, e.stack || String(e));
 } finally {

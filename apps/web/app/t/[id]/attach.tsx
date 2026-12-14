@@ -290,6 +290,15 @@ function useShown(supabase: SupabaseClient, files: FileRef[]) {
 }
 
 // What a message carries, shown under its words: pictures as pictures, sound and video to play, files to open.
+// A message sent with files and no words is stored with the files' names as its words (a message is never empty):
+// shown, it is only the files, and the names appear only when a file is saved.
+export function onlyFileNames(body: string | null | undefined, files?: { name: string }[] | null) {
+  if (!files?.length) return false;
+  const names = files.map((f) => f.name).join(", ");
+  const words = (body ?? "").trim();
+  return !words || words === names || words === names.slice(0, 500);
+}
+
 export function Files({ supabase, files }: { supabase: SupabaseClient; files?: FileRef[] | null }) {
   const list = files ?? [];
   const at = useShown(supabase, list);

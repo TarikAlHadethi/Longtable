@@ -7,7 +7,7 @@ import { Said } from "@/lib/inline";
 import { firstName } from "@/lib/names";
 import type { browserClient } from "@/lib/supabase/browser";
 import { Answer } from "./answer";
-import { Files } from "./attach";
+import { Files, onlyFileNames } from "./attach";
 import type { Member, Message, Page } from "./types";
 import styles from "./room.module.css";
 
@@ -38,7 +38,7 @@ export const MessageRow = memo(function MessageRow({ m, who, mine, follows, held
         {m.meta?.answers && m.meta.question && <div className={styles.questionQuote}>Answering: {m.meta.question}</div>}
         <div className={styles.clientRow}>
           <div className={`${styles.messageAvatar} ${follows ? styles.unseen : ""}`} style={{ background: who?.color ?? "var(--faint)" }} aria-hidden={follows || undefined}><Face who={who} name={name} /></div>
-          <div className={styles.bubble} data-bubble={who?.bubble ?? "stone"}>{m.body}</div>
+          {!onlyFileNames(m.body, m.meta?.files) && <div className={styles.bubble} data-bubble={who?.bubble ?? "stone"}>{m.body}</div>}
         </div>
         {m.meta?.files?.length ? <div className={styles.clientFiles}><Files supabase={supabase} files={m.meta.files} /></div> : null}
         <span className={styles.sayWhen}><Time iso={m.created_at} /></span>
@@ -57,7 +57,7 @@ export const MessageRow = memo(function MessageRow({ m, who, mine, follows, held
       )}
       <div className={styles.sayCol}>
         {!mine && !follows && <div className={styles.sayName} style={{ color: who?.name_color || undefined }}>{name}</div>}
-        <div className={styles.bubble} data-bubble={who?.bubble ?? "stone"}><Said text={m.body} pings={pingNames(members)} /></div>
+        {!onlyFileNames(m.body, m.meta?.files) && <div className={styles.bubble} data-bubble={who?.bubble ?? "stone"}><Said text={m.body} pings={pingNames(members)} /></div>}
         {m.meta?.files?.length ? <div className={styles.sayFiles}><Files supabase={supabase} files={m.meta.files} /></div> : null}
         <div className={styles.sayWhen}>
           {m.state === "failed" ? <span className={styles.failed}>Not sent</span> : <Time iso={m.created_at} />}

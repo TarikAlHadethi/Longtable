@@ -21,7 +21,7 @@ import { Face } from "@/components/face";
 import { useLastSeen } from "@/components/last-seen";
 import { fitHeight, useDraft } from "@/components/text-box";
 import { ProfileMenu } from "./profile-menu";
-import { AttachButtons, AttachTray, DropOverlay, Files, dropHandlers, useAttach } from "./attach";
+import { AttachButtons, AttachTray, DropOverlay, Files, dropHandlers, onlyFileNames, useAttach } from "./attach";
 import room from "./room.module.css";
 import styles from "./client.module.css";
 import { firstName } from "@/lib/names";
@@ -576,7 +576,7 @@ export function ClientPage({ table, me, initialRequests, initialUpdates, initial
               const r = item.r;
               return (
                 <div key={item.id} className={styles.turn} data-request={r.id}>
-                  {myWords(r.body)}
+                  {!onlyFileNames(r.body, r.files) && myWords(r.body)}
                   {r.files?.length ? <div className={styles.mineFiles}><Files supabase={supabase} files={r.files} /></div> : null}
                   {when(r.created_at, true)}
                 </div>
