@@ -107,7 +107,7 @@ export function Composer({ draft, setDraft, inputRef, grow, attach, myConnection
           ))}
         </div>
       )}
-      <form className={styles.composer} onSubmit={(e) => { e.preventDefault(); send(); }}>
+      <form className={styles.composer} data-composer onSubmit={(e) => { e.preventDefault(); send(); }}>
         <textarea
           ref={inputRef}
           className={styles.input}

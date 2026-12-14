@@ -99,7 +99,7 @@
   border: 1px solid var(--line-strong); border-radius: 20px; background: var(--card);
   transition: border-color 0.15s ease, box-shadow 0.2s ease, transform 0.2s var(--ease-out);
 }
-.composer:focus-within { border-color: var(--sage); box-shadow: 0 0 0 4px oklch(0.58 0.08 170 / 0.1); }
+.composer:focus-within { border-color: var(--sage); }
 /* Files held over the box: it opens up a little to take them. */
 .composerWrap[data-drop] .composer, .composer[data-drop] { border-color: var(--sage); border-style: dashed; box-shadow: 0 0 0 5px oklch(0.58 0.08 170 / 0.16); transform: scale(1.012); }
 .input {
@@ -770,3 +770,18 @@
 }
 /* The box sits over the bars, so their feet tuck behind its edge. */
 .composer { position: relative; z-index: 1; }
+
+/* The chat runs on behind the box: only the box, and the line of tools under it, stand in front of the messages; the
+   space above the box's middle (the files tray, the typing bars) lets them show through. */
+.chatMain { position: relative; }
+.chatMain > .scroll { padding-bottom: calc(var(--below, 0px) + 24px); }
+.chatMain > .composerWrap {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; pointer-events: none;
+  background: linear-gradient(to bottom, transparent var(--clear, 0px), var(--paper) var(--clear, 0px));
+}
+.chatMain > .composerWrap > * { pointer-events: auto; }
+/* On a phone, while the keyboard is up, the box sits right on it: the line of tools under it waits until typing is done. */
+@media (max-width: 820px) {
+  .composerWrap:has(.composer:focus-within) { padding-bottom: 6px; }
+  .composerWrap:has(.composer:focus-within) .composerTools { display: none; }
+}

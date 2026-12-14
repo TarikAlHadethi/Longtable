@@ -10,9 +10,13 @@ export function useDraft(key: string): [string, Dispatch<SetStateAction<string>>
   return [draft, setDraft];
 }
 
-// A box as tall as what is in it, up to a limit.
+// A box as tall as what is in it, up to a limit. Measured with no scrollbar: one shown for the moment of measuring takes
+// width from the words, so a line that just fits wrapped and the box grew a line with nothing on it.
 export function fitHeight(el: HTMLTextAreaElement | null, max = Infinity) {
   if (!el) return;
+  el.style.overflowY = "hidden";
   el.style.height = "auto";
-  el.style.height = `${Math.min(el.scrollHeight, max)}px`;
+  const need = el.scrollHeight;
+  el.style.height = `${Math.min(need, max)}px`;
+  el.style.overflowY = need > max ? "auto" : "hidden";
 }

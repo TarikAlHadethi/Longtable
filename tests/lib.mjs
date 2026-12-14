@@ -26,8 +26,9 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // they open hides it; the production build has no overlay.
 const NO_DEV_OVERLAY = `new MutationObserver(() => document.querySelectorAll("nextjs-portal").forEach((p) => p.remove()))
   .observe(document, { childList: true, subtree: true });`;
-export async function launch() {
-  const browser = await chromium.launch({ executablePath: CHROME, headless: true });
+// `scrollbars`: drawn as on a real desktop (a headless browser hides them, and with them some layout faults).
+export async function launch({ scrollbars = false } = {}) {
+  const browser = await chromium.launch({ executablePath: CHROME, headless: true, ...(scrollbars ? { ignoreDefaultArgs: ["--hide-scrollbars"] } : {}) });
   const newContext = browser.newContext.bind(browser);
   browser.newContext = async (...args) => { const c = await newContext(...args); await c.addInitScript(NO_DEV_OVERLAY); return c; };
   return browser;

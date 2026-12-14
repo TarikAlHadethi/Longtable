@@ -847,6 +847,28 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
 
   const grow = () => fitHeight(inputRef.current, 200);
 
+  // The box sits over the bottom of the chat: the messages go on behind everything above the box's middle, and only
+  // the box (and the line of tools under it) stands in front of them. The chat leaves room under its last message for
+  // all of it, and stays at the bottom when the box grows.
+  const chatMainRef = useRef<HTMLElement | null>(null);
+  const composerWrapRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const wrap = composerWrapRef.current;
+    const main = chatMainRef.current;
+    if (!wrap || !main) return;
+    const measure = () => {
+      const box = wrap.querySelector<HTMLElement>("[data-composer]");
+      main.style.setProperty("--below", `${wrap.offsetHeight}px`);
+      main.style.setProperty("--clear", `${box ? box.offsetTop + box.offsetHeight / 2 : 0}px`);
+      const el = scrollRef.current;
+      if (el && atBottom.current) el.scrollTop = el.scrollHeight;
+    };
+    measure();
+    const seen = new ResizeObserver(measure);
+    seen.observe(wrap);
+    return () => seen.disconnect();
+  }, []);
+
   // A message with things attached: they are uploaded first, then the message carries them. One at a time: a second
   // Enter while the first was still on its way sent it all twice. The box is emptied at once, as for any message, so
   // what is typed during a long upload is kept; if it does not go, the words come back ahead of anything new.
@@ -1137,7 +1159,12 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
       catchUp(true);
     });
   }
+  // Stop takes effect on screen at once (the job and the rest of its round, as the server stops them); a refusal puts
+  // them back with the next read.
   function stopJob(id: string) {
+    const j = jobs.find((x) => x.id === id);
+    const by = `stopped by ${firstName(me.display_name)}`;
+    setJobs((prev) => prev.map((x) => (["queued", "running", "waiting"].includes(x.status) && (x.id === id || (j?.round && x.round === j.round)) ? { ...x, status: "skipped", error: by } : x)));
     supabase.rpc("stop_job", { job: id }).then(({ error }: { error: unknown }) => { if (error) didNotTake("That work was not stopped. Try again."); catchUp(true); });
   }
 
@@ -1370,7 +1397,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
             </div>
           </main>
         )}
-        <main className={styles.main} hidden={view !== "chat"}>
+        <main ref={chatMainRef} className={`${styles.main} ${styles.chatMain}`} hidden={view !== "chat"}>
           {/* A chat not set up yet: whoever may set it up is offered to; everyone else waits for them. */}
           {unset && chat && (
             <div className={styles.notSetUp} data-testid="not-set-up">
@@ -1429,7 +1456,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
           </div>
 
           <DropOverlay add={attach.add} off={unset} />
-          <div className={styles.composerWrap} {...dropHandlers(attach)} hidden={unset}>
+          <div ref={composerWrapRef} className={styles.composerWrap} {...dropHandlers(attach)} hidden={unset}>
             <AttachTray a={attach} />
             <TypingBars typers={typers.filter((t) => t.chat === chat?.id)} members={members} />
             <Composer draft={draft} setDraft={setDraft} inputRef={inputRef} grow={grow} attach={attach} myConnection={myConnection} myCommands={myCommands}
