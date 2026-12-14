@@ -414,6 +414,25 @@ export function linksIn(job, now = Date.now()) {
   }
   return found.slice(0, LINKS_AT_MOST).reverse();
 }
+// The sites people at the table linked in this chat (never an AI's own links): the only ones a locked run may open pages
+// on. A plain public name only: never an address with a sign-in or a port, a machine on the person's own network
+// (localhost, a bare name, .local and the like) or a raw IP address, so a link can never reach into their computer.
+export const SITES_AT_MOST = 40;
+export function linkedSites(job) {
+  const out = [];
+  const texts = [job.question, ...(job.history || []).filter((m) => !m.by_ai).map((m) => m.body)];
+  for (const text of texts) {
+    for (const m of String(text || "").matchAll(/https?:\/\/[^\s<>()"'`\][]+/gi)) {
+      let url;
+      try { url = new URL(m[0].replace(/[.,;:!?*_]+$/, "")); } catch { continue; }
+      if (url.username || url.password || url.port) continue;
+      const host = url.hostname.toLowerCase().replace(/\.$/, "");
+      if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host) || /^[\d.]+$/.test(host) || /\.(local|localhost|internal|lan|home|corp|test|invalid|arpa)$/.test(host)) continue;
+      if (!out.includes(host)) out.push(host);
+    }
+  }
+  return out.slice(-SITES_AT_MOST);
+}
 const ABOUT_A_VIDEO = /\b(links?|videos?|vids?|watch|youtube|clips?|inspo|demo)\b/i;
 // Fetches the video behind each link and makes it into pictures and words beside the job.
 export async function fetchLinks(job, into) {

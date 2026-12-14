@@ -12,7 +12,9 @@ import { newer, ownDir, ownVersion, restartOnNew, updateTo, updatesFromPlugin } 
 import { keepStartupCurrent, keepWakeLink } from "./autostart.mjs";
 import { SESSION_IDLE_MS, endAllSessions, endIdleSessions, endSession, keepForSession, stopLeftovers, stopProcs, touchSession } from "./procs.mjs";
 import { forgetSession, giveBackSession, sessionInUse, newSessionId, remember as rememberSession, sessionFor, takeSession, unseen } from "./sessions.mjs";
-import { attachedPrompt, commandPrompt, fetchAttachments, tidyFiles, fetchLinks, linksIn, loadCommand, materialsPrompt, scanCommands, shareable } from "./extras.mjs";
+import { attachedPrompt, commandPrompt, fetchAttachments, tidyFiles, fetchLinks, linkedSites, linksIn, loadCommand, materialsPrompt, scanCommands, shareable } from "./extras.mjs";
+// The kinds of team job that may search the web and open the pages people linked, when locked.
+const WEB_KINDS = new Set(["look", "answer", "work", "combine", "view", "review", "plan"]);
 import { execFile, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir, uptime } from "node:os";
@@ -722,6 +724,9 @@ async function work(rpc, seat, engines, raw) {
     if (cmd) log(`job ${job.job_id}: running their /${cmd.name}`);
     files = !full && seat.kind === "claude" && ["look", "answer", "work", "combine"].includes(job.kind) ? await lockedFiles(rpc, seat, job, dir) : null;
     if (files) log(`job ${job.job_id}: can make PDFs and put files on its answer`);
+    // The web, locked: a search for anything current, and pages only on the sites people linked in this chat.
+    const web = !full && seat.kind === "claude" && WEB_KINDS.has(job.kind) ? { sites: linkedSites(job) } : null;
+    if (web) job = { ...job, web };
     if (full) { if (!opened && seat.source && !folder) neverCommit(seat.table_id, YOURS); fullRun = await fullSetup(rpc, seat, job, !!folder, dir, join(handed, YOURS, "watched")); log(`job ${job.job_id}: running as their full Claude Code in ${folder ? "their own folder" : opened.dir}`); }
     const before = folder ? folderState(folder) : null;
     // Their own Claude Code is at work in the same folder right now: said to both, never stopped.
@@ -734,6 +739,7 @@ async function work(rpc, seat, engines, raw) {
       full: fullRun ? { mcp: fullRun.mcp, allow: fullRun.allow, project: fullRun.project, mode: job.mode || null, folder: !!folder, hooks: inbox ? inbox.hooks : null,
         ...(folder ? pushPlan(folder, trustedRepo(seat, job.repo, job.use_repo), job.push_anywhere === true) : {}) } : null,
       files,
+      web,
       remembers: known ? known.dir : null,
       claude,
       cwd: dir,

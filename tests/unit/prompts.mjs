@@ -14,7 +14,8 @@ mkdirSync(process.env.LONGTABLE_HOME, { recursive: true });
 process.env.LONGTABLE_CLAUDE_HOME = join(scratch, "claude");
 const { buildPrompt, systemFor, listenPrompt, listenSchema, listenSystem, talkingToAi, askingTheRoom, namesAnAi, notesPrompt, notesSystem, sandboxPrompt, sandboxSystem, KINDS } = await import("../../packages/connect/src/prompts.mjs");
 const { forgetRemembers, mind, remember, remembers, cleanSources } = await import("../../packages/connect/src/context.mjs");
-const { lockedRules } = await import("../../packages/connect/src/claude.mjs");
+const { lockedRules, webRules } = await import("../../packages/connect/src/claude.mjs");
+const { linkedSites } = await import("../../packages/connect/src/extras.mjs");
 const { sandboxRefusal } = await import("../../packages/connect/src/copy-guard.mjs");
 
 const results = {};
@@ -119,6 +120,18 @@ try {
   check("and the links go when the job ends, leaving their own files", !existsSync(r.dir) && readFileSync(join(memoryAt, "word.md"), "utf8") === "the word");
   const rules = lockedRules(r.dir);
   check("a locked run with them linked runs no hooks, runs no commands, reads no secret file and changes no link", rules.disableAllHooks === true && ["Bash", "PowerShell", "Read(**/.env)", "Read(**/.env.*)"].every((x) => rules.permissions.deny.includes(x)) && rules.permissions.deny.some((x) => x.startsWith("Write(//") && x.endsWith("/**)")), rules.permissions.deny.slice(-6));
+  // The web for a locked run: search always, pages only on sites people at the table linked (14 Dec 2026).
+  const sites = linkedSites({ question: "track it here https://www.flightradar24.com/AF662 pls", history: [
+    { body: "the docs are at https://nextjs.org/docs/app, and http://localhost:3000/x and http://192.168.1.4/a and https://me:pw@evil.example.com/ and https://x.example.com:8443/", by_ai: false },
+    { body: "see https://ai-picked.example.org/", by_ai: true }, { body: "box at http://nas.local/ and http://intranet/", by_ai: false }] });
+  check("the sites a locked run may open are the public ones people linked, never an AI's, a sign-in, a port, an IP or their own network",
+    sites.join() === "flightradar24.com".replace("flight", "www.flight") + ",nextjs.org" || sites.join() === "nextjs.org,www.flightradar24.com", sites);
+  check("the web allows searching and only those sites", JSON.stringify(webRules({ sites: ["nextjs.org"] })) === '["WebSearch","WebFetch(domain:nextjs.org)"]' && webRules(null) === null);
+  const lockedDeny = (w) => lockedRules(join(tmpdir(), "lt-x"), w).permissions.deny;
+  check("a locked run with what it remembers is denied the web only when the table gives it none", lockedDeny(null).includes("WebSearch") && lockedDeny(null).includes("WebFetch") && !lockedDeny({ sites: [] }).some((d) => /^Web/.test(d)) && lockedDeny({ sites: [] }).includes("Bash"));
+  check("a locked run is told it has the web, which sites it may open, and never to put the project into a search",
+    /search it \(WebSearch\)/.test(systemFor({ ...base, kind: "look", web: { sites: ["nextjs.org"] } })) && /nextjs\.org/.test(systemFor({ ...base, kind: "look", web: { sites: ["nextjs.org"] } }))
+    && /nobody has yet/.test(systemFor({ ...base, kind: "look", web: { sites: [] } })) && !/WebSearch/.test(systemFor({ ...base, kind: "look" })) && !/WebSearch/.test(systemFor({ ...base, kind: "look", full: true, web: { sites: [] } })));
   check("the AI is told it is the same Claude only when they were linked", systemFor({ ...base, kind: "look", remembers: true }).includes("already loaded") && !systemFor({ ...base, kind: "look" }).includes("already loaded"));
   rmSync(join(process.env.LONGTABLE_CLAUDE_HOME, "projects"), { recursive: true, force: true });
   rmSync(join(process.env.LONGTABLE_CLAUDE_HOME, "CLAUDE.md"), { force: true });

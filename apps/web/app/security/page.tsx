@@ -6,7 +6,7 @@ export const metadata = { title: "Security · Longtable" };
 export default function Security() {
   const p = { margin: 0 } as const;
   return (
-    <DocPage title="Security" updated="12 December 2026">
+    <DocPage title="Security" updated="14 December 2026">
       <Section title="Tables are kept apart">
         <p style={p}>
           Who can read and change what is enforced in the database itself, not just hidden by the page. One table can never read another.
@@ -29,8 +29,9 @@ export default function Security() {
       <Section title="Everyone else&apos;s requests run locked">
         <p style={p}>
           When your AI helps with a teammate&apos;s request, it works in a separate copy of the project, not in your folder. It can read and
-          search that copy and, for work the team asks for, change files in it. It cannot run commands, browse the web or open the rest of your
-          computer. Claude Code may load your own instructions and its memory of that project, so it answers as your Claude. Its changes go to a branch of their own. They join the main branch only when an owner or developer keeps them, or by
+          search that copy and, for work the team asks for, change files in it. It can search the web, and open pages only on sites someone at
+          the table linked in that chat, so nothing it read can be sent to a site of anyone else&apos;s choosing. It cannot run commands or open
+          the rest of your computer. Claude Code may load your own instructions and its memory of that project, so it answers as your Claude. Its changes go to a branch of their own. They join the main branch only when an owner or developer keeps them, or by
           themselves where the table is set to do that, which is how a table with no repository of its own starts out. Keeping work can bring your folder up to date, never
           over changes you have not saved to git.
         </p>

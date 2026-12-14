@@ -48,7 +48,8 @@ Setup does nothing more once everything is in place, so later Claude Code starts
   at the table; nothing changes your Claude Code settings.
 - **A teammate's request** that your AI helps with runs locked, in a clean copy of the code: it can read and search
   that copy, and change it only for work the table asked for, on a `longtable/...` branch. It cannot run commands, read
-  anything outside that copy, open secret files (`.env`, keys), run hooks or reach the web. Your standing instructions
+  anything outside that copy, open secret files (`.env`, keys) or run hooks. It can search the web, and open pages only
+  on sites someone at the table linked in that chat. Your standing instructions
   (`~/.claude/CLAUDE.md`) and your Claude memory for that project are loaded by Claude Code itself, through links the
   connection makes for the run; Longtable never opens or reads them, and never reads your conversations.
 - **Updates** come only through this plugin: a newer version from the directory is put in place at the next Claude

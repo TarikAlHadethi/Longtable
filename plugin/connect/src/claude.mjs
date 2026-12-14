@@ -201,13 +201,23 @@ export function commandNote(input = {}) {
 const SECRET_PATHS = ["**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/id_rsa*", "**/id_ed25519*", "**/.npmrc", "**/.netrc", "**/credentials*", "**/*.p12", "**/*.pfx"];
 // A folder as an absolute path rule: //c/Users/... on Windows, //home/... elsewhere.
 const asRule = (p) => "//" + resolve(p).split(sep).join("/").replace(/^([A-Za-z]):/, (m, d) => d.toLowerCase()).replace(/^\/+/, "") + "/**";
-export function lockedRules(remembers) {
+export function lockedRules(remembers, web = null) {
   const deny = [];
   for (const p of SECRET_PATHS) deny.push(`Read(${p})`, `Edit(${p})`, `Write(${p})`);
   // A checkout's git files are never the AI's to change: what it changes is committed by the connection itself.
   deny.push("Edit(**/.git)", "Write(**/.git)", "Edit(**/.git/**)", "Write(**/.git/**)");
-  deny.push(`Edit(${asRule(remembers)})`, `Write(${asRule(remembers)})`, "Bash", "PowerShell", "WebFetch", "WebSearch");
+  deny.push(`Edit(${asRule(remembers)})`, `Write(${asRule(remembers)})`, "Bash", "PowerShell", ...(web ? [] : ["WebFetch", "WebSearch"]));
   return { disableAllHooks: true, permissions: { deny } };
+}
+
+// The web for a locked run (a teammate's request, or its person's own outside full mode): searching, always, and opening
+// pages only on the sites people at the table linked in the chat (web.sites). Any other address is refused by Claude
+// Code itself, so nothing it read can be carried off to a site of someone else's choosing.
+export function webRules(web) {
+  if (!web) return null;
+  const allow = ["WebSearch"];
+  for (const host of web.sites || []) allow.push(`WebFetch(domain:${host})`);
+  return allow;
 }
 
 // With `full`, the person runs their AI as their full Claude Code: their own settings, rules, hooks, MCP servers,
@@ -224,13 +234,15 @@ export function ask(opts) {
   });
 }
 
-function askOnce({ remembers = null, claude, cwd, prompt, system, schema, model, tools = "Read,Grep,Glob", edit = false, long = false, onNote, onSaid, control, apiKey, timeoutMs = 4 * 60 * 1000, addDirs = [], effort = null, fast = false, full = null, session = null, files = null }) {
+function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, schema, model, tools = "Read,Grep,Glob", edit = false, long = false, onNote, onSaid, control, apiKey, timeoutMs = 4 * 60 * 1000, addDirs = [], effort = null, fast = false, full = null, session = null, files = null }) {
   // Work a person asked for takes as long as it takes: no time limit, and steps to match. It ends when it is done,
   // when someone presses Stop, or when the connection itself goes away.
   if (edit) { tools = "Read,Grep,Glob,Edit,Write"; timeoutMs = long ? 0 : 10 * 60 * 1000; }
   // Their own full Claude Code takes as long as it takes, a question as much as work, as at home: no time limit and
   // steps to match. It ends when it is done, when they press Stop, or when the connection goes away.
   if (full) timeoutMs = 0;
+  // A locked run with the web: searching, and opening pages on the sites people linked (webRules).
+  if (web && !full && tools) tools += web.sites?.length ? ",WebSearch,WebFetch" : ",WebSearch";
   const token = apiKey ? null : loadSecret("claude-token");
   if (!token && !apiKey) return Promise.reject(new Error("This connection has no Claude sign-in yet. Run connect again."));
   // Streamed output carries the plan's usage limits (a rate_limit_event) as well as the result.
@@ -279,7 +291,9 @@ function askOnce({ remembers = null, claude, cwd, prompt, system, schema, model,
   // the person's answer.
   // full.hooks: what the person says in the chat while it works reaches it after each step (added to the hooks of their
   // own settings, which Claude Code still runs).
-  const settings = { ...(remembers ? lockedRules(remembers) : {}), ...(full?.project || {}), ...(fast ? { fastMode: true } : {}), ...(full?.hooks ? { hooks: full.hooks } : {}),
+  const webAllow = !full ? webRules(web) : null;
+  const locked = remembers ? lockedRules(remembers, web) : null;
+  const settings = { ...(locked || {}), ...(webAllow ? { permissions: { ...(locked?.permissions || {}), allow: webAllow } } : {}), ...(full?.project || {}), ...(fast ? { fastMode: true } : {}), ...(full?.hooks ? { hooks: full.hooks } : {}),
     ...(full && !full.folder && process.platform !== "win32" ? { sandbox: { ...(full?.project?.sandbox || {}), enabled: true, autoAllowBashIfSandboxed: false } } : {}) };
   if (Object.keys(settings).length) args.push("--settings", JSON.stringify(settings));
   // Folders beside the working one that this job may read: only ever ones the connection chose.
