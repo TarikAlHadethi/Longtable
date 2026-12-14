@@ -66,7 +66,9 @@ try {
   const sql = (q) => execFileSync("docker", ["exec", "-i", process.env.DB_CONTAINER || "supabase_db_longtable", "psql", "-U", "postgres", "-d", "postgres", "-At", "-c", q], { encoding: "utf8" }).trim().split(/\r?\n/)[0];
   const chat = sql(`select id from public.chats where table_id = '${tableId}' and is_general`);
   const maya = sql(`select id from public.members where table_id = '${tableId}'`);
-  sql(`insert into public.tasks (table_id, chat_id, member_id, title, branch, status, result, finished_at) values ('${tableId}', '${chat}', '${maya}', 'Fix the login page', 'longtable/fix-login-1a2b3c4d', 'done', 'changed 2 files on longtable/fix-login-1a2b3c4d @ 1a2b3c4', now())`);
+  // Since 14 Dec 2026 a finished task's pull request is offered under the answer that finished it.
+  const task = sql(`insert into public.tasks (table_id, chat_id, member_id, title, branch, status, result, finished_at) values ('${tableId}', '${chat}', '${maya}', 'Fix the login page', 'longtable/fix-login-1a2b3c4d', 'done', 'changed 2 files on longtable/fix-login-1a2b3c4d @ 1a2b3c4', now()) returning id`);
+  sql(`insert into public.messages (table_id, chat_id, member_id, body, by_ai, kind, meta) values ('${tableId}', '${chat}', '${maya}', 'Fixed the login page.', true, 'answer', '{"task": "${task}", "read": "changed 2 files on longtable/fix-login-1a2b3c4d @ 1a2b3c4"}')`);
   sql(`insert into public.messages (table_id, chat_id, member_id, body, by_ai, kind, meta) values ('${tableId}', '${chat}', '${maya}', 'The redirect lives in \`src/auth/login.tsx:42\`.', true, 'answer', '{"read": "longtable/fix-login-1a2b3c4d @ 1a2b3c4"}')`);
   await page.reload();
   await page.click("text=# General").catch(async () => { await page.click("text=General"); });

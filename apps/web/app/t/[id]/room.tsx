@@ -31,7 +31,6 @@ import type { Join } from "./settings/joining-settings";
 import { ProfileMenu } from "./profile-menu";
 import { TableView } from "./table-view";
 import { UsagePanel } from "./usage-panel";
-import { WorkPanel } from "./work-panel";
 import {
   DECISION_COLUMNS, MEMBER_COLUMNS, MESSAGE_COLUMNS,
   type Chat, type Command, type Connection, type Decision, type Job, type Member, type Message, type Request,
@@ -119,7 +118,6 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
   const [sandboxOf, setSandboxOf] = useState<string | null>(initialSandbox);
   const [links, setLinks] = useState(initialSandboxSettings);
   // When this person last cleared the list of work: what finished before then is not shown to them.
-  const [clearedAt, setClearedAt] = useState<string | null>(initialMembers.find((m) => m.id === me.id)?.tasks_cleared_at ?? null);
   const [connections, setConnections] = useState(initialConnections);
   // Bringing your AI: "Where should it work?" first; the older Connect message only when asked for (or for ChatGPT).
   const [connectOpen, setConnectOpen] = useState(false);
@@ -559,7 +557,6 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
         const { id, display_name, role, color, created_at, avatar, name_color, status, bubble, test } = record as unknown as Member;
         const fresh: Member = { id, display_name, role, color, created_at, avatar, name_color, status, bubble, test };
         // This person cleared their list of work somewhere else: it is cleared here too.
-        if (id === me.id && "tasks_cleared_at" in (record as object)) setClearedAt((record as { tasks_cleared_at?: string | null }).tasks_cleared_at ?? null);
         // Taken off the table: gone from the list, and if it is this person, their page closes.
         if ((record as { removed_at?: string | null }).removed_at) {
           if (id === me.id) setGone(true);
@@ -778,6 +775,21 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
   }, [messages]);
 
   const backRoom = useBackRoom(working, chat?.id, viewsByRound);
+  // What was in a chat when it was opened is simply there; only what arrives after moves in. Decided once for each
+  // row, by its key, the first time it is drawn, so a later redraw never cuts its arrival short and a message of your
+  // own that replaces its stand-in does not move in twice. Anything from before the chat was opened, or in its first
+  // seconds while its history loads, never moves in.
+  const arrivedSince = useRef<{ chat: string | null; since: number; seen: Map<string, boolean> }>({ chat: null, since: 0, seen: new Map() });
+  if (arrivedSince.current.chat !== (chat?.id ?? null)) arrivedSince.current = { chat: chat?.id ?? null, since: Date.now(), seen: new Map() };
+  const isFresh = (m: Message) => {
+    const a = arrivedSince.current, key = m.local_key ?? m.id;
+    let fresh = a.seen.get(key);
+    if (fresh === undefined) {
+      fresh = Date.now() - a.since > 2500 && Date.parse(m.created_at) > a.since - 5000;
+      a.seen.set(key, fresh);
+    }
+    return fresh;
+  };
 
   // Stay at the bottom while new things arrive, unless someone scrolled up to read. And when the chat comes into
   // view: while another page of the room is showing, the chat is not laid out, so there was no bottom to go to.
@@ -1103,31 +1115,18 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
     setDecisions((prev) => prev.map((d) => (d.id === id ? { ...d, ...patch } : d)));
   }
 
-  // The work panel: what is being worked on, then what finished since this person last cleared it. With nothing to
-  // show there is no panel, and the chat has the room to itself.
-  const shownTasks = tasks
-    .filter((t) => t.status === "working" || !clearedAt || after(t.finished_at ?? t.created_at, clearedAt))
-    .sort((a, b) => Number(b.status === "working") - Number(a.status === "working") || (b.finished_at ?? b.created_at).localeCompare(a.finished_at ?? a.created_at));
-  // A client's changes waiting for the team's answer show in the work panel too, so nobody has to go looking.
+  // Each task by its id, for the answer that finished it to carry its branch and Keep it.
+  const taskById = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
+  // A client's changes waiting for the team's answer show under People, so nobody has to go looking.
   const toReview = members.filter((m) => m.role === "client" && m.client_mode === "sandbox")
     .map((m) => ({ m, n: changes.filter((c) => c.member_id === m.id && c.status === "ready" && !c.verdict && !c.test).length })).filter((x) => x.n > 0);
   function openSandbox(id: string) {
     setSandboxOf(id); setPersonId(null); setDrawerOpen(false); setRightOpen(false); setView("sandbox");
     window.history.pushState(null, "", `/t/${table.id}?sandbox=${id}`);
   }
-  // The panel on the right is always there beside a chat: work when there is some, and a quiet
-  // line when there is none.
-  const noSide = view === "settings" || view === "logs" || view === "sandbox";
-  async function clearTasks() {
-    // At once, to the newest time the server has given for a task: never this computer's own clock, which may be off.
-    const before = clearedAt;
-    const newest = tasks.reduce((m, t) => { const x = t.finished_at ?? t.created_at; return !m || after(x, m) ? x : m; }, clearedAt ?? "");
-    if (newest) setClearedAt(newest);
-    setRightOpen(false);
-    const { data, error } = await supabase.rpc("clear_tasks", { t: table.id });
-    if (error) { setClearedAt(before); return didNotTake("The finished work was not cleared. Try again."); }
-    if (data) setClearedAt(data as string);
-  }
+  // Only the table's home has a panel on the right (usage). Work is in the chat itself, where it happens, as Claude
+  // shows its own: the live steps under the request, then the finished answer with what it changed and Keep it.
+  const noSide = view !== "table";
   const here = members.filter((m) => online.has(m.id));
 
   // A decision about a request is told to the person who asked; any other, to every client at the table.
@@ -1297,6 +1296,12 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
                 {joins.length === 1 ? `${firstName(joins[0].name)} is asking to join` : `${joins.length} people asking to join`}
               </button>
             )}
+            {toReview.map((x) => (
+              <button key={`review-${x.m.id}`} className={styles.asking} onClick={() => openSandbox(x.m.id)} data-testid="work-review">
+                <i className={styles.askingDot} />
+                {firstName(x.m.display_name)} changed {x.n === 1 ? "something" : `${x.n} things`} in their copy
+              </button>
+            ))}
             {wrote.map((w) => {
               const who = clients.find((c) => c.id === w.client);
               return who ? (
@@ -1439,12 +1444,13 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
                 if (it.kind === "decision") return <Fragment key={`d-${it.d.id}`}>{day}{card(it.d)}</Fragment>;
                 const m = it.m;
                 return <Fragment key={m.local_key ?? m.id}>{day}<MessageRow m={m} who={byId.get(m.member_id)} mine={m.member_id === me.id} follows={follows} held={held} supabase={supabase} members={byId}
+                  fresh={isFresh(m)} task={m.by_ai && m.meta?.task ? taskById.get(m.meta.task) : undefined} onKeep={keepTask}
                   views={m.meta?.round ? viewsByRound.get(m.meta.round) ?? NONE : NONE} pages={m.meta?.job ? pagesByJob.get(m.meta.job) ?? NONE : NONE}
                   onOpenPage={setOpenPage} repo={tableRepo ?? null} onRun={local && m.by_ai && m.member_id === me.id ? runLine : undefined}
                   again={m.kind === "intro" && items.some((o) => o.kind !== "decision" && o.m.kind === "intro" && o.m.member_id === m.member_id && o.m.created_at < m.created_at)} /></Fragment>;
               })}
               {thinking && (
-                <div className={`${styles.message} ${styles.aiMessage}`} data-testid="thinking">
+                <div className={`${styles.message} ${styles.aiMessage} ${styles.fresh}`} data-testid="thinking">
                   <div className={styles.aiAvatar} aria-hidden="true"><WorkingMark size={27} /></div>
                   <div className={styles.messageBody}>
                     <div className={styles.messageMeta}><span className={styles.messageName}>The table</span></div>
@@ -1493,11 +1499,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
               <UsagePanel members={members} connections={connections} />
             </div>
           </aside>
-        ) : (
-          <WorkPanel review={toReview.map((x) => ({ id: x.m.id, name: firstName(x.m.display_name), n: x.n }))} onReview={openSandbox} tasks={shownTasks} jobs={jobs} members={byId} aiWord={aiWord} open={rightOpen}
-            onOpenChat={(id) => openChat(id)} onClear={clearTasks}
-            onStop={stopJob} onKeep={keepTask} repo={tableRepo ?? null} />
-        )}
+        ) : null}
       </div>
 
       {personId && byId.get(personId) && (

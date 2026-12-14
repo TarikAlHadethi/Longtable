@@ -94,7 +94,7 @@ try {
     for (const j of js) if (j.progress) seen.progress.add(j.progress);
     const working = js.filter((j) => j.kind === "work" && j.status === "running");
     if (new Set(working.map((j) => j.task_id)).size >= 2) seen.together = true;
-    if ((await owner.page.locator("[data-testid=work-task]").count()) >= 2) seen.panelTwo = true;
+    if ((await owner.page.locator("[data-testid=back-room] [data-testid=working]").count()) >= 2) seen.panelTwo = true;
     if (ts.length >= 2 && ts.every((t) => t.status !== "working") && js.every((j) => !["queued", "running", "waiting"].includes(j.status))) break;
     if (Date.now() > until) break;
     await wait(1500);
@@ -104,7 +104,7 @@ try {
   results.jobs = (await jobs()).map((j) => `${j.kind}${j.stage ? j.stage : ""}:${j.status}`);
   check("two asks at once became two tasks, each its own person's", ts.length === 2 && new Set(ts.map((t) => t.member_id)).size === 2 && ts[0].branch !== ts[1].branch, ts);
   check("both finished", ts.length === 2 && ts.every((t) => t.status === "done"), { ts, jobs: results.jobs });
-  check("the panel showed both", seen.panelTwo);
+  check("the chat showed both at work", seen.panelTwo);
   check("the room was told what an AI was doing while it worked", [...seen.progress].some((p) => /editing|reading|searching/.test(p)), results.progress);
   const branches = git(scratch, "--git-dir", remote, "branch", "--list").split(/\r?\n/).map((b) => b.replace(/^[* ]+/, ""));
   results.branches = branches;

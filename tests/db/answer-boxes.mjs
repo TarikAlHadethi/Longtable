@@ -58,7 +58,8 @@ try {
   check("nothing is kept empty under an answer", room < 8, room);
   await at(own).locator("p", { hasText: "That is all" }).hover();
   await sleep(400);
-  check("pointing at it shows copy and the time there", (await at(own).locator("[class*=aiFoot]").evaluate((el) => getComputedStyle(el).opacity)) === "1" && /\d:\d\d [ap]m/.test(await at(own).locator("[class*=aiFoot]").textContent()));
+  // Since 14 Dec 2026 the time sits beside "The table" and Copy beside it on pointing (under the answer, Copy sat on the next name).
+  check("pointing at it shows copy beside the time", (await at(own).locator("[class*=metaCopy]").evaluate((el) => getComputedStyle(el).opacity)) === "1" && /\d:\d\d [ap]m/.test(await at(own).locator("[class*=messageMeta]").textContent()));
   mkdirSync("tmp", { recursive: true });
   await page.screenshot({ path: "tmp/answer-boxes.png" });
   await line.click();

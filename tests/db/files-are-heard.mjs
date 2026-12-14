@@ -91,7 +91,7 @@ try {
   const outsider = await startTable(browser, `heard-out-${run}@example.test`, "Elsewhere", "Zed");
   const theirs = await rpc(await accessToken(outsider.context), "stale_attachment_links", { c: sql(`select chat_id from public.messages where table_id = '${table}' limit 1`) });
   check("someone from another table learns nothing of the chat's files", Array.isArray(theirs.body) ? theirs.body.length === 0 : theirs.status >= 400, theirs.body);
-  const stored = sql(`select body from public.messages where table_id = '${table}' and meta ? 'files' limit 1`);
+  const stored = sql(`select body from public.messages where table_id = '${table}' and meta ? 'files' order by created_at limit 1`);
   check("the message itself is unchanged", stored === "lol", stored);
   clearInterval(pulse);
 } catch (e) {

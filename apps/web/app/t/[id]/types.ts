@@ -38,6 +38,8 @@ export type Message = {
     ok?: boolean | null;
     changed?: boolean | null;
     job?: string | null;
+    // The task an answer finished, when it did work.
+    task?: string | null;
   };
   state?: "sending" | "failed";
   // The stand-in's id, kept on the real message that replaces it, so the row is the same one on screen.
@@ -56,6 +58,8 @@ export type Job = {
   progress?: string | null;
   // What a person's own Claude wrote between steps while it works, newest last.
   said?: { at: string; text: string }[];
+  // Each step it took, as its heartbeat told them ("editing src/app.tsx"), oldest first.
+  steps?: { at: string; text: string }[];
   task_id?: string | null;
   started_at?: string | null;
   round: string | null;
@@ -131,7 +135,7 @@ export type ClientUpdate = {
 };
 
 export const MESSAGE_COLUMNS = "id, chat_id, member_id, body, created_at, by_ai, kind, meta";
-export const JOB_COLUMNS = "id, chat_id, member_id, kind, round, status, error, created_at, stage, progress, said, started_at, task_id, change_id, subject, early";
+export const JOB_COLUMNS = "id, chat_id, member_id, kind, round, status, error, created_at, stage, progress, said, steps, started_at, task_id, change_id, subject, early";
 // One change a client made in their own sandbox, as the team sees it.
 export type SandboxChange = {
   id: string; member_id: string; words: string; status: "working" | "ready" | "nothing" | "passed" | "failed" | "stopped";

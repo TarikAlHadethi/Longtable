@@ -1062,6 +1062,7 @@ CREATE TABLE public.jobs (
     taking boolean DEFAULT false NOT NULL,
     early boolean DEFAULT false NOT NULL,
     said jsonb DEFAULT '[]'::jsonb NOT NULL,
+    steps jsonb DEFAULT '[]'::jsonb NOT NULL,
     CONSTRAINT jobs_client_shape CHECK (((kind = 'client'::text) = ((line_id IS NOT NULL) AND (chat_id IS NULL)))),
     CONSTRAINT jobs_kind_check CHECK ((kind = ANY (ARRAY['answer'::text, 'view'::text, 'combine'::text, 'intro'::text, 'client'::text, 'work'::text, 'review'::text, 'listen'::text, 'look'::text, 'plan'::text, 'sandbox'::text, 'notes'::text, 'keep'::text])))
 );
@@ -4489,9 +4490,13 @@ CREATE FUNCTION public.runner_beat(token text, job uuid, note text DEFAULT NULL:
     AS $$
 declare
   c public.connections := public.connection_for(token);
+  clean text := nullif(left(public.hide_secrets(coalesce(note, '')), 120), '');
 begin
   update public.jobs
-     set lease_until = now() + interval '3 minutes', progress = nullif(left(public.hide_secrets(coalesce(note, '')), 120), '')
+     set lease_until = now() + interval '3 minutes', progress = clean,
+         steps = case when clean is null or left(clean, 1) = '"' or jsonb_array_length(steps) >= 80
+                        or steps -> -1 ->> 'text' is not distinct from clean then steps
+                      else steps || jsonb_build_array(jsonb_build_object('at', now(), 'text', clean)) end
    where id = job and member_id = c.member_id and status = 'running';
   return found;
 end;

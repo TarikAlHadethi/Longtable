@@ -19,7 +19,7 @@ try {
   check("the opening page shows the way to their tables, not Sign in", (await p.locator("[data-testid=my-tables]").count()) === 1 && (await p.locator("header a:has-text('Sign in')").count()) === 0);
   await p.click("[data-testid=my-tables]");
   await p.click(`a[href='/t/${owner.tableId}']`);
-  await p.waitForSelector("[data-testid=table-home], [data-testid=work-panel]", { timeout: 15000 });
+  await p.waitForSelector("[data-testid=table-home], [data-testid=messages]", { timeout: 15000 });
   check("and from there they are back at their table", p.url().includes(owner.tableId));
   const fresh = await browser.newContext();
   const q = await fresh.newPage();

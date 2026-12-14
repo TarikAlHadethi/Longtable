@@ -77,9 +77,10 @@ try {
   const asked = Date.now();
   await dev.page.fill("textarea", "Two things for the greeter. My Claude: change the greeting in greet.js to say hi. Maya's Claude always does our docs, so hand it this part: add a section called Usage to README.md that shows how to import the greeting.");
   await dev.page.click("button:has-text('Send')");
-  await dev.page.waitForSelector("[data-testid=work-task]", { timeout: 120000 });
-  results.panelWhileWorking = (await dev.page.locator("[data-testid=work-panel]").textContent()).slice(0, 300);
-  check("the work panel opens with the task once work starts", (await dev.page.locator("[data-testid=work-task]").count()) === 1, results.panelWhileWorking);
+  // Since 14 Dec 2026 work shows in the chat itself, under the request, as Claude shows its own.
+  await dev.page.waitForSelector("[data-testid=back-room] [data-testid=working]", { timeout: 120000 });
+  results.panelWhileWorking = (await dev.page.locator("[data-testid=back-room]").textContent()).slice(0, 300);
+  check("the work shows in the chat once it starts", (await dev.page.locator("[data-testid=back-room]").count()) === 1, results.panelWhileWorking);
   await dev.page.waitForFunction(() => [...document.querySelectorAll("[data-ai='true']")].some((el) => el.textContent.includes("one answer from")), null, { timeout: 600000 });
   results.seconds = Math.round((Date.now() - asked) / 1000);
   results.answer = (await dev.page.locator("[data-ai='true']").filter({ hasText: "one answer from" }).last().textContent()).slice(0, 500);
@@ -109,18 +110,10 @@ try {
   check("no part was left on a side branch", branches.filter((b) => b.startsWith("longtable/")).length === 1, JSON.stringify(branches));
   check("the default branch is untouched", git(scratch, "--git-dir", remote, "show", "main:greet.js").includes('"hello"'), "");
 
-  // The panel keeps the finished task as history; Clear takes it away and the panel with it, for that person only.
-  const panel = dev.page.locator("[data-testid=work-panel]");
-  results.panelAfter = (await panel.textContent()).slice(0, 300);
-  check("the finished task stays in the panel with its branch", results.panelAfter.includes(`On ${branch}`), results.panelAfter);
-  if (process.env.SCREENSHOTS) { await dev.page.setViewportSize({ width: 1440, height: 1000 }); await dev.page.screenshot({ path: `${process.env.SCREENSHOTS}/step14-panel.png` }); }
-  await dev.page.click("[data-testid=work-clear]");
-  await dev.page.waitForSelector("[data-testid=work-quiet]", { timeout: 5000 }).then(() => check("Clear empties the panel, and the panel stays", true), () => check("Clear empties the panel, and the panel stays", false));
-  await owner.page.reload();
-  await owner.page.goto(owner.page.url().split("?")[0] + "?c=general");
-  check("the other person still has theirs", (await owner.page.locator("[data-testid=work-task]").count()) === 1, "");
-  await dev.page.reload();
-  check("it stays cleared after a reload", (await dev.page.locator("[data-testid=work-task]").count()) === 0 && (await dev.page.locator("[data-testid=work-panel]").count()) === 1, "");
+  // The answer that finished it carries what it changed and where, kept in sight under it.
+  await dev.page.waitForSelector("[data-testid=work-card]", { timeout: 20000 }).catch(() => {});
+  results.panelAfter = (await dev.page.locator("[data-testid=work-card]").last().textContent().catch(() => "")).slice(0, 300);
+  check("the finished work shows under its answer with its branch", results.panelAfter.includes(`On ${branch}`), results.panelAfter);
 } finally {
   for (const r of runners) r.kill();
   await browser.close();

@@ -3,15 +3,34 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AiLogo } from "@/components/ai-logo";
 import { firstName } from "@/lib/names";
-import { elapsed } from "./work-panel";
+import { Chevron } from "@/components/icons";
+import { WorkingMark } from "@/components/mark";
 import { isOnline, type Chat, type Connection, type Job, type Member, type Message } from "./types";
 import styles from "./room.module.css";
 
 const byTime = <T extends { created_at: string }>(a: T, b: T) => a.created_at.localeCompare(b.created_at);
 // The steps whose subject goes in a chip ("reading" src/app.tsx); anything else, such as a command's own plain
 // description ("Wait for the push to finish"), reads as written.
-const CHIPPED = new Set(["reading", "editing", "searching", "running"]);
+const CHIPPED = new Set(["reading", "editing", "searching", "running", "writing"]);
 const SHOWN = 4;
+
+// How long something has been going, in words: 47 min, 3 h 12 min.
+export const elapsed = (mins: number) => (mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)} h${mins % 60 ? ` ${mins % 60} min` : ""}`);
+
+// A step as its heartbeat says it ("editing src/app.tsx"), said as Claude says its own: "Editing" while it is on it,
+// "Edited" once it is done, with the file in a chip.
+const PAST: Record<string, string> = { reading: "Read", editing: "Edited", searching: "Searched", running: "Ran", writing: "Wrote", looking: "Looked at", opening: "Opened", checking: "Checked", fetching: "Fetched", watching: "Watched", making: "Made", thinking: "Thought" };
+export function StepLine({ note, done = false }: { note: string; done?: boolean }) {
+  const [verb, ...rest] = note.split(" ");
+  const on = rest.join(" ");
+  const lower = verb.toLowerCase();
+  const word = done ? PAST[lower] ?? verb[0].toUpperCase() + verb.slice(1) : verb[0].toUpperCase() + verb.slice(1);
+  return (
+    <div className={styles.stepLine} data-testid="step">
+      {CHIPPED.has(lower) && on ? <>{word} <code>{on}</code></> : done ? note[0].toUpperCase() + note.slice(1) : <>{word} {on}</>}
+    </div>
+  );
+}
 
 // What a person's own Claude has written between steps while it works, newest last, each where it was said.
 function SaidSoFar({ said }: { said: { at: string; text: string }[] }) {
@@ -108,8 +127,10 @@ export function BackRoom({ entries: backRoom, byId, connections, aiWord, onStop:
   entries: Entry[]; byId: Map<string, Member>; connections: Connection[]; aiWord: (id: string) => string; onStop: (id: string) => void;
 }) {
   return (
-    <div className={styles.backRoom} data-testid="back-room">
-      <div className={styles.backTitle}>The back room</div>
+    <div className={`${styles.message} ${styles.aiMessage} ${styles.backRoom}`} data-testid="back-room">
+      <div className={styles.aiAvatar} aria-hidden="true"><WorkingMark size={27} /></div>
+      <div className={styles.messageBody}>
+      <div className={styles.messageMeta}><span className={styles.messageName}>The table</span></div>
       {backRoom.map(({ j, done }, i) => {
         const ai = aiWord(j.member_id);
         const name = `${byId.get(j.member_id)?.display_name ?? "Someone"}'s ${ai}`;
@@ -135,8 +156,10 @@ export function BackRoom({ entries: backRoom, byId, connections, aiWord, onStop:
             <span className={styles.brAi}><AiLogo kind={kind} size={16} /></span>
             <div className={styles.brBody}>
               <div className={styles.brWho}><b>{name}</b>{mins >= 1 && <span>{elapsed(mins)}</span>}
-                {stoppable && <button type="button" className={styles.toolLink} data-testid="stop-job" onClick={() => stopJob(j.id)}>Stop</button>}
+                {stoppable && <button type="button" className={styles.brStop} data-testid="stop-job" onClick={() => stopJob(j.id)}>Stop</button>}
               </div>
+              {/* The steps it has taken so far, one press away, as Claude folds its own. */}
+              {!done && j.status === "running" && (j.steps?.length ?? 0) > 1 && <StepsSoFar steps={j.steps!.slice(0, -1)} />}
               {done ? (said && <div className={styles.brText}>{said}</div>)
                 : j.status === "failed" ? <div className={`${styles.brText} ${styles.workingFailed}`}>Couldn&apos;t finish: {j.error ?? "it gave up"}</div>
                 : j.status === "running" ? (
@@ -146,7 +169,7 @@ export function BackRoom({ entries: backRoom, byId, connections, aiWord, onStop:
                     <div className={styles.brReading} key={j.progress ?? ""}><span className={styles.brSpin} />
                       {/* What it is doing now, with the file in a chip; its words when there is no running list to show them. */}
                       {j.progress?.startsWith("\"") ? (j.said?.length ? "thinking" : <span className={styles.brSaid} data-testid="said-between">{j.progress.slice(1)}</span>)
-                        : j.progress && on && CHIPPED.has(verb) ? <>{verb} <code>{on}</code></> : (j.progress || waiting)}
+                        : j.progress && on && CHIPPED.has(verb) ? <>{verb[0].toUpperCase() + verb.slice(1)} <code>{on}</code></> : (j.progress || waiting)}
                     </div>
                   </>
                 )
@@ -156,6 +179,17 @@ export function BackRoom({ entries: backRoom, byId, connections, aiWord, onStop:
           </div>
         );
       })}
+      </div>
     </div>
+  );
+}
+
+// The steps already taken on a request that is still under way, folded: "4 steps" opens them.
+function StepsSoFar({ steps }: { steps: { at: string; text: string }[] }) {
+  return (
+    <details className={styles.brSteps} data-testid="steps-so-far">
+      <summary>{steps.length} {steps.length === 1 ? "step" : "steps"}<Chevron size={12} /></summary>
+      <div className={styles.stepList}>{steps.map((st, i) => <StepLine key={i} note={st.text} done />)}</div>
+    </details>
   );
 }

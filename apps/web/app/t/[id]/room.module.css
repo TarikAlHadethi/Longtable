@@ -91,7 +91,8 @@
 .messageMeta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-size: 14px; line-height: 1.4; color: var(--muted); margin-bottom: 4px; }
 .messageName { color: var(--ink); font-weight: 560; }
 .messageText { font-size: 16px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
-.pending { opacity: 0.55; }
+/* A message on its way looks like any other: faded, it read as one that failed. */
+.pending { opacity: 1; }
 .failed { color: var(--danger); font-size: 13px; }
 .composerWrap { padding: 6px 32px 12px; }
 .composer {
@@ -248,7 +249,7 @@
 .aiMessage { padding: 2px 0; }
 /* As tall as the name line beside it, so the mark sits level with the name. */
 .aiAvatar { width: 28px; height: 20px; flex-shrink: 0; display: grid; place-items: center; color: var(--ink); }
-.aiText { font-family: var(--font-voice); font-size: 17px; line-height: 1.5; color: var(--ink); white-space: normal; max-width: 46em; }
+.aiText { font-family: var(--font-voice); font-size: 16px; line-height: 1.55; color: var(--ink); white-space: normal; max-width: 46em; }
 .aiText p { margin: 0 0 0.6em; white-space: pre-wrap; }
 .aiText ul, .aiText ol { margin: 0 0 0.6em; padding-left: 1.4em; }
 .aiText li { margin: 0.15em 0; padding-left: 0.2em; white-space: pre-wrap; }
@@ -292,7 +293,7 @@
 .clientSay .sayWhen { left: 38px; }
 /* A client's words in the team's chat: set like anyone's message, the picture beside the bubble, with what the
    team can do about it underneath. */
-.clientSay { display: flex; flex-direction: column; gap: 3px; align-self: flex-start; max-width: 86%; animation: lt-rise 0.25s var(--ease-out) both; }
+.clientSay { display: flex; flex-direction: column; gap: 3px; align-self: flex-start; max-width: 86%; }
 .clientSay .sayName { padding-left: 44px; }
 .clientSay .questionQuote { margin-left: 38px; }
 .clientRow { display: flex; align-items: center; gap: 10px; }
@@ -314,7 +315,8 @@
 .githubWhen { white-space: nowrap; }
 
 /* Motion in the room: messages, cards and lines arrive; windows and drawers open; options respond to a press. */
-.message, .card, .working, .githubLine { animation: lt-rise 0.32s var(--ease-out) both; }
+/* Only what arrives while the chat is open moves in (.fresh); what was there when it opened is simply there. */
+.card, .working { animation: lt-rise 0.32s var(--ease-out) both; }
 .modalBack { animation: lt-fade 0.18s ease both; }
 .modal { animation: lt-modal 0.24s var(--ease-out) both; }
 @keyframes lt-modal { from { opacity: 0; transform: translateY(10px) scale(0.98); } to { opacity: 1; transform: none; } }
@@ -485,11 +487,13 @@
 
 /* People's messages: bubbles, like texting. Yours on the right; everyone else's on the left under their name. Each
    bubble wears its person's own colour. */
-.say { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; row-gap: 3px; align-items: center; max-width: 86%; animation: lt-rise 0.25s var(--ease-out) both; }
+.say { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; row-gap: 3px; align-items: center; max-width: 86%; }
 .sayMine { align-self: flex-end; grid-template-columns: minmax(0, 1fr); }
 /* The picture sits beside the words, level with their middle; the name goes above and the time below. */
 .sayCol { display: contents; }
-.say > .messageAvatar { grid-column: 1; grid-row: 2; }
+/* The picture sits at the top, level with the name, as in Discord or Slack: it no longer jumps to each bubble's middle. */
+.say > .messageAvatar { grid-column: 1; grid-row: 1 / span 2; align-self: start; margin-top: 1px; }
+.say.follow > .messageAvatar { grid-row: 1; }
 .say .sayName { grid-column: 2; grid-row: 1; }
 .say .bubble { grid-column: 2; grid-row: 2; justify-self: start; }
 .say, .clientSay { position: relative; }
@@ -501,7 +505,7 @@
 .sayMine .bubble { border-radius: 18px 18px 6px 18px; }
 /* The time hangs in the gap under a message and keeps no room of its own. */
 .sayWhen { position: absolute; top: 100%; font-size: 12.5px; line-height: 16px; white-space: nowrap; color: var(--faint); padding: 0 6px; opacity: 0; pointer-events: none; transition: opacity 0.15s ease; }
-.say:hover .sayWhen, .pending .sayWhen { opacity: 1; }
+.say:hover .sayWhen { opacity: 1; }
 .list { gap: 14px; }
 
 /* An AI joining: one quiet line in the middle; its introduction opens under it. */
@@ -580,10 +584,10 @@
 .unseen { visibility: hidden; }
 
 /* The back room, as on the opening page: each AI on the request, what it is on now, a tick when its part is in. */
-.backRoom {
-  margin-left: 40px; border: 1px dashed var(--line-dashed); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;
-  background: light-dark(oklch(0.985 0.004 80), oklch(0.209 0.004 80)); animation: lt-rise 0.32s var(--ease-out) both;
-}
+/* Since 14 Dec 2026 drawn as the table at work, the way Claude shows its own: a line per AI, no box and no title. */
+.backRoom { animation: lt-in 0.26s var(--ease-out) both; }
+.backRoom .messageBody { display: flex; flex-direction: column; gap: 8px; }
+.backRoom .messageMeta { margin-bottom: 0; }
 .backTitle { font-size: 12px; font-weight: 560; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-2); }
 .brRow { display: flex; align-items: flex-start; gap: 9px; animation: lt-rise 0.32s var(--ease-out) both; animation-delay: calc(var(--i) * 60ms); }
 .brAi { width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
@@ -661,7 +665,6 @@
 .scroll { container-type: inline-size; }
 @container (min-width: 740px) {
   .list > .message, .list > .say:not(.sayMine), .list > .clientSay { margin-left: -40px; }
-  .list > .backRoom { margin-left: 0; }
 }
 .inviteForm { display: flex; flex-direction: column; gap: 12px; }
 
@@ -806,3 +809,50 @@
 .tableHere { background: var(--hover); }
 .tableHere svg:last-child { color: var(--sage); }
 .tableMenuNote { padding: 9px 10px; font-size: 14px; color: var(--muted); }
+
+/* Arriving while the chat is open: a short rise and fade. Your own sends grow from where you sent them, like a phone's
+   messages; others' and the table's rise into place. Nothing on screen when the chat opened moves. */
+.fresh { animation: lt-in 0.24s var(--ease-out) both; }
+.sayMine.fresh { animation: lt-sent 0.2s var(--ease-out) both; transform-origin: 100% 100%; }
+@keyframes lt-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes lt-sent { from { opacity: 0.4; transform: translateY(10px) scale(0.97); } to { opacity: 1; transform: none; } }
+
+/* When something was said, faint beside the name, as in Slack and Discord. */
+.metaWhen { font-size: 12.5px; font-weight: 400; color: var(--faint); margin-left: 4px; white-space: nowrap; }
+.messageMeta .metaWhen { margin-left: 0; }
+
+/* A step an AI took, as Claude lists its own: the verb, the file in a chip. */
+.stepList { display: flex; flex-direction: column; gap: 3px; }
+.stepGroup { display: flex; flex-direction: column; gap: 3px; }
+.stepGroup + .stepGroup { margin-top: 6px; }
+.stepWho { font-size: 13px; font-weight: 560; color: var(--ink-2); }
+.stepLine { font-size: 13.5px; line-height: 1.5; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stepLine code { font-family: var(--font-ui); font-size: 12.5px; color: var(--ink-2); background: var(--chip); padding: 1px 5px; border-radius: 4px; }
+.brSteps { font-size: 13px; color: var(--muted); margin: 2px 0 0; }
+.brSteps summary { display: inline-flex; align-items: center; gap: 3px; cursor: pointer; list-style: none; border-radius: 6px; }
+.brSteps summary::-webkit-details-marker { display: none; }
+.brSteps summary:hover { color: var(--ink); }
+.brSteps summary svg { transition: transform 0.2s var(--ease-out); }
+.brSteps[open] summary svg { transform: rotate(90deg); }
+.brSteps .stepList { margin: 6px 0 2px; padding-left: 10px; border-left: 2px solid var(--line); }
+.brStop { border: 0; background: none; font: inherit; font-size: 12.5px; color: var(--muted); padding: 1px 7px; border-radius: 6px; cursor: pointer; transition: background-color 0.12s ease, color 0.12s ease; }
+.brStop:hover { background: var(--hover); color: var(--ink); }
+
+/* The work an answer finished: its changed files and Keep it, kept in sight under the answer. */
+.workCard { margin-top: 12px; max-width: 46em; border: 1px solid var(--line); border-radius: 12px; background: var(--card); padding: 10px 14px; display: flex; flex-direction: column; gap: 3px; font-size: 14px; animation: lt-in 0.24s var(--ease-out) both; }
+.workHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.workTitle { font-weight: 560; color: var(--ink); }
+.workWhere { color: var(--muted); font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
+.workWhere a { color: var(--link); text-decoration: none; }
+.workWhere a:hover { text-decoration: underline; }
+.workBranch { color: var(--ink-2); }
+.workKeep { flex: none; font-size: 13.5px; }
+.workKeepIt { border: 1px solid var(--line-strong); background: var(--raised); color: var(--ink); font: inherit; font-weight: 560; padding: 4px 12px; border-radius: 8px; cursor: pointer; transition: background-color 0.12s ease, transform 0.12s var(--ease-out); }
+.workKeepIt:hover { background: var(--hover); }
+.workKeepIt:active { transform: scale(0.97); }
+.workKept { color: light-dark(oklch(0.5 0.1 150), oklch(0.78 0.1 150)); font-weight: 560; }
+.workKeeping { color: var(--muted); }
+.workWhy { color: var(--muted); font-size: 13px; }
+.metaCopy { display: inline-flex; opacity: 0; transition: opacity 0.15s ease; margin-left: -4px; }
+.metaCopy :global(.icon-tool) { width: 24px; height: 18px; }
+.aiMessage:hover .metaCopy, .aiMessage:focus-within .metaCopy { opacity: 1; }

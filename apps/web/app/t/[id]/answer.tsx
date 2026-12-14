@@ -9,12 +9,65 @@ import { AI_NAME, AiLogo } from "@/components/ai-logo";
 import { kindOfModel } from "./table-view";
 import type { Member, Message, Page } from "./types";
 import { PageCard } from "./page-window";
-import { fileLink } from "@/lib/file-links.mjs";
+import { fileLink, githubBase, landedBranch, onlyLocal } from "@/lib/file-links.mjs";
+import type { browserClient } from "@/lib/supabase/browser";
+import { useEffect, useState } from "react";
+import { StepLine } from "./back-room";
+import type { Task } from "./types";
 import styles from "./room.module.css";
+
+type Step = { at: string; text: string };
+
+// An answer that arrives while the chat is open flows in, a few words at a time, as Claude's own answers do; one read
+// from before is simply there. The words come out by whole words, and never stop inside a code box, which would show
+// half a box.
+function useFlowing(text: string, on: boolean) {
+  const words = text.split(/(?<=\s)/);
+  const [n, setN] = useState(on ? 0 : words.length);
+  useEffect(() => {
+    if (!on) return;
+    const total = words.length;
+    // About 45 words a second, near Claude's own pace, and never longer than two seconds however long the answer is:
+    // a long answer comes in bigger steps.
+    const per = Math.max(1, Math.ceil(total / 90));
+    const each = Math.min(2000 / Math.max(1, total / per), (1000 / 45) * per);
+    let shown = 0;
+    const t = setInterval(() => { shown = Math.min(total, shown + per); setN(shown); if (shown >= total) clearInterval(t); }, each);
+    return () => clearInterval(t);
+  // Only when it first arrives.
+  // eslint-disable-next-line
+  }, []);
+  if (n >= words.length) return text;
+  let cut = words.slice(0, n).join("");
+  // Inside an open code box: show up to where the box starts, and the box once it is whole.
+  const fences = cut.match(/^```/gm)?.length ?? 0;
+  if (fences % 2 === 1) cut = cut.slice(0, cut.lastIndexOf("```"));
+  return cut;
+}
 
 // An answer from the table: one AI's, or one combined from several. Every answer speaks as the table; whose AI wrote
 // it, what it read and the back-room views are behind the one line over it.
-export function Answer({ m, members, views, again, follows = false, pages = [], onOpenPage, files = null, repo = null, onRun }: { m: Message; members: Map<string, Member>; views: Message[]; again?: boolean; follows?: boolean; pages?: Page[]; onOpenPage?: (id: string) => void; files?: React.ReactNode; repo?: string | null; onRun?: (line: string) => void }) {
+export function Answer({ m, members, views, again, follows = false, pages = [], onOpenPage, files = null, repo = null, onRun, fresh = false, task, onKeep, supabase }: {
+  m: Message; members: Map<string, Member>; views: Message[]; again?: boolean; follows?: boolean; pages?: Page[]; onOpenPage?: (id: string) => void;
+  files?: React.ReactNode; repo?: string | null; onRun?: (line: string) => void;
+  // Arrived while the chat is open: its words flow in.
+  fresh?: boolean;
+  // The piece of work this answer finished, for its branch and Keep it.
+  task?: Task; onKeep?: (taskId: string) => void;
+  supabase?: ReturnType<typeof browserClient>;
+}) {
+  const shownText = useFlowing(m.body, fresh && m.kind !== "intro");
+  // Its steps, read when the line over the answer is opened: every AI's on the request, in order.
+  const [steps, setSteps] = useState<{ who: string; steps: Step[] }[] | null>(null);
+  async function readSteps() {
+    if (steps || !supabase || (!m.meta?.job && !m.meta?.round)) return;
+    const q = supabase.from("jobs").select("member_id, kind, steps, created_at");
+    const { data, error } = await (m.meta?.round ? q.eq("round", m.meta.round) : q.eq("id", m.meta!.job!)).order("created_at");
+    if (error) { console.warn("[steps] could not be read:", error.code); return; }
+    setSteps(((data ?? []) as { member_id: string; kind: string; steps: Step[] | null }[])
+      .filter((j) => (j.steps ?? []).length > 0)
+      .map((j) => ({ who: `${members.get(j.member_id)?.display_name ?? "Someone"}'s ${AI_NAME[kindOfModel(m.meta?.model)]}`, steps: j.steps ?? [] })));
+  }
   const who = members.get(m.member_id);
   const name = who?.display_name ?? "Someone";
   const parts = m.meta?.parts ?? [];
@@ -58,13 +111,27 @@ export function Answer({ m, members, views, again, follows = false, pages = [], 
         {!follows && (
           <div className={styles.messageMeta}>
             <span className={styles.messageName}>The table</span>
+            <span className={styles.metaWhen}><Time iso={m.created_at} /></span>
+            {/* Copy, beside the time when you point at the answer: under it, it sat on the next person's name. */}
+            <span className={styles.metaCopy}><CopyButton text={m.body} /></span>
           </div>
         )}
         {!quick && !more && <div className={styles.steps}>{line}</div>}
         {!quick && more && (
-          <details className={styles.steps}>
+          <details className={styles.steps} onToggle={(e) => { if ((e.currentTarget as HTMLDetailsElement).open) void readSteps(); }}>
             <summary data-testid="how-line">{line}<Chevron size={13} /></summary>
             <div className={styles.howBody} data-testid="how">
+              {/* What each AI did, step by step, as Claude lists its own. */}
+              {steps && steps.length > 0 && (
+                <div className={styles.stepList} data-testid="step-list">
+                  {steps.map((x, i) => (
+                    <div key={i} className={styles.stepGroup}>
+                      {steps.length > 1 && <div className={styles.stepWho}>{x.who}</div>}
+                      {x.steps.map((st, k) => <StepLine key={k} note={st.text} done />)}
+                    </div>
+                  ))}
+                </div>
+              )}
               {combined && <div className={styles.howFact}>one answer from {parts.length + 1} {many}, written by {author}</div>}
               {m.meta?.how && <p className={styles.howText}><Inline text={m.meta.how} /></p>}
               {views.map((v) => {
@@ -94,13 +161,42 @@ export function Answer({ m, members, views, again, follows = false, pages = [], 
           </details>
         )}
         {/* A file it names links to that file in the team's repository, at what it read. */}
-        <div className={`${styles.messageText} ${styles.aiText}`}><Prose text={m.body} link={repo ? fileLink(repo, m.meta?.read, m.meta?.sources) : undefined} onRun={onRun} /></div>
+        <div className={`${styles.messageText} ${styles.aiText}`}><Prose text={shownText} link={repo ? fileLink(repo, m.meta?.read, m.meta?.sources) : undefined} onRun={onRun} /></div>
+        {/* What the work changed, kept in sight under the answer as Claude shows its changed files, with Keep it. */}
+        {task && changed && shownText === m.body && <WorkCard task={task} read={read} repo={repo} onKeep={onKeep} />}
         {/* Files and pictures its AI put on the answer, shown like anything attached in the chat. */}
         {files}
         {pages.map((p) => <PageCard key={p.id} page={p} onOpen={() => onOpenPage?.(p.id)} />)}
         {/* Copy and the time, there when you point at the answer. They sit in the gap under it and keep no room of their own. */}
-        <div className={styles.aiFoot}><CopyButton text={m.body} /><span><Time iso={m.created_at} /></span></div>
+        {follows && <div className={styles.aiFoot}><CopyButton text={m.body} /></div>}
       </div>
+    </div>
+  );
+}
+
+// The work an answer finished: how many files it changed, where they are, and keeping it in the project's main branch.
+function WorkCard({ task: t, read, repo, onKeep }: { task: Task; read: string; repo: string | null; onKeep?: (taskId: string) => void }) {
+  const count = read.match(/^changed (\d+) files?/)?.[1];
+  const inFolder = / folder$/.test(read);
+  const branch = landedBranch(read, t.branch);
+  const pr = githubBase(repo) && !inFolder && !onlyLocal(read) ? `${githubBase(repo)}/compare/${branch.split("/").map(encodeURIComponent).join("/")}?expand=1` : null;
+  return (
+    <div className={styles.workCard} data-testid="work-card">
+      <div className={styles.workHead}>
+        <span className={styles.workTitle}>Changed {count ?? "some"} {count === "1" ? "file" : "files"}</span>
+        {onKeep && t.status === "done" && !inFolder && (
+          <span className={styles.workKeep} data-testid="work-keep" data-kept={t.kept ?? ""}>
+            {t.kept === "kept" ? <span className={styles.workKept}>Kept in {String(t.kept_note || "main").split(" @ ")[0]}</span>
+              : t.kept === "keeping" ? <span className={styles.workKeeping}>Keeping it</span>
+              : <button type="button" className={styles.workKeepIt} onClick={() => onKeep(t.id)}>{t.kept ? "Try again" : "Keep it"}</button>}
+          </span>
+        )}
+      </div>
+      <div className={styles.workWhere}>
+        {inFolder ? read.replace(/^changed \d+ files? /, "In ").replace(/^In in /, "In ") : <>On <span className={styles.workBranch}>{branch}</span></>}
+        {pr && <> · <a href={pr} target="_blank" rel="noreferrer" data-testid="open-pr">Open a pull request</a></>}
+      </div>
+      {(t.kept === "clash" || t.kept === "failed") && <div className={styles.workWhy}>{t.kept === "clash" ? "It changed the same lines as main, so it was not kept." : t.kept_note || "It could not be kept."}</div>}
     </div>
   );
 }

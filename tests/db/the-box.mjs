@@ -43,8 +43,8 @@ try {
   await p.evaluate(() => { const s = document.querySelector("[data-testid=messages]"); s.scrollTop = s.scrollHeight - s.clientHeight - 50; });
   await sleep(400);
   const through = await p.$eval("[data-composer]", (f) => {
-    const r = f.getBoundingClientRect();
-    const hit = document.elementFromPoint(r.left + r.width - 40, r.top - 4);
+    const r = f.getBoundingClientRect(), col = document.querySelector("[data-mid]").parentElement.getBoundingClientRect();
+    const hit = document.elementFromPoint(Math.min(r.right, col.right) - 40, r.top - 4);
     return { message: !!hit?.closest("[data-mid]"), what: hit?.className?.toString().slice(0, 60) };
   });
   check("just above the box, the messages show through: no strip of page in front of them", through.message, through);
