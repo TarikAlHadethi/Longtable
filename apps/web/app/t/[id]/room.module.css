@@ -5,7 +5,8 @@
 .header {
   display: flex; align-items: center; gap: 16px; padding: 0 20px; height: 56px; flex-shrink: 0;
   /* Above the cards a person's AI asks with (45), so the menus that open from here are never under them; under windows (50). */
-  border-bottom: 1px solid var(--line); background: var(--raised); position: relative; z-index: 46;
+  /* No line under it: the shade alone sets it apart, as in Claude's own app. */
+  background: var(--raised); position: relative; z-index: 46;
 }
 .brand {
   display: flex; align-items: center; gap: 10px; font-weight: 560; font-size: 17px; letter-spacing: -0.01em; background: none; border: 0;
@@ -30,7 +31,7 @@
 
 /* Left: chats and people */
 .aside {
-  border-right: 1px solid var(--line); padding: 20px 14px; display: flex; flex-direction: column; gap: 28px;
+  padding: 20px 14px; display: flex; flex-direction: column; gap: 28px;
   overflow: auto; background: var(--paper);
 }
 .section { display: flex; flex-direction: column; gap: 2px; }
@@ -168,12 +169,12 @@
 .optionTag { white-space: nowrap; font-size: 12px; font-weight: 560; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.8; }
 .clientWords { margin-top: 12px; padding: 10px 12px; border-radius: 9px; background: light-dark(oklch(0.97 0.01 120), oklch(0.198 0.01 120)); border: 1px dashed light-dark(oklch(0.86 0.02 120), oklch(0.33 0.02 120)); }
 .clientWordsLabel { font-size: 12px; font-weight: 560; letter-spacing: 0.06em; text-transform: uppercase; color: light-dark(oklch(0.45 0.03 120), oklch(0.75 0.03 120)); margin-bottom: 4px; }
-.clientWordsText { font-family: var(--font-voice); font-size: 16px; line-height: 1.45; color: var(--ink-2); }
+.clientWordsText { font-family: var(--font-ui); font-size: 16px; line-height: 1.45; color: var(--ink-2); }
 /* Picked, not yet sent: the words can be changed, then Send. */
 .clientWordsEdit { border-style: solid; animation: lt-rise 0.3s var(--ease-out) both; }
 .clientWordsInput {
   display: block; width: 100%; resize: none; overflow: hidden; border: 0; padding: 0; margin: 0; background: transparent;
-  font-family: var(--font-voice); font-size: 16px; line-height: 1.45; color: var(--ink); outline: none; field-sizing: content;
+  font-family: var(--font-ui); font-size: 16px; line-height: 1.45; color: var(--ink); outline: none; field-sizing: content;
 }
 .clientWordsEdit:focus-within { border-color: light-dark(oklch(0.7 0.04 120), oklch(0.45 0.04 120)); }
 .sendRow { display: flex; justify-content: flex-end; margin-top: 10px; animation: lt-rise 0.3s var(--ease-out) both; }
@@ -249,7 +250,8 @@
 .aiMessage { padding: 2px 0; }
 /* As tall as the name line beside it, so the mark sits level with the name. */
 .aiAvatar { width: 28px; height: 20px; flex-shrink: 0; display: grid; place-items: center; color: var(--ink); }
-.aiText { font-family: var(--font-voice); font-size: 16px; line-height: 1.55; color: var(--ink); white-space: normal; max-width: 46em; }
+/* Since 15 Dec 2026 in the same plain face as everything else, as Claude Code's own answers. */
+.aiText { font-family: var(--font-ui); font-size: 16px; line-height: 1.6; color: var(--ink); white-space: normal; max-width: 46em; }
 .aiText p { margin: 0 0 0.6em; white-space: pre-wrap; }
 .aiText ul, .aiText ol { margin: 0 0 0.6em; padding-left: 1.4em; }
 .aiText li { margin: 0.15em 0; padding-left: 0.2em; white-space: pre-wrap; }
@@ -589,10 +591,10 @@
 .backRoom .messageBody { display: flex; flex-direction: column; gap: 8px; }
 .backRoom .messageMeta { margin-bottom: 0; }
 .backTitle { font-size: 12px; font-weight: 560; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-2); }
-.brRow { display: flex; align-items: flex-start; gap: 9px; animation: lt-rise 0.32s var(--ease-out) both; animation-delay: calc(var(--i) * 60ms); }
-.brAi { width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.brRow { display: flex; align-items: flex-start; gap: 6px; animation: lt-rise 0.32s var(--ease-out) both; animation-delay: calc(var(--i) * 60ms); }
+.brAi { width: 16px; height: 16px; margin-right: 1px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .brBody { flex: 1; min-width: 0; }
-.brWho { display: flex; align-items: baseline; gap: 8px; font-size: 12.5px; color: var(--muted); }
+.brWho { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
 .brWho b { color: var(--ink); font-weight: 560; }
 .brReading { display: flex; align-items: center; gap: 7px; font-size: 13.5px; color: var(--ink-2); margin-top: 2px; min-width: 0; animation: lt-fade 0.18s ease both; }
 .brSaid { font-style: italic; color: var(--ink-2); }
@@ -834,7 +836,7 @@
 .brSteps summary:hover { color: var(--ink); }
 .brSteps summary svg { transition: transform 0.2s var(--ease-out); }
 .brSteps[open] summary svg { transform: rotate(90deg); }
-.brSteps .stepList { margin: 6px 0 2px; padding-left: 10px; border-left: 2px solid var(--line); }
+.brSteps .stepList { margin: 6px 0 2px; }
 .brStop { border: 0; background: none; font: inherit; font-size: 12.5px; color: var(--muted); padding: 1px 7px; border-radius: 6px; cursor: pointer; transition: background-color 0.12s ease, color 0.12s ease; }
 .brStop:hover { background: var(--hover); color: var(--ink); }
 

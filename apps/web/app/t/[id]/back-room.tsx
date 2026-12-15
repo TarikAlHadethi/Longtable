@@ -153,9 +153,9 @@ export function BackRoom({ entries: backRoom, byId, connections, aiWord, onStop:
           : "waiting for its computer";
         return (
           <div key={j.id} className={styles.brRow} style={{ "--i": i } as React.CSSProperties} data-testid="working" data-done={done ? true : undefined}>
-            <span className={styles.brAi}><AiLogo kind={kind} size={16} /></span>
+            {/* Its logo sits in the line with its name, so its steps start at the answer's own left edge. */}
             <div className={styles.brBody}>
-              <div className={styles.brWho}><b>{name}</b>{mins >= 1 && <span>{elapsed(mins)}</span>}
+              <div className={styles.brWho}><span className={styles.brAi}><AiLogo kind={kind} size={14} /></span><b>{name}</b>{mins >= 1 && <span>{elapsed(mins)}</span>}
                 {stoppable && <button type="button" className={styles.brStop} data-testid="stop-job" onClick={() => stopJob(j.id)}>Stop</button>}
               </div>
               {/* The steps it has taken so far, one press away, as Claude folds its own. */}
