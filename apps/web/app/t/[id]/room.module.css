@@ -5,8 +5,7 @@
 .header {
   display: flex; align-items: center; gap: 16px; padding: 0 20px; height: 56px; flex-shrink: 0;
   /* Above the cards a person's AI asks with (45), so the menus that open from here are never under them; under windows (50). */
-  /* No line under it: the shade alone sets it apart, as in Claude's own app. */
-  background: var(--raised); position: relative; z-index: 46;
+  border-bottom: 1px solid var(--line); background: var(--raised); position: relative; z-index: 46;
 }
 .brand {
   display: flex; align-items: center; gap: 10px; font-weight: 560; font-size: 17px; letter-spacing: -0.01em; background: none; border: 0;
@@ -31,7 +30,7 @@
 
 /* Left: chats and people */
 .aside {
-  padding: 20px 14px; display: flex; flex-direction: column; gap: 28px;
+  border-right: 1px solid var(--line); padding: 20px 14px; display: flex; flex-direction: column; gap: 28px;
   overflow: auto; background: var(--paper);
 }
 .section { display: flex; flex-direction: column; gap: 2px; }
