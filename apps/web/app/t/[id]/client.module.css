@@ -36,9 +36,9 @@
 .teamWords { white-space: pre-wrap; }
 .said { font-size: 16.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; text-wrap: pretty; display: flex; flex-direction: column; gap: 10px; }
 /* An AI's reply, set like an answer on the team's side: paragraphs with air, real lists, the voice's face. */
-.voice { font-family: var(--font-ui); font-size: 16px; line-height: 1.6; color: var(--ink); white-space: normal; max-width: 46em; }
-.voice p { margin: 0 0 0.6em; white-space: pre-wrap; }
-.voice ul, .voice ol { margin: 0 0 0.6em; padding-left: 1.4em; }
+.voice { font-family: var(--font-ui); font-size: 16px; line-height: 1.5; color: var(--ink); white-space: normal; max-width: 46em; }
+.voice p { margin: 0 0 0.9em; white-space: pre-wrap; }
+.voice ul, .voice ol { margin: 0 0 0.9em; padding-left: 1.4em; }
 .voice li { margin: 0.15em 0; padding-left: 0.2em; white-space: pre-wrap; }
 .voice li::marker { color: var(--muted); }
 .voice > :last-child { margin-bottom: 0; }

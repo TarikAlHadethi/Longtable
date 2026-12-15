@@ -250,9 +250,9 @@
 /* As tall as the name line beside it, so the mark sits level with the name. */
 .aiAvatar { width: 28px; height: 20px; flex-shrink: 0; display: grid; place-items: center; color: var(--ink); }
 /* Since 15 Dec 2026 in the same plain face as everything else, as Claude Code's own answers. */
-.aiText { font-family: var(--font-ui); font-size: 16px; line-height: 1.6; color: var(--ink); white-space: normal; max-width: 46em; }
-.aiText p { margin: 0 0 0.6em; white-space: pre-wrap; }
-.aiText ul, .aiText ol { margin: 0 0 0.6em; padding-left: 1.4em; }
+.aiText { font-family: var(--font-ui); font-size: 16px; line-height: 1.5; color: var(--ink); white-space: normal; max-width: 46em; }
+.aiText p { margin: 0 0 0.9em; white-space: pre-wrap; }
+.aiText ul, .aiText ol { margin: 0 0 0.9em; padding-left: 1.4em; }
 .aiText li { margin: 0.15em 0; padding-left: 0.2em; white-space: pre-wrap; }
 .aiText li::marker { color: var(--muted); }
 .aiText > :last-child { margin-bottom: 0; }
@@ -507,7 +507,7 @@
 /* The time hangs in the gap under a message and keeps no room of its own. */
 .sayWhen { position: absolute; top: 100%; font-size: 12.5px; line-height: 16px; white-space: nowrap; color: var(--faint); padding: 0 6px; opacity: 0; pointer-events: none; transition: opacity 0.15s ease; }
 .say:hover .sayWhen { opacity: 1; }
-.list { gap: 14px; }
+.list { gap: 28px; }
 
 /* An AI joining: one quiet line in the middle; its introduction opens under it. */
 /* An AI arriving: one line, no box, with the same short quiet rule above and below as between the team and clients. */
@@ -579,7 +579,7 @@
 .sectionMore:hover { color: var(--ink); }
 
 /* Like texting: a run of one person's messages sits close under the first, its name and picture said once. */
-.follow { margin-top: -10px; }
+.follow { margin-top: -22px; }
 .held .sayWhen { display: none; }
 .follow.clientSay .clientRow, .follow.say .bubble { margin-top: 0; }
 .unseen { visibility: hidden; }
