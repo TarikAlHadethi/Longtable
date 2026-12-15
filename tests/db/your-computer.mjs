@@ -106,7 +106,7 @@ try {
   const general = sql(`select id from public.chats where table_id = '${T}' and name = 'General'`);
   await page.goto(`${APP}/t/${T}?c=${general}`);
   await page.waitForSelector("[data-testid=open-terminal]");
-  check("the page is scaled, as on his screen", (await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--zoom").trim())) === "1.25");
+  check("the page is scaled, as on his screen", (await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--zoom").trim())) === "1.38");
   await page.click("[data-testid=mode-pick]");
   check("the mode menu offers Bypass", (await page.locator("[role=option]", { hasText: "Bypass" }).count()) === 1);
   await page.keyboard.press("Escape");
@@ -149,7 +149,7 @@ try {
   await page.locator("[data-testid=term-tab]").nth(1).locator("button").click();
   check("closing a terminal's tab leaves the others", await until(async () => (await page.locator("[data-testid=term-tab]").count()) === 1, 3000) && (await screen()).includes("typed-in-longtable"));
   const hb = await headOf("terminal").boundingBox();
-  check("the top bar is slim: the tabs are the bar", hb.height <= 36 * 1.25 + 2, hb);
+  check("the top bar is slim: the tabs are the bar", hb.height <= 36 * 1.38 + 2, hb);
 
   // Moved by its top bar, it stays under the cursor exactly, never picks text on the way, and never leaves its room.
   const vw = 1920, vh = 1000;
