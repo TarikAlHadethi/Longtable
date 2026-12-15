@@ -79,7 +79,7 @@
 }
 .slotFilled { border-color: var(--ink-2); }
 .slotFilled span { animation: au-pop 0.2s var(--ease-spring) both; }
-.code:focus-within .slotNow { border-color: var(--sage); box-shadow: 0 0 0 4px oklch(0.58 0.08 170 / 0.14); transform: translateY(-1px); }
+.code:focus-within .slotNow { border-color: var(--sage); transform: translateY(-1px); }
 .code:focus-within .slotNow::after { content: ""; width: 2px; height: 24px; background: var(--ink); animation: au-blink 1s steps(1) infinite; }
 .sent { display: flex; align-items: center; gap: 12px; background: light-dark(oklch(0.96 0.02 160), oklch(0.19 0.02 160)); border-radius: 12px; padding: 12px 14px; font-size: 15.5px; line-height: 1.45; }
 .sentIcon { width: 34px; height: 34px; border-radius: 50%; background: oklch(0.45 0.09 160); color: white; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; animation: au-pop 0.4s var(--ease-spring) both; }

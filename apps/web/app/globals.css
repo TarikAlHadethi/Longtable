@@ -133,7 +133,7 @@ button { font: inherit; }
   color: var(--ink);
   font: inherit;
 }
-.field:focus { outline: 2px solid oklch(0.58 0.08 170 / 0.35); border-color: var(--sage); }
+.field:focus { outline: none; border-color: var(--sage); }
 
 .label {
   display: block;
@@ -241,8 +241,7 @@ button { font: inherit; }
 .btn:not(:disabled):active { transform: translateY(0) scale(0.97); box-shadow: none; }
 .btn:focus-visible, a:focus-visible, button:focus-visible { outline: 2px solid oklch(0.58 0.08 170 / 0.55); outline-offset: 2px; }
 a { transition: color 0.15s ease; }
-.field { transition: border-color 0.15s ease, box-shadow 0.15s ease; }
-.field:focus { box-shadow: 0 0 0 4px oklch(0.58 0.08 170 / 0.12); }
+.field { transition: border-color 0.15s ease; }
 .panel { animation: lt-rise 0.45s var(--ease-out) both; }
 .error { animation: lt-rise 0.25s var(--ease-out) both; }
 

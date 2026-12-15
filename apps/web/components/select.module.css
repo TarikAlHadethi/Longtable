@@ -9,7 +9,7 @@
   transition: border-color 0.12s ease, box-shadow 0.12s ease, background-color 0.12s ease;
 }
 .box:hover { border-color: var(--faint); }
-.box:focus-visible, .boxOpen { outline: none; border-color: var(--sage); box-shadow: 0 0 0 4px color-mix(in oklch, var(--sage) 16%, transparent); }
+.box:focus-visible, .boxOpen { outline: none; border-color: var(--sage); }
 .value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chevron { width: 8px; height: 8px; margin: -4px 3px 0; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); transition: transform 0.18s var(--ease-out); flex-shrink: 0; }
 .chevronOpen { transform: translateY(4px) rotate(225deg); }
