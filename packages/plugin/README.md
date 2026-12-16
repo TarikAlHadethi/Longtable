@@ -83,6 +83,10 @@ What a card may offer, each from its official source at a fixed version, checked
 - **Terminal**: `@lydell/node-pty` (npm), when it did not come with Longtable.
 - **Open web pages**, only if you turn on "Let it open pages": Microsoft's Playwright MCP (npm).
 
+Setting up downloads two small helpers it needs to sign in to Claude (`@lydell/node-pty` and `@xterm/headless` from
+npm, about 14 MB, pinned and checked), unless they came with Longtable. They are part of connecting, so they are not
+asked about separately.
+
 When you connect from a terminal without Claude Code installed, it asks before running Anthropic's own installer
 (`claude.ai/install.ps1` or `install.sh`). Longtable updating itself is not asked about, as Claude Code updating
 itself is not.
