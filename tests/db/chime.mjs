@@ -77,21 +77,30 @@ try {
   await say(launchChat, "@Maya we need your call on the launch date");
   check("being named in another chat chimes", await until(async () => (await chimes(owner.page)) > at), { at, now: await chimes(owner.page) });
 
-  // 16 Dec 2026: her own AI finishing something that took over a minute, in a chat she is not looking at, chimes; a quick
-  // one does not, nor one in the chat in front of her.
+  // 16 Dec 2026: her own AI finishing something while she is not looking at it chimes, however long it took: in another
+  // chat, or in the chat in front of her once the tab is away (minimized, another desktop). Not while she watches it.
   const mayaId = sql(`select id from public.members where table_id = '${T}' and display_name = 'Maya Stone'`);
   const job = (c, ago) => sql(`insert into public.jobs (table_id, chat_id, member_id, kind, status, started_at) values ('${T}', '${c}', '${mayaId}', 'look', 'running', now() - interval '${ago} seconds') returning id`).split(/\r?\n/)[0];
   const finish = (id) => sql(`update public.jobs set status = 'done', finished_at = now() where id = '${id}'`);
   await settle();
   at = await chimes(owner.page);
-  finish(job(launchChat, 15));
+  const watched = job(design, 20);
+  await sleep(1500);
+  finish(watched);
   await sleep(2500);
-  check("her AI finishing something quick makes no sound", (await chimes(owner.page)) === at, { at, now: await chimes(owner.page) });
-  finish(job(design, 120));
-  await sleep(2500);
-  check("nor something long in the chat in front of her", (await chimes(owner.page)) === at, { at, now: await chimes(owner.page) });
-  finish(job(launchChat, 120));
-  check("her AI finishing something long in another chat chimes", await until(async () => (await chimes(owner.page)) > at), { at, now: await chimes(owner.page) });
+  check("her AI finishing in the chat in front of her makes no sound", (await chimes(owner.page)) === at, { at, now: await chimes(owner.page) });
+  const elsewhere = job(launchChat, 8);
+  await sleep(1500);
+  finish(elsewhere);
+  check("her AI finishing in another chat chimes, even something quick", await until(async () => (await chimes(owner.page)) > at), { at, now: await chimes(owner.page) });
+  await settle();
+  at = await chimes(owner.page);
+  const away = job(design, 30);
+  await sleep(1500);
+  await owner.page.evaluate(() => { Object.defineProperty(document, "hidden", { configurable: true, get: () => true }); });
+  finish(away);
+  check("with the tab away, her AI finishing in the chat in front of her chimes", await until(async () => (await chimes(owner.page)) > at), { at, now: await chimes(owner.page) });
+  await owner.page.evaluate(() => { delete document.hidden; });
 
   await settle();
   at = await chimes(owner.page);

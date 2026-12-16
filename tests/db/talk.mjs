@@ -40,26 +40,27 @@ try {
   bridge = await startBridge({ app: APP, seats: [seat], home: scratch, log: () => {} });
   check("the bridge is allowed", (await anon("runner_local", { token: device, port: bridge.port, key: seat.local.key })).body === true);
   const page = owner.page;
+  // Here the browser's own dictation is there too: the test asks for the person's own computer, as Brave has it.
+  await page.addInitScript(() => { window.__ltHearLocal = true; });
+  page.on("console", (m) => { if (/dictate/.test(m.text())) console.log("page:", m.text()); });
   await page.reload();
   const box = page.locator("textarea").first();
   await box.fill("Hi team.");
 
   check("the microphone offers to write, not to record a note", await until(() => page.locator("[data-testid=talk]").count()));
   await page.click("[data-testid=talk]");
-  check("while it listens it says so", await until(() => page.locator("[data-testid=talk-on]").count(), 5000));
-  await sleep(5000);
+  check("while it listens it is one button, with a wave", await until(() => page.locator("[data-testid=talk-stop] i").count(), 5000) === 14);
+  // 16 Dec 2026, his words: "it should write that out live just like how claude does it": the words arrive while it
+  // still listens, greyed, and the box cannot be typed in meanwhile.
+  const early = await until(async () => { const v = await box.inputValue(); return /checkout/i.test(v) && v; }, 30000);
+  check("the words arrive while it still listens", !!early && (await page.locator("[data-testid=talk-stop]").count()) === 1, early);
+  check("greyed while it listens", await page.evaluate(() => getComputedStyle(document.querySelector("[data-testid=mirror]")).color !== getComputedStyle(document.body).color));
+  check("and the box is not typed in meanwhile", await box.evaluate((b) => b.readOnly));
   await page.click("[data-testid=talk-stop]");
-  const words = await until(async () => { const v = await box.inputValue(); return v !== "Hi team." && v; }, 60000);
-  check("what was said lands in the box after what was written", /^Hi team\. .*checkout button/i.test(words || ""), words);
+  const words = await until(async () => (await page.locator("[data-testid=talk-stop], [data-testid=talk-busy]").count()) === 0 && await box.inputValue(), 60000);
+  check("what was said stays in the box after what was written", /^Hi team\. .*checkout button/i.test(words || ""), words);
+  check("then it can be typed in again", !(await box.evaluate((b) => b.readOnly)));
   check("and it is not sent by itself", !(await page.evaluate(() => [...document.querySelectorAll("[data-mid]")].some((m) => /checkout/i.test(m.textContent)))));
-
-  await box.fill("Keep this.");
-  await page.click("[data-testid=talk]");
-  await until(() => page.locator("[data-testid=talk-on]").count(), 5000);
-  await sleep(1500);
-  await page.getByRole("button", { name: "Stop and keep none of it" }).click();
-  await sleep(3000);
-  check("throwing it away leaves the box as it was", (await box.inputValue()) === "Keep this.", await box.inputValue());
 } finally {
   bridge?.close();
   await browser.close();

@@ -103,14 +103,28 @@
 .composer:focus-within { border-color: var(--sage); }
 /* Files held over the box: it opens up a little to take them. */
 .composerWrap[data-drop] .composer, .composer[data-drop] { border-color: var(--sage); border-style: dashed; box-shadow: 0 0 0 5px oklch(0.58 0.08 170 / 0.16); transform: scale(1.012); }
+/* The words of the box are drawn twice: the box itself, see-through, holds the caret and the selection; under it the
+   same words in the same face, wrapped the same way, carry the colour (a tag set apart as it will be in the chat). */
+.inputWrap { flex: 1; min-width: 0; display: grid; align-self: center; position: relative; }
+.inputWrap > .input, .mirror { grid-area: 1 / 1; font: inherit; font-size: 16px; line-height: 1.5; padding: 5px 0; margin: 0; border: 0;
+  white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; letter-spacing: normal; tab-size: 4; }
+.mirror { color: var(--ink); overflow: hidden; pointer-events: none; max-height: 200px; }
 .input {
   flex: 1; border: 0; outline: none; resize: none; background: transparent; color: var(--ink); font: inherit;
   font-size: 16px; line-height: 1.5; max-height: 200px; padding: 5px 0; align-self: center;
 }
+.inputWrap > .input { color: transparent; caret-color: var(--ink); scrollbar-width: none; min-width: 0; align-self: stretch; }
+.inputWrap > .input::placeholder { color: var(--muted); }
+.inputWrap > .input::-webkit-scrollbar { display: none; }
+.tagged { color: var(--sage); background: color-mix(in oklch, var(--sage) 14%, transparent); border-radius: 5px; box-shadow: 0 0 0 2px color-mix(in oklch, var(--sage) 14%, transparent); }
+/* Bringing back what they sent, as Claude Code does: which one of how many, small above the words. */
+.historyAt { position: absolute; left: 0; bottom: 100%; margin-bottom: 1px; font-size: 12px; color: var(--muted); pointer-events: none; animation: lt-rise 0.16s var(--ease-out); }
+/* While talking, the words written so far are greyed: they are still being heard. */
+.hearing .mirror { color: var(--muted); }
 .composerTools { max-width: 820px; margin: 8px auto 0; padding-left: 18px; display: flex; flex-wrap: wrap; gap: 6px 16px; }
 @media (max-width: 520px) {
   .composer { flex-wrap: wrap; }
-  .input { flex-basis: 100%; }
+  .inputWrap { flex-basis: 100%; }
   /* On its own row under the words, Send keeps to the right edge, as it does beside them on a wide screen. */
   .composer > button:last-child { margin-left: auto; }
 }

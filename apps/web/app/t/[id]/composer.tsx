@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useMemo, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { Fragment, useMemo, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from "react";
 import { firstName } from "@/lib/names";
 import { CODEX_NAMES, SLASH, slashEntry } from "@/lib/slash.mjs";
 import { continueList } from "@/lib/lists.mjs";
@@ -37,16 +37,35 @@ export function Composer({ draft, setDraft, inputRef, grow, attach, myConnection
 }) {
   // Which of their sent messages the box holds now, while it is unchanged (null: none).
   const [recall, setRecall] = useState<number | null>(null);
+  // Where the caret is: "@" and "/" open their menus for the word just before it, wherever that is in the box.
+  const [caret, setCaret] = useState<number | null>(null);
+  const at = Math.min(caret ?? draft.length, draft.length);
+  const before = draft.slice(0, at);
+  const after = draft.slice(at);
+  // A word that already carries on after the caret into a whole name is a finished tag, not one being typed.
+  const carriesOn = after.match(/^[\p{L}\p{N}]*/u)![0];
+  // Puts the chosen name in place of the word before the caret, keeping everything after it.
+  function putWord(word: RegExp, put: string) {
+    const head = before.replace(word, put);
+    const text = head + (put.endsWith(" ") && after.startsWith(" ") ? after.slice(1) : after);
+    setDraft(text);
+    setCaret(head.length);
+    requestAnimationFrame(() => { const box = inputRef.current; box?.focus(); box?.setSelectionRange(head.length, head.length); grow(); });
+  }
   const putBack = (i: number | null) => {
     const box = inputRef.current;
     const text = i === null ? "" : history[i];
-    setRecall(i); setDraft(text);
+    setRecall(i); setDraft(text); setCaret(text.length);
     requestAnimationFrame(() => { box?.setSelectionRange(text.length, text.length); grow(); });
   };
   const [slashAt, setSlashAt] = useState(0);
+  const mirrorRef = useRef<HTMLDivElement>(null);
+  // The names a tag in the box is drawn for, as it will be in the chat: the AIs and the team's people.
+  const tagWords = useMemo(() => [...AI_TAGS.filter((t) => ais.includes(t.kind)).map((t) => t.name),
+    ...members.filter((p) => p.role !== "client" && !p.test && p.id !== me.id).map((p) => firstName(p.display_name))], [ais, members, me.id]);
   // Their own AI's commands and skills, offered while a "/" and the start of a name are being typed: at the start of
   // the box or as a word of its own anywhere in it, as Claude Code's own box does for skills.
-  const slashWord = draft.match(/(?:^|\s)\/([A-Za-z0-9:_-]*)$/)?.[1];
+  const slashWord = before.match(/(?:^|\s)\/([A-Za-z0-9:_-]*)$/)?.[1];
   const slashAlone = /^\/[A-Za-z0-9:_-]*$/.test(draft);
   const slashAll = useMemo(() => {
     if (!myConnection) return [] as Command[];
@@ -69,10 +88,11 @@ export function Composer({ draft, setDraft, inputRef, grow, attach, myConnection
   const slashOwnAt = slash.findIndex((c) => slashRank(c) === 2);
   const slashIndex = Math.min(slashAt, Math.max(0, slash.length - 1));
   // "@" and the start of a name offers the team's people to ping; picking one sounds a chime for them when it is sent.
-  const atWord = slash.length ? undefined : draft.match(/(?:^|\s)@([\p{L}\p{N}]*)$/u)?.[1];
+  const atTyped = slash.length ? undefined : before.match(/(?:^|\s)@([\p{L}\p{N}]*)$/u)?.[1];
   const pingable = members.filter((p) => p.role !== "client" && !p.test && p.id !== me.id);
   // The AIs come first: tagging one means an AI answers, every time.
   const aiTags = AI_TAGS.filter((t) => ais.includes(t.kind)).map((t) => ({ id: `ai:${t.kind}`, display_name: t.name, ai: true, about: t.about }));
+  const atWord = atTyped !== undefined && carriesOn && tagWords.some((n) => n.toLowerCase() === (atTyped + carriesOn).toLowerCase()) ? undefined : atTyped;
   const atList = atWord === undefined ? [] : [
     ...aiTags.filter((t) => t.display_name.toLowerCase().startsWith(atWord.toLowerCase())),
     ...pingable.filter((p) => firstName(p.display_name).toLowerCase().startsWith(atWord.toLowerCase())
@@ -81,16 +101,14 @@ export function Composer({ draft, setDraft, inputRef, grow, attach, myConnection
   const atIndex = Math.min(slashAt, Math.max(0, atList.length - 1));
   function pickAt(p: { display_name: string; ai: boolean }) {
     setSlashAt(0);
-    setDraft((d) => d.replace(/@[\p{L}\p{N}]*$/u, `@${p.ai ? p.display_name : firstName(p.display_name)} `));
-    requestAnimationFrame(() => { grow(); inputRef.current?.focus(); });
+    putWord(/@[\p{L}\p{N}]*$/u, `@${p.ai ? p.display_name : firstName(p.display_name)} `);
   }
   function pickSlash(name: string) {
     setSlashAt(0);
     const e = slashEntry(name, runnable(name));
     // Ones that need nothing more are done at once when they are the whole message; the rest wait for what comes after.
     if (slashAlone && (e.act === "say" || (e.act === "open" && ["ai", "usage", "profile"].includes(e.where)))) { setDraft(""); doSlash(`/${name}`); return; }
-    setDraft((d) => d.replace(/\/[A-Za-z0-9:_-]*$/, `/${name} `));
-    requestAnimationFrame(() => { grow(); inputRef.current?.focus(); });
+    putWord(/\/[A-Za-z0-9:_-]*$/, `/${name} `);
   }
 
   return (
@@ -121,25 +139,31 @@ export function Composer({ draft, setDraft, inputRef, grow, attach, myConnection
         </div>
       )}
       <form className={styles.composer} data-composer onSubmit={(e) => { e.preventDefault(); send(); }}>
+        <div className={`${styles.inputWrap} ${talk?.on || talk?.busy ? styles.hearing : ""}`}>
+        {recall !== null && <span className={styles.historyAt} data-testid="history-at">History {recall + 1}/{history.length}</span>}
+        <div ref={mirrorRef} className={styles.mirror} aria-hidden data-testid="mirror">{marked(draft, tagWords)}{"\n"}</div>
         <textarea
           ref={inputRef}
           className={styles.input}
           rows={1}
           maxLength={8000}
           value={draft}
+          readOnly={talk?.on || talk?.busy}
           placeholder={`Message ${chat?.name ?? "the table"}`}
           aria-label="Message the table"
           onPaste={(e) => {
             const t = e.clipboardData.getData("text/plain");
             if (t && (t.length >= 150 || (t.match(/\n/g) || []).length >= 2)) pastedRef.current.push(t);
           }}
-          onChange={(e) => { setDraft(e.target.value); setSlashAt(0); setRecall(null); grow(); onType?.(e.target.value); }}
+          onChange={(e) => { setDraft(e.target.value); setCaret(e.target.selectionStart); setSlashAt(0); setRecall(null); grow(); onType?.(e.target.value); }}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+          onScroll={(e) => { if (mirrorRef.current) mirrorRef.current.scrollTop = e.currentTarget.scrollTop; }}
           onKeyDown={(e) => {
             // With the list of their own commands open, the arrows move through it and Enter or Tab takes one.
             if (slash.length > 0) {
               if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); return setSlashAt((slashIndex + (e.key === "ArrowDown" ? 1 : slash.length - 1)) % slash.length); }
               if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") { e.preventDefault(); return pickSlash(slash[slashIndex].name); }
-              if (e.key === "Escape") { e.preventDefault(); return setDraft((d) => d.replace(/\/[A-Za-z0-9:_-]*$/, "")); }
+              if (e.key === "Escape") { e.preventDefault(); return putWord(/\/[A-Za-z0-9:_-]*$/, ""); }
             }
             if (atList.length > 0) {
               if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); return setSlashAt((atIndex + (e.key === "ArrowDown" ? 1 : atList.length - 1)) % atList.length); }
@@ -177,9 +201,27 @@ export function Composer({ draft, setDraft, inputRef, grow, attach, myConnection
             }
           }}
         />
+        </div>
         <AttachButtons a={attach} talk={talk} />
         <button className="btn" disabled={(!draft.trim() && attach.pending.length === 0) || attach.busy || attach.recording}>Send</button>
       </form>
     </>
   );
+}
+
+// The box's words drawn again under the (see-through) box, with every finished tag set apart as it will be in the chat.
+// Only colour changes: a bolder face would take more room and the caret would no longer sit on the words.
+function marked(text: string, names: string[]) {
+  const safe = names.filter((n) => n.length > 1).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (!safe.length || !text.includes("@")) return text;
+  const tag = new RegExp(`(?<![\\p{L}\\p{N}])@(?:${safe.join("|")})(?![\\p{L}\\p{N}])`, "giu");
+  const out: ReactNode[] = [];
+  let from = 0;
+  for (const m of text.matchAll(tag)) {
+    if (m.index! > from) out.push(text.slice(from, m.index));
+    out.push(<mark key={m.index} className={styles.tagged}>{m[0]}</mark>);
+    from = m.index! + m[0].length;
+  }
+  out.push(text.slice(from));
+  return out;
 }

@@ -64,11 +64,11 @@ export function chime(force = false) {
   }
 }
 
-// A desktop notice now, if they turned notices on and Longtable is in the background.
+// A desktop notice now, if they turned notices on and Longtable is not in front (a hidden tab, or another window).
 export const noticeNow = (title: string, body: string) => notice(title, body);
 
 function notice(title: string, body: string) {
-  if (!noticesOn() || !document.hidden) return;
+  if (!noticesOn() || (!document.hidden && document.hasFocus())) return;
   try {
     const n = new Notification(title, { body, tag: "longtable", icon: "/icon.svg" });
     n.onclick = () => { window.focus(); n.close(); };

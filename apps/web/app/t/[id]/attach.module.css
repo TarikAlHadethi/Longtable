@@ -8,6 +8,17 @@
 .icon:disabled { opacity: 0.4; cursor: default; }
 .iconOn { color: var(--danger); }
 .recording { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; color: var(--ink-2); padding: 0 6px; font-variant-numeric: tabular-nums; animation: at-slide 0.22s var(--ease-out) backwards; }
+/* Talking into the box: one pill holding the wave and a stop square. Each bar stands as tall as the voice was loud a
+   moment ago, so the wave runs right to left while someone speaks and lies flat as a row of dots in silence. */
+.talkOn { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 5px 0 12px; border: 0; border-radius: 17px;
+  background: var(--hover); color: var(--ink); cursor: pointer; font: inherit; animation: at-slide 0.22s var(--ease-out) backwards; transition: background-color 0.15s ease; }
+.talkOn:hover:not(:disabled) { background: var(--line); }
+.talkOn:disabled { cursor: default; }
+.wave { display: inline-flex; align-items: center; gap: 2px; height: 18px; }
+.wave i { width: 2px; border-radius: 1px; background: currentColor; height: calc(2px + var(--l, 0) * 16px); opacity: calc(0.45 + var(--l, 0) * 0.55); transition: height 0.08s linear; }
+.talkStop { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--ink); color: var(--card); }
+.talkStop svg { width: 10px; height: 10px; }
+.talkBusy .talkStop { animation: at-pulse 1.1s ease-in-out infinite; }
 .recDot { width: 9px; height: 9px; border-radius: 50%; background: var(--danger); animation: at-pulse 1.1s ease-in-out infinite; }
 @keyframes at-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
 

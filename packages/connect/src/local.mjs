@@ -126,8 +126,9 @@ export function startBridge({ app, seats, home, log, port = 0 }) {
         try {
           const file = join(dir, "said.webm");
           writeFileSync(file, audio);
-          const { hearClip } = await import("./media.mjs");
-          return send(res, 200, { text: await hearClip(file) });
+          const { hearLines } = await import("./media.mjs");
+          const lines = await hearLines(file, Number(url.searchParams.get("from")) || 0);
+          return send(res, 200, { lines, text: lines.map((l) => l.text).join(" ").replace(/\s+/g, " ").trim() });
         } finally { rmSync(dir, { recursive: true, force: true }); }
       }
       const b = await body(req);

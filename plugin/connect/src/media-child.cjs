@@ -5,7 +5,7 @@ const { spawn } = require("node:child_process");
 const { join } = require("node:path");
 
 const RATE = 16000;
-const { ffmpeg, file, lib, model } = JSON.parse(process.argv[2] || "{}");
+const { ffmpeg, file, lib, model, from: skip = 0 } = JSON.parse(process.argv[2] || "{}");
 const say = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
 
 (async () => {
@@ -13,7 +13,7 @@ const say = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
   // The sound alone, as 16 kHz mono numbers, which is what the model hears.
   const raw = await new Promise((resolve, reject) => {
     const chunks = [];
-    const p = spawn(ffmpeg, ["-hide_banner", "-loglevel", "error", "-i", file, "-vn", "-ac", "1", "-ar", String(RATE), "-f", "f32le", "-"], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    const p = spawn(ffmpeg, ["-hide_banner", "-loglevel", "error", ...(skip > 0 ? ["-ss", String(skip)] : []), "-i", file, "-vn", "-ac", "1", "-ar", String(RATE), "-f", "f32le", "-"], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     let err = "";
     p.stdout.on("data", (d) => chunks.push(d));
     p.stderr.on("data", (d) => { err += d; });
@@ -51,7 +51,7 @@ const say = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
     stream.acceptWaveform({ samples: samples.subarray(from, to), sampleRate: RATE });
     recognizer.decode(stream);
     const text = String(recognizer.getResult(stream).text || "").trim();
-    if (text) lines.push({ start: a / RATE, end: b / RATE, text });
+    if (text) lines.push({ start: skip + a / RATE, end: skip + b / RATE, text });
   }
   say({ lines });
 })().catch((e) => { say({ error: String((e && e.message) || e).split("\n")[0].slice(0, 300) }); process.exit(1); });

@@ -73,30 +73,27 @@ const FRAMES: [number, number][][] = HOME.map((home) => {
 });
 
 export function WorkingMark({ size = 18 }: { size?: number }) {
-  const z = size / 32;
-  const seats = useRef<(HTMLSpanElement | null)[]>([]);
+  const seats = useRef<(SVGCircleElement | null)[]>([]);
   useEffect(() => {
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
     const runs = seats.current.map((el, k) => {
       if (!el || !el.animate) return null;
-      const frames = FRAMES[k].map(([offset, L]) => { const [x, y] = atLen(L); return { offset, transform: `translate(${x * z}px,${y * z}px)` }; });
+      const frames = FRAMES[k].map(([offset, L]) => { const [x, y] = atLen(L); return { offset, transform: `translate(${x}px,${y}px)` }; });
       const [x, y] = atLen(HOME[k] - PER);
-      frames.push({ offset: 1, transform: `translate(${x * z}px,${y * z}px)` });
+      frames.push({ offset: 1, transform: `translate(${x}px,${y}px)` });
       return el.animate(frames, { duration: LOOP, iterations: Infinity });
     });
     return () => runs.forEach((r) => r?.cancel());
-  }, [z]);
-  const W = 32 * z, H = 20 * z, d = 4 * z;
+  }, []);
+  // Drawn in the design's own 32 by 20 units and scaled as one picture: placed one by one in the page, each seat and the
+  // table were rounded to the screen's pixels on their own, so the seats above sat a pixel closer than those below.
   return (
-    <span style={{ position: "relative", display: "inline-block", width: W, height: H, flex: "none" }} data-testid="working-mark">
-      <span style={{ position: "absolute", left: W / 2 - 10 * z, top: H / 2 - 4 * z, width: 20 * z, height: 8 * z, borderRadius: 4 * z, background: "var(--table)" }} />
+    <svg width={size} height={(size * 20) / 32} viewBox="0 0 32 20" aria-hidden="true" focusable="false" style={{ display: "inline-block", flex: "none", overflow: "visible" }} data-testid="working-mark">
+      <rect x={6} y={6} width={20} height={8} rx={4} fill="var(--table)" />
       {SEAT_COLOURS.map((c, k) => {
         const [x, y] = atLen(HOME[k]);
-        return (
-          <span key={k} ref={(el) => { seats.current[k] = el; }}
-            style={{ position: "absolute", left: W / 2 - d / 2, top: H / 2 - d / 2, width: d, height: d, borderRadius: "50%", background: c, transform: `translate(${x * z}px,${y * z}px)`, willChange: "transform" }} />
-        );
+        return <circle key={k} ref={(el) => { seats.current[k] = el; }} cx={16} cy={10} r={2} fill={c} style={{ transform: `translate(${x}px,${y}px)`, willChange: "transform" }} />;
       })}
-    </span>
+    </svg>
   );
 }

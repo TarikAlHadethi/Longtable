@@ -162,18 +162,17 @@ const Stop = () => (
 export function AttachButtons({ a, disabled, talk }: { a: Attach; disabled?: boolean; talk?: Dictate }) {
   const input = useRef<HTMLInputElement>(null);
   const clock = `${Math.floor(a.seconds / 60)}:${String(a.seconds % 60).padStart(2, "0")}`;
-  const talkClock = `${Math.floor((talk?.seconds ?? 0) / 60)}:${String((talk?.seconds ?? 0) % 60).padStart(2, "0")}`;
   return (
     <div className={s.buttons}>
       <input ref={input} type="file" multiple hidden data-testid="attach-input" onChange={(e) => { a.add(e.target.files); e.target.value = ""; }} />
-      {talk?.on ? (
-        <>
-          <span className={s.recording} role="status" data-testid="talk-on"><i className={s.recDot} />{talk.mode === "local" ? talkClock : "Listening"}</span>
-          <button type="button" className={s.icon} onClick={() => talk.stop(false)} aria-label="Stop and keep none of it" title="Throw away"><Cross /></button>
-          <button type="button" className={`${s.icon} ${s.iconOn}`} onClick={() => talk.stop(true)} aria-label="Stop and write it in the box" title="Done" data-testid="talk-stop"><Stop /></button>
-        </>
-      ) : talk?.busy ? (
-        <span className={s.recording} role="status" data-testid="talk-busy">Writing it out</span>
+      {talk?.on || talk?.busy ? (
+        // Talking: one button, with the wave beside it while it listens, as in Claude's own app. Pressed, it stops, and
+        // the last words settle into the box.
+        <button type="button" className={`${s.talkOn} ${talk.busy ? s.talkBusy : ""}`} onClick={talk.stop} disabled={talk.busy}
+          aria-label={talk.busy ? "Writing out the last words" : "Stop talking"} title={talk.busy ? "Writing out the last words" : "Stop"} data-testid={talk.busy ? "talk-busy" : "talk-stop"}>
+          <span className={s.wave} aria-hidden>{talk.levels.map((l, i) => <i key={i} style={{ "--l": talk.busy ? 0 : l } as React.CSSProperties} />)}</span>
+          <span className={s.talkStop} aria-hidden><Stop /></span>
+        </button>
       ) : a.recording ? (
         <>
           <span className={s.recording} role="status"><i className={s.recDot} />{clock}</span>

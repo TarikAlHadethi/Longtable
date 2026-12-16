@@ -22,6 +22,8 @@ try {
 
   await box.press("ArrowUp");
   check("Up in an empty box brings back the last message sent", (await value()) === "third one", await value());
+  // As Claude Code's box says it: which one of how many.
+  check("it says which one of how many", (await p.locator("[data-testid=history-at]").textContent().catch(() => "")) === "History 3/3");
   const caret = await box.evaluate((t) => t.selectionStart === t.value.length);
   check("the caret sits at its end", caret);
   await box.press("ArrowUp");

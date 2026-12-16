@@ -196,15 +196,21 @@ async function make(file, out) {
 // What is said in a short recording, as plain words: the person talking into their own message box (16 Dec 2026). The
 // same speech model as for recordings in a chat, on this computer, so their voice never leaves it.
 export async function hearClip(file) {
+  return (await hearLines(file)).map((l) => l.text).join(" ").replace(/\s+/g, " ").trim();
+}
+
+// What is said in a recording from `from` seconds in, a stretch at a time: [{ start, end, text }], times from the start
+// of the whole recording. Talking into the box asks again every couple of seconds for what is not yet settled.
+export async function hearLines(file, from = 0) {
   const ffmpeg = await ffmpegPath();
   const speech = await speechReady();
   const env = { ...process.env };
   const key = process.platform === "darwin" ? "DYLD_LIBRARY_PATH" : process.platform === "linux" ? "LD_LIBRARY_PATH" : null;
   if (key) env[key] = [speech.native, env[key]].filter(Boolean).join(":");
-  const r = await runIt(process.execPath, [CHILD, JSON.stringify({ ffmpeg, file, ...speech })], { env, timeoutMs: 3 * 60 * 1000 });
+  const r = await runIt(process.execPath, [CHILD, JSON.stringify({ ffmpeg, file, from: Math.max(0, Number(from) || 0), ...speech })], { env, timeoutMs: 3 * 60 * 1000 });
   const said = JSON.parse(r.out.trim().split("\n").pop() || "null");
   if (r.code !== 0 || !said || !Array.isArray(said.lines)) throw new Error((said && said.error) || r.err.trim().split("\n").pop() || "the speech model stopped");
-  return said.lines.map((l) => l.text).join(" ").replace(/\s+/g, " ").trim();
+  return said.lines;
 }
 
 const working = new Map();

@@ -319,17 +319,24 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
     const where = chatById.get(m.chat_id)?.name ?? "a chat";
     setMentions((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev.slice(-30), { id: m.id, who: firstName(who), chat: where }]));
   };
-  // Their own AI finishing something that took over a minute, while they are not looking at that chat: as Claude's own
-  // app does, a sound and (with the tab away) a desktop notice, so they can turn to something else while it works.
+  // Their own AI finishing something while they are not looking at it (another chat, another window, the tab away or
+  // minimized): as Claude's own app does, a sound and a desktop notice, so they can turn to something else while it
+  // works. Read from the jobs however they arrived (a live push, or the catch-up after a quiet connection), so a
+  // background tab whose live connection slept still hears it.
   const [finished, setFinished] = useState<{ id: string; chat: string }[]>([]);
-  const finishedRef = useRef<(j: Job) => void>(() => {});
-  finishedRef.current = (j: Job) => {
-    if (j.status !== "done" || j.member_id !== me.id || !["answer", "look", "work", "combine"].includes(j.kind) || !j.started_at) return;
-    if (Date.now() - Date.parse(j.started_at) < 60_000) return;
-    if (!document.hidden && j.chat_id === chatIdRef.current && viewRef.current === "chat") return;
-    const where = chatById.get(j.chat_id ?? "")?.name ?? "a chat";
-    setFinished((prev) => (prev.some((x) => x.id === j.id) ? prev : [...prev.slice(-30), { id: j.id, chat: where }]));
-  };
+  const jobWas = useRef<Map<string, string> | null>(null);
+  const openedAt = useRef(Date.now());
+  useEffect(() => {
+    const was = jobWas.current;
+    jobWas.current = new Map(jobs.map((j) => [j.id, j.status]));
+    if (!was) return;
+    const away = document.hidden || !document.hasFocus() || viewRef.current !== "chat";
+    const done = jobs.filter((j) => j.status === "done" && j.member_id === me.id && ["answer", "look", "work", "combine"].includes(j.kind)
+      && was.get(j.id) !== "done" && (was.has(j.id) || Date.parse(j.created_at) > openedAt.current)
+      && (away || j.chat_id !== chatIdRef.current));
+    if (done.length) setFinished((prev) => [...prev, ...done.filter((j) => !prev.some((x) => x.id === j.id))
+      .map((j) => ({ id: j.id, chat: chats.find((c) => c.id === j.chat_id)?.name ?? "a chat" }))].slice(-30));
+  }, [jobs, me.id, chats]);
   // Everything that needs this person makes a sound when it is new: their AI asking, being named, a client writing,
   // someone asking to join, their AI done with something long.
   const needs = useMemo<Need[]>(() => [
@@ -396,10 +403,13 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
   readUnreadRef.current = readUnread;
   const unset = chat?.set_up === false;
   const myConnection = connections.find((c) => !c.revoked_at && c.member_id === me.id);
-  // What this person wrote in the open chat, oldest first, for the up arrow (messages with files are left out: their
-  // words may be only the files' names).
-  const sentHere = useMemo(() => messages.filter((m) => m.chat_id === chat?.id && m.member_id === me.id && !m.by_ai && (m.kind ?? "chat") === "chat"
-    && !m.meta?.files?.length && m.body.trim()).sort((a, b) => a.created_at.localeCompare(b.created_at)).slice(-50).map((m) => m.body), [messages, chat?.id, me.id]);
+  // What this person wrote at this table, in any chat, oldest first, for the up arrow, as Claude Code keeps a project's
+  // history (messages with files are left out: their words may be only the files' names; a repeat counts once).
+  const sentHere = useMemo(() => {
+    const said = messages.filter((m) => m.member_id === me.id && !m.by_ai && (m.kind ?? "chat") === "chat" && !m.meta?.files?.length && m.body.trim())
+      .sort((a, b) => a.created_at.localeCompare(b.created_at)).map((m) => m.body);
+    return said.filter((b, i) => b !== said[i + 1]).slice(-100);
+  }, [messages, me.id]);
   // Their own computer's terminal (computer.tsx): only while their AI runs as their full Claude Code, which
   // can already run commands there with their approval.
   const canComputer = self.role !== "client" && myConnection?.kind === "claude" && !!myConnection.full_claude;
@@ -604,7 +614,6 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
           : [...prev, { ...fresh, ...access }]));
       } else if (name === "jobs") {
         const j = record as unknown as Job;
-        finishedRef.current(j);
         setJobs((prev) => [...prev.filter((x) => x.id !== j.id), j]);
       } else if (name === "sandboxes") {
         const b = record as unknown as SandboxRow;
