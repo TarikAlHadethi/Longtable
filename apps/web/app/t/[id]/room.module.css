@@ -362,6 +362,20 @@
 .mePencil { color: var(--faint); display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; transition: color 0.12s ease, transform 0.15s var(--ease-out); }
 .meHead:hover .mePencil { color: var(--ink); transform: scale(1.1); }
 .meMenu > .meItem:first-of-type { margin-top: 4px; }
+/* Search in the open chat: the button in the top bar, and the card under it (the menus' own card). */
+.searchAt { position: relative; }
+.searchButton { display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 10px; background: none; color: var(--muted); cursor: pointer; transition: background-color 0.15s ease, color 0.15s ease, transform 0.12s var(--ease-out); }
+.searchButton:hover { background: var(--hover); color: var(--ink); }
+.searchButton:active { transform: scale(0.92); }
+.searchCard { width: min(440px, calc(100vw - 32px)); padding: 10px; gap: 6px; }
+.searchList { display: flex; flex-direction: column; gap: 2px; max-height: min(60vh, 520px); overflow-y: auto; }
+.searchHit { display: flex; flex-direction: column; gap: 3px; width: 100%; text-align: left; border: 0; background: none; font: inherit; color: var(--ink); padding: 8px 10px; border-radius: 9px; cursor: pointer; }
+.searchOn { background: var(--hover); }
+.searchWho { font-size: 13px; color: var(--muted); }
+.searchWho b { color: var(--ink); font-weight: 560; margin-right: 4px; }
+.searchWords { font-size: 14.5px; line-height: 1.45; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.searchWords mark { background: color-mix(in oklch, var(--sage) 22%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+.searchNone { font-size: 14px; color: var(--muted); padding: 8px 10px; }
 .meFace { width: 40px; height: 40px; border-radius: 50%; color: white; font-size: 17px; font-weight: 560; display: inline-flex; align-items: center; justify-content: center; }
 .meName { font-size: 16px; font-weight: 560; }
 .meRole { font-size: 13px; color: var(--muted); }

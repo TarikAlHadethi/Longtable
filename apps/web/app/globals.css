@@ -230,6 +230,9 @@ button { font: inherit; }
 .table-wrap th, .table-wrap td { text-align: left; vertical-align: top; padding: 6px 14px 6px 0; border-bottom: 1px solid var(--line); }
 .table-wrap th { font-weight: 600; border-bottom-color: var(--line-strong); }
 .table-wrap tr:last-child td { border-bottom: 0; }
+/* A message found by search, lit for a moment once it is brought into view. */
+[data-found] { animation: lt-found 2.4s ease-out; border-radius: 12px; }
+@keyframes lt-found { 0%, 35% { background: color-mix(in oklch, var(--sage) 16%, transparent); } 100% { background: transparent; } }
 /* A ping (@ and a teammate's name) stands out in a message. */
 .ping { font-weight: 600; color: var(--sage); background: color-mix(in oklch, var(--sage) 14%, transparent); border-radius: 5px; padding: 0 3px; }
 

@@ -47,7 +47,8 @@ import { BackRoom, useBackRoom, useThinking } from "./back-room";
 import { useLocal } from "./computer";
 import { useDictate } from "./dictate";
 import { ComputerWindows, type ComputerApi, type Pane } from "./computer-windows";
-import { SidebarIcon, TerminalIcon } from "@/components/icons";
+import { SearchIcon, SidebarIcon, TerminalIcon } from "@/components/icons";
+import { ChatSearch } from "./chat-search";
 import styles from "./room.module.css";
 import { firstName } from "@/lib/names";
 import { formatAgo } from "@/lib/time";
@@ -855,6 +856,40 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
     setDrawerOpen(false);
   }
 
+  // Search in the open chat: Ctrl+F (Cmd+F) opens it while a chat is in front, as in Slack or Discord; a match picked is
+  // read in if it is older than what is on screen, brought into view and lit for a moment.
+  const [searching, setSearching] = useState(false);
+  useEffect(() => {
+    const keys = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f" && viewRef.current === "chat") { e.preventDefault(); setSearching(true); }
+    };
+    window.addEventListener("keydown", keys);
+    return () => window.removeEventListener("keydown", keys);
+  }, []);
+  useEffect(() => { setSearching(false); }, [chat?.id, view]);
+  async function showFound(m: Message) {
+    setSearching(false);
+    if (!messages.some((x) => x.id === m.id)) {
+      const oldest = messages.filter((x) => x.chat_id === m.chat_id).map((x) => x.created_at).sort()[0] ?? new Date().toISOString();
+      const { data, error } = await supabase.from("messages").select(MESSAGE_COLUMNS).eq("chat_id", m.chat_id)
+        .gte("created_at", m.created_at).lt("created_at", oldest).order("created_at").limit(1000);
+      if (error) console.warn("[search] the messages around it could not be read:", error.code);
+      const older = (data as Message[] | null) ?? [m];
+      setMessages((prev) => { const have = new Set(prev.map((x) => x.id)); return [...older.filter((x) => !have.has(x.id)), ...prev].sort(byTime); });
+    }
+    atBottom.current = false;
+    for (let i = 0; i < 20; i++) {
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+      const row = document.querySelector<HTMLElement>(`[data-mid='${m.id}']`);
+      if (!row) continue;
+      row.scrollIntoView({ block: "center" });
+      row.removeAttribute("data-found");
+      void row.offsetWidth;
+      row.setAttribute("data-found", "");
+      setTimeout(() => row.removeAttribute("data-found"), 2400);
+      return;
+    }
+  }
   function openChat(id: string) {
     setView("chat");
     setChatId(id);
@@ -1279,6 +1314,12 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
           ))}
         </div>
         {/* One plain way to the client's side, there whenever a client is at the table. */}
+        {view === "chat" && chat && (
+          <div className={styles.searchAt}>
+            <button type="button" className={styles.searchButton} onClick={() => setSearching((v) => !v)} aria-label={`Search #${chat.name}`} title="Search (Ctrl+F)" data-testid="search-button"><SearchIcon size={18} /></button>
+            {searching && <ChatSearch supabase={supabase} chatId={chat.id} chatName={chat.name} members={members} onPick={showFound} onClose={() => setSearching(false)} />}
+          </div>
+        )}
         {(clients.length > 0 || self.role === "owner") && <button className={`btn btn-quiet ${styles.clientSide}`} onClick={() => go("client", `${base}?side=client`)} data-testid="client-portal">Client side</button>}
         {!noSide && <button className={`btn btn-quiet ${styles.rightToggle}`} onClick={() => { setRightOpen(!rightOpen); setDrawerOpen(false); }}>
           {view === "table" ? "Usage" : "Work"}
