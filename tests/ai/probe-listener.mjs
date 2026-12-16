@@ -7,7 +7,7 @@ import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { ask, findClaude } from "../../packages/connect/src/claude.mjs";
-import { KINDS, listenPrompt, listenSchema, listenSystem } from "../../packages/connect/src/prompts.mjs";
+import { decideListen } from "../../packages/connect/src/prompts.mjs";
 
 const empty = join(homedir(), ".longtable", "empty");
 mkdirSync(empty, { recursive: true });
@@ -80,14 +80,19 @@ const cases = [
   ["work", { ...base, people: solo, question: "make the book button green on the booking page" }],
   ["work", { ...base, people: solo, history: [{ name: "Maya", by_ai: true, body: "I can move the search box above the list if you want." }], question: "yes do it" }],
 ];
-let bad = 0;
+let bad = 0, slowOnes = 0;
+const times = [];
 for (let round = 0; round < 2; round++) {
   for (const [want, job] of cases) {
-    const r = await ask({ claude: findClaude(), cwd: empty, prompt: listenPrompt(job), system: listenSystem(job), schema: listenSchema(job), tools: "", model: process.env.LISTEN_MODEL || "haiku", timeoutMs: 60000 });
-    const s = r.structured_output;
+    const t0 = Date.now();
+    const { s, slow } = await decideListen(ask, { claude: findClaude(), cwd: empty, model: process.env.LISTEN_MODEL || "haiku", timeoutMs: 60000 }, job);
+    times.push(Date.now() - t0);
+    if (slow) slowOnes++;
     if (!want.split("|").includes(s.act)) { bad++; console.log(`WRONG [${want}] "${job.question}" -> ${s.act}: ${s.reply}`); }
     else if (s.act === "reply") console.log(`ok reply "${job.question}" -> ${s.reply}`);
   }
 }
+times.sort((a, b) => a - b);
+console.log(`decided in ${times[times.length >> 1]} ms (median), ${times[Math.floor(times.length * 0.9)]} ms (90%), ${slowOnes} needed the slower way`);
 console.log(`${cases.length * 2 - bad} of ${cases.length * 2} right`);
 process.exit(bad ? 1 : 0);

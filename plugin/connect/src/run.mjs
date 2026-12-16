@@ -29,7 +29,7 @@ import { bridgeKey, forkBridge } from "./local.mjs";
 import { fileURLToPath } from "node:url";
 import { cut, hideSecrets, home, loadSecret, log, readConfig, trip, writeWhole } from "./store.mjs";
 import { forgetDevice, isLinked, syncDevice } from "./device.mjs";
-import { CLIENT_LOOK_SYSTEM, attachAgain, claimsAttached, DOING, FOLDER_DOING, FOLDER_READING, FULL_DOING, FULL_READING, KINDS, NL, PLANNING, TALK_ROOM, buildPrompt, clientLookPrompt, clientPrompt, clientSchema, listenPrompt, listenSchema, listenSystem, notesPrompt, notesSystem, sandboxPrompt, sandboxSystem, stamped, systemFor, withPasted, yours } from "./prompts.mjs";
+import { CLIENT_LOOK_SYSTEM, attachAgain, claimsAttached, DOING, FOLDER_DOING, FOLDER_READING, FULL_DOING, FULL_READING, KINDS, NL, PLANNING, TALK_ROOM, buildPrompt, clientLookPrompt, decideListen, clientPrompt, clientSchema, listenPrompt, listenSchema, listenSystem, notesPrompt, notesSystem, sandboxPrompt, sandboxSystem, stamped, systemFor, withPasted, yours } from "./prompts.mjs";
 import { SESSION_KINDS, YOURS, cleanSources, folderBusy, folderSessions, forgetRemembers, handoutPlace, mind, remember, remembers, remembersRoot, sessionOnDisk, sessionsGrew } from "./context.mjs";
 import { sandboxRefusal } from "./copy-guard.mjs";
 import { keepToBudget, leftovers, storageReport } from "./storage.mjs";
@@ -403,10 +403,11 @@ async function workListen(rpc, seat, engines, job) {
   } else {
     const empty = join(home, "empty");
     mkdirSync(empty, { recursive: true });
-    const result = await ask({ claude: engines.claude, cwd: empty, prompt: listenPrompt(job), system: listenSystem(job), schema, tools: "", model: process.env.LONGTABLE_LISTEN_MODEL || "haiku", timeoutMs: 60 * 1000 });
+    const { result, s: decided, slow } = await decideListen(ask, { claude: engines.claude, cwd: empty, model: process.env.LONGTABLE_LISTEN_MODEL || "haiku", timeoutMs: 60 * 1000 }, job);
     if (result.init) heardFromClaude(result.init);
     if (result.is_error) throw new Error(result.result || "Claude Code reported an error");
-    s = result.structured_output;
+    if (slow) log(`listen job ${job.job_id}: its answer was not plain JSON, asked again the enforced way`);
+    s = decided;
     model = Object.keys(result.modelUsage || {})[0] || "haiku";
     usage = { input: result.usage?.input_tokens, output: result.usage?.output_tokens, cache_read: result.usage?.cache_read_input_tokens, cache_write: result.usage?.cache_creation_input_tokens,
       turns: result.num_turns, model_ms: result.duration_ms, wall_ms: result.wall_ms, cost_usd_equivalent: result.total_cost_usd };

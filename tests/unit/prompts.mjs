@@ -12,7 +12,7 @@ process.env.LONGTABLE_HOME = join(scratch, "home");
 mkdirSync(process.env.LONGTABLE_HOME, { recursive: true });
 // What a person's Claude keeps is read from here, never from the real ~/.claude of whoever runs this.
 process.env.LONGTABLE_CLAUDE_HOME = join(scratch, "claude");
-const { buildPrompt, systemFor, listenPrompt, listenSchema, listenSystem, talkingToAi, talkFacts, namesAnAi, claimsAttached, attachAgain, notesPrompt, notesSystem, sandboxPrompt, sandboxSystem, KINDS } = await import("../../packages/connect/src/prompts.mjs");
+const { buildPrompt, systemFor, listenPrompt, listenSchema, listenSystem, talkingToAi, talkFacts, readListen, namesAnAi, claimsAttached, attachAgain, notesPrompt, notesSystem, sandboxPrompt, sandboxSystem, KINDS } = await import("../../packages/connect/src/prompts.mjs");
 const { forgetRemembers, mind, remember, remembers, cleanSources } = await import("../../packages/connect/src/context.mjs");
 const { lockedRules, webRules } = await import("../../packages/connect/src/claude.mjs");
 const { linkedSites } = await import("../../packages/connect/src/extras.mjs");
@@ -163,6 +163,11 @@ try {
   const quiet = [{ name: "Faisal", body: "anything for me?", created_at: old }, { name: "Tariq", by_ai: true, body: "No.", created_at: old }];
   const facts = talkFacts({ asker: "Tariq", people, history: [...quiet, { name: "Faisal", body: "heading in", created_at: new Date(Date.now() - 3 * 3600000).toISOString() }] });
   check("the listener is told when each other person last wrote, away or not", /Faisal last wrote here 3 hours ago/.test(facts) && /Daniel Chedid has not written in what you see/.test(facts) && !/Tariq last/.test(facts), facts);
+  const j = { asker: "Tariq", question: "hi", history: [] };
+  check("the listener's plain JSON is read only when it holds an allowed choice, else asked again", readListen('{"act":"look","reply":"","title":"","task":""}', j)?.act === "look"
+    && readListen('Sure: {"act":"silent"}', j)?.act === "silent" && readListen('{"act":"maybe"}', j) === null && readListen("look", j) === null && readListen('{"act":"reply","reply":5}', j) === null
+    && readListen('{"act":"silent"}', { ...j, question: "@Claude hi" }) === null && readListen('{"act":"silent","reply":"Hi Tariq"}', j)?.act === "reply" && readListen('{"act":"silent","reply":"You are talking to me"}', { ...j, history: [{ name: "Tariq", body: "go" }, { name: "Tariq", by_ai: true, body: "Done." }] })?.act === "look"
+    && /Answer with one JSON object/.test(listenPrompt({ ...j, people: [] })));
   const tagged = (question) => namesAnAi({ question });
   // 14 Dec 2026: "the PDF I attached is the current version" with nothing on the answer.
   const claims = ["the PDF I attached is the current version", "I've attached the cheat sheet", "The PDF is attached.", "Here's the PDF:", "here is the file", "Attached is the new version", "see the attached sheet", "I put the PDF on this answer"];
