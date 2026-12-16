@@ -317,8 +317,19 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
     const where = chatById.get(m.chat_id)?.name ?? "a chat";
     setMentions((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev.slice(-30), { id: m.id, who: firstName(who), chat: where }]));
   };
+  // Their own AI finishing something that took over a minute, while they are not looking at that chat: as Claude's own
+  // app does, a sound and (with the tab away) a desktop notice, so they can turn to something else while it works.
+  const [finished, setFinished] = useState<{ id: string; chat: string }[]>([]);
+  const finishedRef = useRef<(j: Job) => void>(() => {});
+  finishedRef.current = (j: Job) => {
+    if (j.status !== "done" || j.member_id !== me.id || !["answer", "look", "work", "combine"].includes(j.kind) || !j.started_at) return;
+    if (Date.now() - Date.parse(j.started_at) < 60_000) return;
+    if (!document.hidden && j.chat_id === chatIdRef.current && viewRef.current === "chat") return;
+    const where = chatById.get(j.chat_id ?? "")?.name ?? "a chat";
+    setFinished((prev) => (prev.some((x) => x.id === j.id) ? prev : [...prev.slice(-30), { id: j.id, chat: where }]));
+  };
   // Everything that needs this person makes a sound when it is new: their AI asking, being named, a client writing,
-  // someone asking to join.
+  // someone asking to join, their AI done with something long.
   const needs = useMemo<Need[]>(() => [
     ...approvals.map((a) => ({ key: `a:${a.id}`, title: "Your AI is asking", body: a.kind === "question" ? "Your AI has a question for you." : "Your AI wants your OK to go on." })),
     ...mentions.map((x) => ({ key: `m:${x.id}`, title: `${x.who} needs you`, body: `${x.who} named you in #${x.chat}.` })),
@@ -327,7 +338,8 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
       return { key: `w:${w.client}:${w.at}`, title: "A client wrote", body: `${who ? (who.test ? who.display_name : firstName(who.display_name)) : "A client"} wrote to the table.` };
     }),
     ...joins.map((j) => ({ key: `j:${j.id}`, title: "Someone is asking to join", body: `${firstName(j.name)} is asking to join.` })),
-  ], [approvals, mentions, wrote, joins, byId]);
+    ...finished.map((f) => ({ key: `f:${f.id}`, title: "Your AI is done", body: `Your AI finished in #${f.chat}.` })),
+  ], [approvals, mentions, wrote, joins, byId, finished]);
   useNeeds(needs);
   const [settingsFocus, setSettingsFocus] = useState<string | null>(null);
   const openSettings = (tab?: "general" | "people" | "clients", focus: string | null = null) => {
@@ -579,6 +591,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
           : [...prev, { ...fresh, ...access }]));
       } else if (name === "jobs") {
         const j = record as unknown as Job;
+        finishedRef.current(j);
         setJobs((prev) => [...prev.filter((x) => x.id !== j.id), j]);
       } else if (name === "sandboxes") {
         const b = record as unknown as SandboxRow;
