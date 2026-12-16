@@ -165,15 +165,7 @@ export function AttachButtons({ a, disabled, talk }: { a: Attach; disabled?: boo
   return (
     <div className={s.buttons}>
       <input ref={input} type="file" multiple hidden data-testid="attach-input" onChange={(e) => { a.add(e.target.files); e.target.value = ""; }} />
-      {talk?.on || talk?.busy ? (
-        // Talking: one button, with the wave beside it while it listens, as in Claude's own app. Pressed, it stops, and
-        // the last words settle into the box.
-        <button type="button" className={`${s.talkOn} ${talk.busy ? s.talkBusy : ""}`} onClick={talk.stop} disabled={talk.busy}
-          aria-label={talk.busy ? "Writing out the last words" : "Stop talking"} title={talk.busy ? "Writing out the last words" : "Stop"} data-testid={talk.busy ? "talk-busy" : "talk-stop"}>
-          <span className={s.wave} aria-hidden>{talk.levels.map((l, i) => <i key={i} style={{ "--l": talk.busy ? 0 : l } as React.CSSProperties} />)}</span>
-          <span className={s.talkStop} aria-hidden><Stop /></span>
-        </button>
-      ) : a.recording ? (
+      {a.recording ? (
         <>
           <span className={s.recording} role="status"><i className={s.recDot} />{clock}</span>
           <button type="button" className={s.icon} onClick={() => a.stopRecording(false)} aria-label="Throw the recording away" title="Throw away"><Cross /></button>
@@ -183,7 +175,14 @@ export function AttachButtons({ a, disabled, talk }: { a: Attach; disabled?: boo
         <>
           <button type="button" className={s.icon} disabled={disabled} onClick={() => input.current?.click()} aria-label="Attach a picture, a file or a video" title="Attach" data-testid="attach-button"><Clip /></button>
           {talk?.mode
-            ? <button type="button" className={s.icon} disabled={disabled} onClick={talk.start} aria-label="Talk to write" title="Talk to write" data-testid="talk"><Mic /></button>
+            // Talking: the same button, lit, with a small wave over it while it listens, as in Claude's own app. Pressed
+            // again, it stops and the last words settle into the box.
+            ? <span className={s.talkAt}>
+                {(talk.on || talk.busy) && <span className={s.wave} aria-hidden data-testid="talk-wave">{talk.levels.map((l, i) => <i key={i} style={{ "--l": talk.busy ? 0 : l } as React.CSSProperties} />)}</span>}
+                <button type="button" className={`${s.icon} ${talk.on || talk.busy ? s.talkOn : ""} ${talk.busy ? s.talkBusy : ""}`} disabled={disabled || talk.busy}
+                  onClick={talk.on ? talk.stop : talk.start} aria-pressed={talk.on} aria-label={talk.on ? "Stop talking" : talk.busy ? "Writing out the last words" : "Talk to write"}
+                  title={talk.on ? "Stop" : "Talk to write"} data-testid={talk.on ? "talk-stop" : talk.busy ? "talk-busy" : "talk"}><Mic /></button>
+              </span>
             : <button type="button" className={s.icon} disabled={disabled} onClick={a.startRecording} aria-label="Record a voice note" title="Record a voice note" data-testid="attach-record"><Mic /></button>}
         </>
       )}

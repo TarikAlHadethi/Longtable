@@ -200,17 +200,54 @@ export async function hearClip(file) {
 }
 
 // What is said in a recording from `from` seconds in, a stretch at a time: [{ start, end, text }], times from the start
-// of the whole recording. Talking into the box asks again every couple of seconds for what is not yet settled.
+// of the whole recording. Talking into the box asks about once a second for what is not yet settled, so the speech
+// model stays loaded in one process of its own between asks, and goes after three quiet minutes.
+let hearer = null;
 export async function hearLines(file, from = 0) {
-  const ffmpeg = await ffmpegPath();
-  const speech = await speechReady();
-  const env = { ...process.env };
-  const key = process.platform === "darwin" ? "DYLD_LIBRARY_PATH" : process.platform === "linux" ? "LD_LIBRARY_PATH" : null;
-  if (key) env[key] = [speech.native, env[key]].filter(Boolean).join(":");
-  const r = await runIt(process.execPath, [CHILD, JSON.stringify({ ffmpeg, file, from: Math.max(0, Number(from) || 0), ...speech })], { env, timeoutMs: 3 * 60 * 1000 });
-  const said = JSON.parse(r.out.trim().split("\n").pop() || "null");
-  if (r.code !== 0 || !said || !Array.isArray(said.lines)) throw new Error((said && said.error) || r.err.trim().split("\n").pop() || "the speech model stopped");
-  return said.lines;
+  if (!hearer) {
+    const ffmpeg = await ffmpegPath();
+    const speech = await speechReady();
+    const env = { ...process.env };
+    const key = process.platform === "darwin" ? "DYLD_LIBRARY_PATH" : process.platform === "linux" ? "LD_LIBRARY_PATH" : null;
+    if (key) env[key] = [speech.native, env[key]].filter(Boolean).join(":");
+    if (!hearer) {
+      const child = spawn(process.execPath, [CHILD, JSON.stringify({ ffmpeg, serve: true, ...speech })], { env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+      const h = { child, waiting: new Map(), next: 1, idle: null, err: "" };
+      let buf = "";
+      child.stdout.on("data", (d) => {
+        buf += d;
+        let at;
+        while ((at = buf.indexOf("\n")) >= 0) {
+          const line = buf.slice(0, at); buf = buf.slice(at + 1);
+          let said; try { said = JSON.parse(line); } catch { continue; }
+          const w = h.waiting.get(said.id);
+          if (!w) continue;
+          h.waiting.delete(said.id);
+          if (Array.isArray(said.lines)) w.ok(said.lines); else w.no(new Error(said.error || "the speech model stopped"));
+        }
+      });
+      child.stderr.on("data", (d) => { h.err = (h.err + d).slice(-2000); });
+      const gone = () => {
+        if (hearer === h) hearer = null;
+        clearTimeout(h.idle);
+        for (const w of h.waiting.values()) w.no(new Error(h.err.trim().split("\n").pop() || "the speech model stopped"));
+        h.waiting.clear();
+      };
+      child.on("exit", gone);
+      child.on("error", gone);
+      child.stdin.on("error", () => {});
+      hearer = h;
+    }
+  }
+  const h = hearer;
+  clearTimeout(h.idle);
+  h.idle = setTimeout(() => { if (!h.waiting.size) h.child.kill(); }, 3 * 60 * 1000);
+  const id = h.next++;
+  return new Promise((ok, no) => {
+    const timer = setTimeout(() => { h.waiting.delete(id); no(new Error("the speech model took too long")); }, 60 * 1000);
+    h.waiting.set(id, { ok: (v) => { clearTimeout(timer); ok(v); }, no: (e) => { clearTimeout(timer); no(e); } });
+    h.child.stdin.write(`${JSON.stringify({ id, file, from: Math.max(0, Number(from) || 0) })}\n`);
+  });
 }
 
 const working = new Map();

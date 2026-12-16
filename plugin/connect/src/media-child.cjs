@@ -5,11 +5,28 @@ const { spawn } = require("node:child_process");
 const { join } = require("node:path");
 
 const RATE = 16000;
-const { ffmpeg, file, lib, model, from: skip = 0 } = JSON.parse(process.argv[2] || "{}");
+const args = JSON.parse(process.argv[2] || "{}");
+const { ffmpeg, lib, model } = args;
 const say = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
+// Whisper writes words of its own into silence and noise, always in brackets: "(mimicking)", "[BLANK_AUDIO]", "(music)".
+const clean = (t) => String(t || "").replace(/\([^)]*\)|\[[^\]]*\]|\*[^*]*\*/g, " ").replace(/\s+/g, " ").trim();
 
-(async () => {
-  const so = require(lib);
+let so, recognizer;
+function load() {
+  if (recognizer) return;
+  so = require(lib);
+  recognizer = new so.OfflineRecognizer({
+    featConfig: { sampleRate: RATE, featureDim: 80 },
+    modelConfig: {
+      whisper: { encoder: join(model, "base-encoder.int8.onnx"), decoder: join(model, "base-decoder.int8.onnx"), language: "", task: "transcribe" },
+      tokens: join(model, "base-tokens.txt"), numThreads: 2, provider: "cpu", debug: 0,
+    },
+  });
+}
+
+// The words said in `file` from `skip` seconds in, a stretch at a time, times from the start of the whole file.
+async function hear(file, skip) {
+  load();
   // The sound alone, as 16 kHz mono numbers, which is what the model hears.
   const raw = await new Promise((resolve, reject) => {
     const chunks = [];
@@ -21,13 +38,6 @@ const say = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
     p.on("close", (code) => (code === 0 ? resolve(Buffer.concat(chunks)) : reject(new Error(`ffmpeg could not read its sound: ${err.trim().split("\n").pop()}`))));
   });
   const samples = new Float32Array(raw.buffer, raw.byteOffset, Math.floor(raw.length / 4));
-  const recognizer = new so.OfflineRecognizer({
-    featConfig: { sampleRate: RATE, featureDim: 80 },
-    modelConfig: {
-      whisper: { encoder: join(model, "base-encoder.int8.onnx"), decoder: join(model, "base-decoder.int8.onnx"), language: "", task: "transcribe" },
-      tokens: join(model, "base-tokens.txt"), numThreads: 2, provider: "cpu", debug: 0,
-    },
-  });
   // The voice detector is asked only where someone might be speaking, and kept generous: under background noise it
   // loses words a stricter one would call silence. Stretches close together are heard as one (up to 25 seconds, as
   // Whisper hears at most 30), with a little either side, so a sentence is never cut; only long silences are left out.
@@ -50,8 +60,31 @@ const say = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
     const stream = recognizer.createStream();
     stream.acceptWaveform({ samples: samples.subarray(from, to), sampleRate: RATE });
     recognizer.decode(stream);
-    const text = String(recognizer.getResult(stream).text || "").trim();
+    const text = clean(recognizer.getResult(stream).text);
     if (text) lines.push({ start: skip + a / RATE, end: skip + b / RATE, text });
   }
-  say({ lines });
-})().catch((e) => { say({ error: String((e && e.message) || e).split("\n")[0].slice(0, 300) }); process.exit(1); });
+  return lines;
+}
+
+if (args.serve) {
+  // Kept running for talking into the box: the model loads once, and each ask (one JSON line in) gets its answer (one
+  // JSON line out, with the same id), so a few seconds of speech are written out in well under a second.
+  let queue = Promise.resolve();
+  let buf = "";
+  process.stdin.on("data", (d) => {
+    buf += d;
+    let at;
+    while ((at = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, at); buf = buf.slice(at + 1);
+      if (!line.trim()) continue;
+      let ask;
+      try { ask = JSON.parse(line); } catch { continue; }
+      queue = queue.then(() => hear(ask.file, Math.max(0, Number(ask.from) || 0)))
+        .then((lines) => say({ id: ask.id, lines }), (e) => say({ id: ask.id, error: String((e && e.message) || e).split("\n")[0].slice(0, 300) }));
+    }
+  });
+  process.stdin.on("end", () => process.exit(0));
+} else {
+  hear(args.file, Math.max(0, Number(args.from) || 0)).then((lines) => say({ lines }))
+    .catch((e) => { say({ error: String((e && e.message) || e).split("\n")[0].slice(0, 300) }); process.exit(1); });
+}

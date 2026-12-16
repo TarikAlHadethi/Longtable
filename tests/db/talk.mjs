@@ -49,16 +49,20 @@ try {
 
   check("the microphone offers to write, not to record a note", await until(() => page.locator("[data-testid=talk]").count()));
   await page.click("[data-testid=talk]");
-  check("while it listens it is one button, with a wave", await until(() => page.locator("[data-testid=talk-stop] i").count(), 5000) === 14);
+  check("while it listens it is the same button, lit, with a wave over it", await until(() => page.locator("[data-testid=talk-wave] i").count(), 5000) === 14 && await page.locator("[data-testid=talk-stop]").getAttribute("aria-pressed") === "true");
   // 16 Dec 2026, his words: "it should write that out live just like how claude does it": the words arrive while it
   // still listens, greyed, and the box cannot be typed in meanwhile.
+  const began = Date.now();
   const early = await until(async () => { const v = await box.inputValue(); return /checkout/i.test(v) && v; }, 30000);
+  // The clip says it within its first three seconds; the words follow within about two more.
+  check("and soon after they are said", Date.now() - began < 9000, Date.now() - began);
   check("the words arrive while it still listens", !!early && (await page.locator("[data-testid=talk-stop]").count()) === 1, early);
   check("greyed while it listens", await page.evaluate(() => getComputedStyle(document.querySelector("[data-testid=mirror]")).color !== getComputedStyle(document.body).color));
   check("and the box is not typed in meanwhile", await box.evaluate((b) => b.readOnly));
   await page.click("[data-testid=talk-stop]");
   const words = await until(async () => (await page.locator("[data-testid=talk-stop], [data-testid=talk-busy]").count()) === 0 && await box.inputValue(), 60000);
   check("what was said stays in the box after what was written", /^Hi team\. .*checkout button/i.test(words || ""), words);
+  check("with none of the speech model's own bracketed words", !/[()[\]]/.test(words || ""), words);
   check("then it can be typed in again", !(await box.evaluate((b) => b.readOnly)));
   check("and it is not sent by itself", !(await page.evaluate(() => [...document.querySelectorAll("[data-mid]")].some((m) => /checkout/i.test(m.textContent)))));
 } finally {

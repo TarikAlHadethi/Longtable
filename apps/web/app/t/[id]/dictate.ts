@@ -170,7 +170,7 @@ export function useDictate({ local, table, write }: { local: Local | null; table
     rec.start(500);
     r.rec = rec;
     // Five minutes at most: past that it is a voice note, not a message.
-    r.tick = setInterval(() => { if (Date.now() - r.started > 300_000) stop(); else void listenOnce(r, false); }, 1800);
+    r.tick = setInterval(() => { if (Date.now() - r.started > 300_000) stop(); else void listenOnce(r, false); }, 900);
     setOn(true);
   }, [busy, mode, live, stop, listenOnce]);
 
