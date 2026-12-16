@@ -12,7 +12,7 @@ process.env.LONGTABLE_HOME = join(scratch, "home");
 mkdirSync(process.env.LONGTABLE_HOME, { recursive: true });
 // What a person's Claude keeps is read from here, never from the real ~/.claude of whoever runs this.
 process.env.LONGTABLE_CLAUDE_HOME = join(scratch, "claude");
-const { buildPrompt, systemFor, listenPrompt, listenSchema, listenSystem, talkingToAi, askingTheRoom, namesAnAi, claimsAttached, attachAgain, notesPrompt, notesSystem, sandboxPrompt, sandboxSystem, KINDS } = await import("../../packages/connect/src/prompts.mjs");
+const { buildPrompt, systemFor, listenPrompt, listenSchema, listenSystem, talkingToAi, askingTheRoom, speaksToAi, namesAnAi, claimsAttached, attachAgain, notesPrompt, notesSystem, sandboxPrompt, sandboxSystem, KINDS } = await import("../../packages/connect/src/prompts.mjs");
 const { forgetRemembers, mind, remember, remembers, cleanSources } = await import("../../packages/connect/src/context.mjs");
 const { lockedRules, webRules } = await import("../../packages/connect/src/claude.mjs");
 const { linkedSites } = await import("../../packages/connect/src/extras.mjs");
@@ -175,6 +175,11 @@ try {
     && !tagged("claude can u look") && !tagged("its very limiting to native claude so i gotta make this change") && !tagged("claudes onto it rn")
     && !tagged("claudette said hi") && !tagged("email me at a@b.co") && !tagged("me@claude.ai") && !tagged("the table is wide")
     && listenSchema({ asker: "Tariq", people, question: "@Claude ok", history: [{ name: "Faisal", body: "yo", created_at: now }] }).properties.act.enum.join() === "look,work");
+  const speaks = (question, history = quiet) => speaksToAi({ asker: "Tariq", people, question, history });
+  // 16 Dec 2026: "testing testing, claude take" after a day of quiet was judged silent.
+  check("an AI named while nobody else talks is never ignored; with others talking, or naming them, it is judged", speaks("testing testing, claude take") && speaks("claude u there") && speaks("ok chatgpt go")
+    && !listenSchema({ asker: "Tariq", people, question: "testing testing, claude take", history: quiet }).properties.act.enum.includes("silent")
+    && !speaks("claude is so slow today", [{ name: "Faisal", body: "yo", created_at: now }]) && !speaks("faisal did claude fix it") && !speaks("claudette said hi") && !speaks("nice one"));
   check("a question naming someone, or during their talk, or without ?, may stay silent", !room("faisal u coming?") && !room("@Daniel why?")
     && !room("is daniel's thing done?") && !room("u coming?", [{ name: "Faisal", body: "heading in", created_at: now }]) && !room("he is delaying launch")
     && listenSchema({ asker: "Tariq", people, question: "faisal u coming?", history: quiet }).properties.act.enum.includes("silent"));

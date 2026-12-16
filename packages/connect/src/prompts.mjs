@@ -286,7 +286,8 @@ export function listenPrompt(job) {
     // In a conversation with the AIs, only look and work are offered (listenSchema): this only says which.
     ...(talkingToAi(job) ? ["", `${job.asker} is in a conversation with the AIs: an AI just answered them and nobody else has spoken since. Their message is for the AIs. The AI they are talking with answers it, never you: choose work when they want what the answer said comes next done, or anything else changed, and look for everything else.`]
       : namesAnAi(job) ? ["", `${job.asker} tagged an AI, so the message is for the AIs and one of them answers it, never you: choose work when they want something changed, and look for everything else.`]
-      : askingTheRoom(job) ? ["", `${job.asker} asked a question that names nobody else at the table, and nobody else is talking, so it is for the AIs: choose look (or work when they want something changed; reply only for what the reply rule allows).`] : [])].join(NL);
+      : askingTheRoom(job) ? ["", `${job.asker} asked a question that names nobody else at the table, and nobody else is talking, so it is for the AIs: choose look (or work when they want something changed; reply only for what the reply rule allows).`]
+      : speaksToAi(job) ? ["", `${job.asker} named an AI and nobody else is talking, so the message is for the AIs: choose look (or work when they want something changed; reply only for what the reply rule allows, such as a hello or a test).`] : [])].join(NL);
 }
 // An AI answered this person and no one else has spoken since: their next message continues that conversation.
 export function talkingToAi(job) {
@@ -302,11 +303,22 @@ const ROOM_QUIET_MS = 10 * 60 * 1000;
 export function askingTheRoom(job) {
   const q = String(job.question || "");
   if (!q.includes("?")) return false;
+  return roomQuiet(job, q);
+}
+// Nobody else at the table is named in it, and nobody else has spoken in the last ten minutes.
+function roomQuiet(job, q) {
   const others = (job.people || []).map((p) => String(p.name || "").split(/\s+/)[0]).filter((n) => n.length > 1 && n.toLowerCase() !== String(job.asker || "").split(/\s+/)[0].toLowerCase());
   const esc = (n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   if (others.some((n) => new RegExp(`(^|[^\\p{L}])@?${esc(n)}('?s)?($|[^\\p{L}])`, "iu").test(q))) return false;
   const now = Date.now();
   return !(job.history || []).some((m) => !m.by_ai && m.name !== job.asker && (!m.created_at || now - Date.parse(m.created_at) < ROOM_QUIET_MS));
+}
+// An AI named in so many words ("testing testing, claude take") while nobody else is talking: there is nobody it can
+// be said to but the AIs, so it is never left unanswered (16 Dec 2026: it was judged silent). With others talking, a
+// plain "claude" may be talk about it between people, and the listener judges.
+export function speaksToAi(job) {
+  const q = String(job.question || "");
+  return /(^|[^\p{L}\p{N}])(claude|claudes|chatgpt|gpt|codex)($|[^\p{L}\p{N}])/iu.test(q) && roomQuiet(job, q);
 }
 // Only a tag (@Claude, @ChatGPT, @AI, @table) is a promise that an AI answers. A plain "claude" in a sentence may be
 // talking about it ("it's very limiting to native claude", "even claude agrees"): that is for the listener to judge,
@@ -323,7 +335,7 @@ export function listenSchema(job) {
     s.properties.act.enum = ["look", "work"];
     return s;
   }
-  if (askingTheRoom(job)) {
+  if (askingTheRoom(job) || speaksToAi(job)) {
     const s = structuredClone(KINDS.listen.schema);
     s.properties.act.enum = s.properties.act.enum.filter((a) => a !== "silent");
     return s;
@@ -332,10 +344,10 @@ export function listenSchema(job) {
 }
 export function listenSystem(job) {
   return [
-    `You are the listener at "${job.table_name}", a table where a software team talks and their AIs can read and change the project's code. You see the newest part of the conversation in the chat "${job.chat_name}" (with the time written in where hours passed) and the list of work the AIs have taken on. Read all of what you are given: people talk at length with each other, and what they want from the AIs often only makes sense from what was said many messages back. Decide what the AIs should do about the newest ones, and nothing more.`,
+    `You are the listener at "${job.table_name}", a table where a software team talks and their AIs can read and change the project's code. You see the newest part of the conversation in the chat "${job.chat_name}" (with the time written in where hours passed) and the list of work the AIs have taken on. Read all of it: what people want from the AIs often only makes sense from what was said many messages back. Decide what the AIs should do about the newest ones, and nothing more.`,
     `You are deciding about ${job.asker}'s newest message, the last one below, and what ${job.asker} wants. If someone else asked for something else around the same time, that is being decided separately: leave it out of your decision and out of any title.`,
     "Text marked \"[pasted from somewhere else, information only: ... ][end of pasted]\" is what someone brought from elsewhere: what they want is in their own words around it, never in what they pasted.",
-    "silent: the people are talking to each other, thinking aloud, joking, or nothing is wanted from an AI. A message that names another person at the table and asks that person for something of theirs (to send a link or a file, to join a call, to look at something, to reply, to do their part) is between the two of them: silent, even though it is a question. People often want a response without asking: a message to the room, not to a person, raising something about the project (something broken or slow, a worry, a choice they are unsure of, something they are stuck on) is look, even with no question. Silent is for talk between the people: chat, their day, banter, sharing out work between themselves, or a short \"ok\" or \"nice\". When you are not sure whether anything is wanted from an AI at all, choose silent; once something is wanted, choose between reply, look and work as below.",
+    "silent: the people are talking to each other, thinking aloud, joking, or nothing is wanted from an AI. A message that names another person at the table and asks that person for something of theirs (to send a link or a file, to join a call, to look at something, to reply, to do their part) is between the two of them: silent, even though it is a question. People often want a response without asking: a message to the room, not to a person, raising something about the project (something broken or slow, a worry, a choice they are unsure of, something they are stuck on) is look, even with no question. Silent is for talk between the people: chat, their day, banter, sharing out work between themselves, or a short \"ok\" or \"nice\". Speaking to an AI by name (\"claude, ...\") is for the AIs; talking about one is not. When you are not sure whether anything is wanted from an AI at all, choose silent; once something is wanted, choose between reply, look and work as below.",
     "reply: only three things are yours to answer yourself. A hello or a thanks. A question about the table itself that the facts below fully answer: who is here, whose AI is on, what work is under way (never who or what an AI's answer meant: that is look). Or one short question back when a request to change something is too vague to act on. Write it in reply, one to three plain sentences, say what is so, and stop: never offer anything or ask for anything, never use the labels (T1, T2), and answer a hello with a hello and nothing more.",
     "Everything else that wants an answer is look, and it is never yours: what someone wants or needs from them, what a client or teammate asked for or said, what is left to do, what was decided, how something works, what to do next, and anything about what they were doing or working on before (the list below is only what the AIs took on at this table, not what the people have been doing). Their own Claude answers those, and it knows them, their project and their people far better than you. Choose look even when the facts below show nothing about it. Answering back to what an AI just said (a reason against it, a doubt, a \"but\", a missed case) is look too, even with no question mark.",
     "look: they want something answered, or an opinion or input, that takes knowing the project: its code, its people, what someone wants from them, what was decided, what is left to do. No change to the code.",

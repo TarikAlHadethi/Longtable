@@ -61,6 +61,10 @@ const cases = [
   ["look", { ...base, asker: "Sam", people: duo, question: "Claude what drinks do you recommend on air france flights" }],
   ["look", { ...base, asker: "Sam", people: duo, history: [{ name: "Sam", body: "[attached: photo.jpg]" }], question: "who is this person in the middle claude" }],
   ["look", { ...base, people: duo, question: "yo im back, answer @Claude" }],
+  // 16 Dec 2026, live: an AI named after a day of quiet was judged silent.
+  ["look|reply", { ...base, people: duo, history: [{ name: "Maya", body: "yo this guy is too drunk to leave the plane", created_at: "2026-12-15T09:00:00Z" }], question: "testing testing, claude take" }],
+  ["look|reply", { ...base, people: duo, history: [{ name: "Sam", body: "Congrats on finishing finals", created_at: "2026-12-14T09:00:00Z" }], question: "claude u there" }],
+  ["silent", { ...base, people: duo, history: [{ name: "Sam", body: "which ai do u use for essays" }], question: "claude mostly, chatgpt sometimes" }],
   // 13 Dec 2026, live: a nudge after one's own question went unanswered.
   ["look", { ...base, people: [...duo, { name: "Elena Ruiz", role: "client", ai: null }], history: [{ name: "Maya", body: "can i pls know what tf hes delaying launch for? [attached: chat1.png]" }], question: "yo im back, answer" }],
   ["work", { ...base, people: solo, question: "make the book button green on the booking page" }],
@@ -71,7 +75,7 @@ for (let round = 0; round < 2; round++) {
   for (const [want, job] of cases) {
     const r = await ask({ claude: findClaude(), cwd: empty, prompt: listenPrompt(job), system: listenSystem(job), schema: listenSchema(job), tools: "", model: "haiku", timeoutMs: 60000 });
     const s = r.structured_output;
-    if (s.act !== want) { bad++; console.log(`WRONG [${want}] "${job.question}" -> ${s.act}: ${s.reply}`); }
+    if (!want.split("|").includes(s.act)) { bad++; console.log(`WRONG [${want}] "${job.question}" -> ${s.act}: ${s.reply}`); }
     else if (s.act === "reply") console.log(`ok reply "${job.question}" -> ${s.reply}`);
   }
 }
