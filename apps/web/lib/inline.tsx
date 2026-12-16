@@ -2,7 +2,8 @@ import { Fragment, type ReactNode } from "react";
 import { CodeBox } from "@/components/code-box";
 import { splitFences } from "./fences.mjs";
 
-// A small, safe formatter for chat text: `code` and **bold**, nothing else. It builds React elements from plain
+// A small, safe formatter for chat text: `code`, **bold**, *italic*, [links](https://...) and bare web addresses, nothing
+// else. It builds React elements from plain
 // text, so nothing in a message is ever treated as HTML.
 // `link`, when given, turns a `code` piece into a link when it names something it can point at (a file in the team's
 // repository); the address is built by the caller, never taken from the text.
@@ -21,7 +22,7 @@ export function Inline({ text, link, pings }: { text: string; link?: (code: stri
     }
     if (from < part.length) out.push(<Fragment key={key++}>{part.slice(from)}</Fragment>);
   };
-  const pattern = /(`[^`\n]+`|\*\*[^*\n]+\*\*)/g;
+  const pattern = /(`[^`\n]+`|\[[^\]\n]+\]\((?:https?:\/\/|mailto:)[^\s)]+\)|\*\*[^*\n]+\*\*|(?<![\p{L}\p{N}*])\*(?=\S)[^*\n]+?(?<=\S)\*(?![\p{L}\p{N}*])|(?<![\p{L}\p{N}_])_(?=\S)[^_\n]+?(?<=\S)_(?![\p{L}\p{N}_])|https?:\/\/[^\s<>]+)/gu;
   let last = 0;
   let key = 0;
   for (const m of text.matchAll(pattern)) {
@@ -32,7 +33,18 @@ export function Inline({ text, link, pings }: { text: string; link?: (code: stri
       const href = link?.(inner);
       out.push(href ? <a key={key++} href={href} target="_blank" rel="noreferrer" className="code-link"><code className="inline-code">{inner}</code></a> : <code key={key++} className="inline-code">{inner}</code>);
     }
-    else out.push(<strong key={key++}>{token.slice(2, -2)}</strong>);
+    else if (token.startsWith("**")) out.push(<strong key={key++}>{token.slice(2, -2)}</strong>);
+    else if (token.startsWith("[")) {
+      // Only web and mail addresses become links (the pattern allows nothing else), opened in a new tab.
+      const [, words, href] = token.match(/^\[([^\]]+)\]\((.+)\)$/)!;
+      out.push(<a key={key++} href={href} target="_blank" rel="noopener noreferrer" className="text-link">{words}</a>);
+    } else if (token.startsWith("http")) {
+      // A bare address: the full stop or bracket that ends a sentence is not part of it.
+      const href = token.replace(/[.,;:!?'")\]]+$/, "");
+      out.push(<a key={key++} href={href} target="_blank" rel="noopener noreferrer" className="text-link">{href}</a>);
+      if (href.length < token.length) plain(token.slice(href.length));
+    }
+    else out.push(<em key={key++}>{token.slice(1, -1)}</em>);
     last = m.index! + token.length;
   }
   if (last < text.length) plain(text.slice(last));
@@ -65,7 +77,30 @@ function Page({ text, link }: { text: string; link?: (code: string) => string | 
     blocks.push(list.ordered ? <ol key={key++} start={list.start}>{items}</ol> : <ul key={key++}>{items}</ul>);
     list = null;
   };
-  for (const line of lines) {
+  // A table: a row of cells between bars, a line of dashes under the first, then the rows.
+  let table: string[][] | null = null;
+  const cells = (row: string) => row.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+  const endTable = () => {
+    if (!table) return;
+    const [head, ...rows] = table;
+    blocks.push(<div key={key++} className="table-wrap"><table>
+      <thead><tr>{head.map((c, i) => <th key={i}><Inline text={c} link={link} /></th>)}</tr></thead>
+      <tbody>{rows.map((r, i) => <tr key={i}>{head.map((_, j) => <td key={j}><Inline text={r[j] ?? ""} link={link} /></td>)}</tr>)}</tbody>
+    </table></div>);
+    table = null;
+  };
+  for (let n = 0; n < lines.length; n++) {
+    const line = lines[n];
+    if (table) {
+      if (/^\s*\|.*\|\s*$/.test(line)) { table.push(cells(line)); continue; }
+      endTable();
+    }
+    if (/^\s*\|.*\|\s*$/.test(line) && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[n + 1] ?? "")) {
+      endPara(); endList();
+      table = [cells(line)];
+      n++;
+      continue;
+    }
     const bullet = line.match(/^\s*[-*•]\s+(.*)$/);
     const number = line.match(/^\s*(\d{1,3})[.)]\s+(.*)$/);
     const head = line.match(/^#{1,4}\s+(.*)$/);
@@ -89,6 +124,6 @@ function Page({ text, link }: { text: string; link?: (code: string) => string | 
       para.push(line);
     }
   }
-  endPara(); endList();
+  endPara(); endList(); endTable();
   return <>{blocks}</>;
 }
