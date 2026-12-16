@@ -26,6 +26,8 @@ export type Message = {
     files?: FileRef[];
     answers?: string;
     question?: string;
+    // When its writer last changed its words.
+    edited?: string;
     read?: string;
     model?: string;
     hidden?: boolean;

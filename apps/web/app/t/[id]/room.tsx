@@ -405,6 +405,37 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
   const myConnection = connections.find((c) => !c.revoked_at && c.member_id === me.id);
   // What this person wrote at this table, in any chat, oldest first, for the up arrow, as Claude Code keeps a project's
   // history (messages with files are left out: their words may be only the files' names; a repeat counts once).
+  // Up to when, in the open chat, an AI has started on something: one's own messages after it can still be changed
+  // or taken back (the server checks again, and says when an AI got there first).
+  const aiFrom = useMemo(() => {
+    let at = "";
+    for (const m of messages) if (m.chat_id === chat?.id && m.by_ai && m.created_at > at) at = m.created_at;
+    for (const j of jobs) if (j.chat_id === chat?.id && !["listen", "notes"].includes(j.kind) && ["running", "done", "waiting"].includes(j.status) && j.created_at > at) at = j.created_at;
+    return at;
+  }, [messages, jobs, chat?.id]);
+  const editMessage = useCallback(async (m: Message, words: string) => {
+    const w = words.trim();
+    if (!w || w === m.body) return true;
+    const before = m.body;
+    setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, body: w, meta: { ...x.meta, edited: new Date().toISOString() } } : x)));
+    const { data, error } = await supabase.rpc("edit_message", { m: m.id, words: w });
+    if (error || data?.status === "started") {
+      setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, body: before } : x)));
+      didNotTake(data?.status === "started" ? "An AI already started on that message, so it stays as it was." : undefined);
+      if (error) console.warn("[edit]", error.code);
+      return data?.status === "started";
+    }
+    return true;
+  }, [supabase, didNotTake]);
+  const takeBack = useCallback(async (m: Message) => {
+    setMessages((prev) => prev.filter((x) => x.id !== m.id));
+    const { data, error } = await supabase.rpc("take_back_message", { m: m.id });
+    if (error || data?.status === "started") {
+      setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m].sort(byTime)));
+      didNotTake(data?.status === "started" ? "An AI already started on that message, so it stays." : undefined);
+      if (error) console.warn("[take back]", error.code);
+    }
+  }, [supabase, didNotTake]);
   const sentHere = useMemo(() => {
     const said = messages.filter((m) => m.member_id === me.id && !m.by_ai && (m.kind ?? "chat") === "chat" && !m.meta?.files?.length && m.body.trim())
       .sort((a, b) => a.created_at.localeCompare(b.created_at)).map((m) => m.body);
@@ -589,6 +620,8 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
       if (name === "client_wrote") { readWroteRef.current(); return; }
       if (name === "messages") {
         const m = record as unknown as Message;
+        // Taken back by its writer: gone from every screen.
+        if ((record as { deleted?: boolean }).deleted) { setMessages((prev) => prev.filter((x) => x.id !== m.id)); return; }
         setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev.map((x) => (x.id === m.id ? { ...x, ...m } : x)) : arrived(prev, [m])));
         if (kind === "INSERT") { mentionRef.current(m); heardRef.current(m); }
         if (!known.current.has(m.member_id)) refreshMembers();
@@ -1526,6 +1559,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
                   fresh={isFresh(m)} task={m.by_ai && m.meta?.task ? taskById.get(m.meta.task) : undefined} onKeep={keepTask}
                   views={m.meta?.round ? viewsByRound.get(m.meta.round) ?? NONE : NONE} pages={m.meta?.job ? pagesByJob.get(m.meta.job) ?? NONE : NONE}
                   onOpenPage={setOpenPage} repo={tableRepo ?? null} onRun={local && m.by_ai && m.member_id === me.id ? runLine : undefined}
+                  changeable={m.member_id === me.id && !m.by_ai && (m.kind ?? "chat") === "chat" && !m.state && m.created_at > aiFrom} onEdit={editMessage} onTakeBack={takeBack}
                   again={m.kind === "intro" && items.some((o) => o.kind !== "decision" && o.m.kind === "intro" && o.m.member_id === m.member_id && o.m.created_at < m.created_at)} /></Fragment>;
               })}
               {thinking && (

@@ -1,6 +1,8 @@
 "use client";
 
-import { memo } from "react";
+import { memo, useState } from "react";
+import { CopyButton } from "@/components/copy-button";
+import { Pencil, Trash } from "@/components/icons";
 import { Face } from "@/components/face";
 import { Time } from "@/components/time";
 import { Said } from "@/lib/inline";
@@ -17,13 +19,16 @@ export const NONE: never[] = [];
 // The first names a message can ping with @: the team's people, never a client.
 const pingNames = (members: Map<string, Member>) => [...[...members.values()].filter((p) => p.role !== "client" && !p.test).map((p) => firstName(p.display_name)), "Claude", "ChatGPT"];
 
-export const MessageRow = memo(function MessageRow({ m, who, mine, follows, held, supabase, members, views, pages, onOpenPage, repo, again, onRun, fresh = false, task, onKeep }: {
+export const MessageRow = memo(function MessageRow({ m, who, mine, follows, held, supabase, members, views, pages, onOpenPage, repo, again, onRun, fresh = false, task, onKeep, changeable = false, onEdit, onTakeBack }: {
   m: Message; who: Member | undefined; mine: boolean; follows: boolean; held: boolean; supabase: ReturnType<typeof browserClient>;
   members: Map<string, Member>; views: Message[]; pages: Page[]; onOpenPage: (id: string) => void; repo: string | null; again: boolean; onRun?: (line: string) => void;
   // Arrived while the chat is open (only these move in; what was there when it opened is simply there).
   fresh?: boolean;
   task?: Task; onKeep?: (taskId: string) => void;
+  // One's own message that no AI has started on yet can have its words changed, or be taken back.
+  changeable?: boolean; onEdit?: (m: Message, words: string) => Promise<boolean>; onTakeBack?: (m: Message) => void;
 }) {
+  const [editing, setEditing] = useState<string | null>(null);
   const arrive = fresh ? styles.fresh : "";
   const name = who?.display_name ?? "Someone";
   if (m.kind === "github") {
@@ -62,11 +67,31 @@ export const MessageRow = memo(function MessageRow({ m, who, mine, follows, held
       <div className={styles.sayCol}>
         {!mine && !follows && <div className={styles.sayName} style={{ color: who?.name_color || undefined }}>{name} <span className={styles.metaWhen}><Time iso={m.created_at} /></span></div>}
         {/* Only your own words wear your colour; everyone else's sit on the same quiet grey, their colour in their picture. */}
-        {!onlyFileNames(m.body, m.meta?.files) && <div className={styles.bubble} data-bubble={mine ? who?.bubble ?? "mint" : "stone"}><Said text={m.body} pings={pingNames(members)} /></div>}
+        {editing !== null ? (
+          // Changing the words in place, as in Claude: Enter keeps them, Escape leaves them as they were.
+          <form className={styles.editBox} data-testid="edit-box" onSubmit={async (e) => { e.preventDefault(); if (await onEdit?.(m, editing)) setEditing(null); }}>
+            <textarea autoFocus value={editing} maxLength={8000} rows={Math.min(8, editing.split("\n").length + 1)} aria-label="Change your message"
+              onChange={(e) => setEditing(e.target.value)} onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") { e.preventDefault(); setEditing(null); }
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); }
+              }} />
+            <div className={styles.editActions}>
+              <button type="button" className="btn btn-quiet" onClick={() => setEditing(null)}>Cancel</button>
+              <button className="btn" disabled={!editing.trim()}>Save</button>
+            </div>
+          </form>
+        ) : !onlyFileNames(m.body, m.meta?.files) && <div className={styles.bubble} data-bubble={mine ? who?.bubble ?? "mint" : "stone"}><Said text={m.body} pings={pingNames(members)} /></div>}
         {m.meta?.files?.length ? <div className={styles.sayFiles}><Files supabase={supabase} files={m.meta.files} /></div> : null}
-        <div className={styles.sayWhen}>
-          {m.state === "failed" ? <span className={styles.failed}>Not sent</span> : <Time iso={m.created_at} />}
-        </div>
+        {editing === null && <div className={`${styles.sayWhen} ${mine && !m.state ? styles.sayTools : ""}`}>
+          {m.state === "failed" ? <span className={styles.failed}>Not sent</span> : <>
+            {mine && !m.state && <CopyButton text={m.body} size={14} />}
+            {changeable && onEdit && !m.meta?.files?.length && <button type="button" className="icon-tool" onClick={() => setEditing(m.body)} aria-label="Edit" title="Edit" data-testid="edit"><Pencil size={14} /></button>}
+            {changeable && onTakeBack && <button type="button" className="icon-tool" onClick={() => onTakeBack(m)} aria-label="Take back" title="Take back" data-testid="take-back"><Trash size={14} /></button>}
+            {m.meta?.edited && <span className={styles.edited}>edited</span>}
+            <Time iso={m.created_at} />
+          </>}
+        </div>}
       </div>
     </div>
   );

@@ -535,6 +535,16 @@
 /* The time hangs in the gap under a message and keeps no room of its own. */
 .sayWhen { position: absolute; top: 100%; font-size: 12.5px; line-height: 16px; white-space: nowrap; color: var(--faint); padding: 0 6px; opacity: 0; pointer-events: none; transition: opacity 0.15s ease; }
 .say:hover .sayWhen { opacity: 1; }
+/* Under one's own message: Copy, and while no AI has started on it, Edit and Take back, then the time. */
+.sayTools { display: inline-flex; align-items: center; gap: 2px; }
+.say:hover .sayTools { pointer-events: auto; }
+.sayTools :global(.icon-tool) { width: 24px; height: 18px; }
+.edited { margin-right: 4px; }
+/* Changing one's own message in place: the box where the bubble was, Save and Cancel under it. */
+.editBox { display: flex; flex-direction: column; gap: 6px; width: 560px; max-width: 100%; align-self: flex-end; animation: lt-rise 0.16s var(--ease-out); }
+.editBox textarea { font: inherit; font-size: 15px; line-height: 1.5; color: var(--ink); background: var(--card); border: 1px solid var(--sage); border-radius: 14px; padding: 8px 12px; resize: none; outline: none; }
+.editActions { display: flex; justify-content: flex-end; gap: 6px; }
+.editActions :global(.btn) { padding: 5px 13px; border-radius: 13px; font-size: 14px; }
 .list { gap: 28px; }
 
 /* An AI joining: one quiet line in the middle; its introduction opens under it. */
