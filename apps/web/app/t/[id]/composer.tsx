@@ -65,7 +65,9 @@ export function Composer({ draft, setDraft, inputRef, grow, attach, myConnection
     ...members.filter((p) => p.role !== "client" && !p.test && p.id !== me.id).map((p) => firstName(p.display_name))], [ais, members, me.id]);
   // Their own AI's commands and skills, offered while a "/" and the start of a name are being typed: at the start of
   // the box or as a word of its own anywhere in it, as Claude Code's own box does for skills.
-  const slashWord = before.match(/(?:^|\s)\/([A-Za-z0-9:_-]*)$/)?.[1];
+  // A message brought back with the up arrow opens no list: the arrows keep going through what was sent.
+  const browsing = recall !== null && draft === history[recall];
+  const slashWord = browsing ? undefined : before.match(/(?:^|\s)\/([A-Za-z0-9:_-]*)$/)?.[1];
   const slashAlone = /^\/[A-Za-z0-9:_-]*$/.test(draft);
   const slashAll = useMemo(() => {
     if (!myConnection) return [] as Command[];
@@ -88,7 +90,7 @@ export function Composer({ draft, setDraft, inputRef, grow, attach, myConnection
   const slashOwnAt = slash.findIndex((c) => slashRank(c) === 2);
   const slashIndex = Math.min(slashAt, Math.max(0, slash.length - 1));
   // "@" and the start of a name offers the team's people to ping; picking one sounds a chime for them when it is sent.
-  const atTyped = slash.length ? undefined : before.match(/(?:^|\s)@([\p{L}\p{N}]*)$/u)?.[1];
+  const atTyped = slash.length || browsing ? undefined : before.match(/(?:^|\s)@([\p{L}\p{N}]*)$/u)?.[1];
   const pingable = members.filter((p) => p.role !== "client" && !p.test && p.id !== me.id);
   // The AIs come first: tagging one means an AI answers, every time.
   const aiTags = AI_TAGS.filter((t) => ais.includes(t.kind)).map((t) => ({ id: `ai:${t.kind}`, display_name: t.name, ai: true, about: t.about }));

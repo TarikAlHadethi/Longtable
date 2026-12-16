@@ -73,6 +73,15 @@ try {
   await caretAt(0);
   await box.type("/");
   check("/ at the start, with words after it, opens the commands", await p.locator("[data-testid=slash-menu]").count() === 1);
+  // 17 Dec 2026, his screenshot: a sent message that is only a tag ("@Ibrahim") opened the tag list when the up arrow
+  // brought it back, and the list then took the up arrow, so going back through what was sent stopped there.
+  await p.keyboard.press("Escape");
+  for (const words of ["before the tag", "@Claude "]) { await box.fill(words); await box.press("Enter"); await sleep(700); }
+  await box.fill("");
+  await box.press("ArrowUp");
+  check("a brought-back tag opens no list", /^@Claude\s*$/.test(await value()) && await menu() === 0, await value());
+  await box.press("ArrowUp");
+  check("and Up goes on past it", (await value()) === "before the tag", await value());
 } finally {
   await browser.close();
 }
