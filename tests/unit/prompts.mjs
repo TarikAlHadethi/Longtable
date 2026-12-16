@@ -131,7 +131,8 @@ try {
   check("a locked run with what it remembers is denied the web only when the table gives it none", lockedDeny(null).includes("WebSearch") && lockedDeny(null).includes("WebFetch") && !lockedDeny({ sites: [] }).some((d) => /^Web/.test(d)) && lockedDeny({ sites: [] }).includes("Bash"));
   check("a locked run is told it has the web, which sites it may open, and never to put the project into a search",
     /search it \(WebSearch\)/.test(systemFor({ ...base, kind: "look", web: { sites: ["nextjs.org"] } })) && /nextjs\.org/.test(systemFor({ ...base, kind: "look", web: { sites: ["nextjs.org"] } }))
-    && /nobody has yet/.test(systemFor({ ...base, kind: "look", web: { sites: [] } })) && !/WebSearch/.test(systemFor({ ...base, kind: "look" })) && !/WebSearch/.test(systemFor({ ...base, kind: "look", full: true, web: { sites: [] } })));
+    && /nobody has yet/.test(systemFor({ ...base, kind: "look", web: { sites: [] } })) && !/WebSearch/.test(systemFor({ ...base, kind: "look" })) && !/nobody has yet/.test(systemFor({ ...base, kind: "look", full: true, web: { sites: [] } })));
+  check("its person's own full Claude Code is told it has the web as at home", /as at home: search it/.test(systemFor({ ...base, kind: "look", full: true })) && /Never say you have no web/.test(systemFor({ ...base, kind: "look", full: true })));
   check("the AI is told it is the same Claude only when they were linked", systemFor({ ...base, kind: "look", remembers: true }).includes("already loaded") && !systemFor({ ...base, kind: "look" }).includes("already loaded"));
   rmSync(join(process.env.LONGTABLE_CLAUDE_HOME, "projects"), { recursive: true, force: true });
   rmSync(join(process.env.LONGTABLE_CLAUDE_HOME, "CLAUDE.md"), { force: true });
