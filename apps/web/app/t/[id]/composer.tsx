@@ -21,7 +21,7 @@ const CLAUDE_ALSO: Record<string, true> = { model: true, status: true, effort: t
 export const runsHere = (myCommands: Command[], name: string) => myCommands.some((c) => c.name.toLowerCase() === name.toLowerCase() && (c.kind !== "builtin" || !!c.about));
 
 // The box a person writes in, with their own "/" commands and the team's people to ping offered as they type.
-export function Composer({ draft, setDraft, inputRef, grow, attach, myConnection, myCommands, members, me, chat, aiWord, send, askTable, doSlash, pastedRef, onType, ais = [] }: {
+export function Composer({ draft, setDraft, inputRef, grow, attach, myConnection, myCommands, members, me, chat, aiWord, send, askTable, doSlash, pastedRef, onType, ais = [], history = [] }: {
   draft: string; setDraft: Dispatch<SetStateAction<string>>; inputRef: RefObject<HTMLTextAreaElement | null>; grow: () => void;
   attach: ReturnType<typeof useAttach>; myConnection: Connection | undefined; myCommands: Command[]; members: Member[]; me: Pick<Member, "id">;
   chat: Chat | undefined; aiWord: (id: string) => string; send: () => void; askTable: () => void; doSlash: (body: string) => boolean; pastedRef: RefObject<string[]>;
@@ -29,7 +29,17 @@ export function Composer({ draft, setDraft, inputRef, grow, attach, myConnection
   onType?: (text: string) => void;
   // The kinds of AI connected at the table (claude, codex): each can be tagged, and a tagged message is always answered.
   ais?: string[];
+  // What this person sent in this chat, oldest first: the up arrow in an empty box brings them back, as in Claude Code.
+  history?: string[];
 }) {
+  // Which of their sent messages the box holds now, while it is unchanged (null: none).
+  const [recall, setRecall] = useState<number | null>(null);
+  const putBack = (i: number | null) => {
+    const box = inputRef.current;
+    const text = i === null ? "" : history[i];
+    setRecall(i); setDraft(text);
+    requestAnimationFrame(() => { box?.setSelectionRange(text.length, text.length); grow(); });
+  };
   const [slashAt, setSlashAt] = useState(0);
   // Their own AI's commands and skills, offered while a "/" and the start of a name are being typed: at the start of
   // the box or as a word of its own anywhere in it, as Claude Code's own box does for skills.
@@ -120,7 +130,7 @@ export function Composer({ draft, setDraft, inputRef, grow, attach, myConnection
             const t = e.clipboardData.getData("text/plain");
             if (t && (t.length >= 150 || (t.match(/\n/g) || []).length >= 2)) pastedRef.current.push(t);
           }}
-          onChange={(e) => { setDraft(e.target.value); setSlashAt(0); grow(); onType?.(e.target.value); }}
+          onChange={(e) => { setDraft(e.target.value); setSlashAt(0); setRecall(null); grow(); onType?.(e.target.value); }}
           onKeyDown={(e) => {
             // With the list of their own commands open, the arrows move through it and Enter or Tab takes one.
             if (slash.length > 0) {
@@ -131,6 +141,19 @@ export function Composer({ draft, setDraft, inputRef, grow, attach, myConnection
             if (atList.length > 0) {
               if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); return setSlashAt((atIndex + (e.key === "ArrowDown" ? 1 : atList.length - 1)) % atList.length); }
               if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") { e.preventDefault(); return pickAt(atList[atIndex]); }
+            }
+            // Up in an empty box brings back what they last sent here, and again for the one before; Down goes forward again,
+            // and past the newest empties the box. Only while the box holds nothing of theirs, so typing is never lost.
+            const held = recall !== null && draft === history[recall];
+            if (e.key === "ArrowUp" && !e.shiftKey && !e.altKey && (draft === "" || held) && history.length) {
+              const at = held ? recall! - 1 : history.length - 1;
+              if (at >= 0) { e.preventDefault(); putBack(at); }
+              return;
+            }
+            if (e.key === "ArrowDown" && !e.shiftKey && !e.altKey && held) {
+              e.preventDefault();
+              putBack(recall! + 1 < history.length ? recall! + 1 : null);
+              return;
             }
             // Shift+Enter on a line of a list carries the list on, as in Claude: the next number or bullet comes by itself,
             // and on an empty item the list ends.

@@ -382,6 +382,10 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
   readUnreadRef.current = readUnread;
   const unset = chat?.set_up === false;
   const myConnection = connections.find((c) => !c.revoked_at && c.member_id === me.id);
+  // What this person wrote in the open chat, oldest first, for the up arrow (messages with files are left out: their
+  // words may be only the files' names).
+  const sentHere = useMemo(() => messages.filter((m) => m.chat_id === chat?.id && m.member_id === me.id && !m.by_ai && (m.kind ?? "chat") === "chat"
+    && !m.meta?.files?.length && m.body.trim()).sort((a, b) => a.created_at.localeCompare(b.created_at)).slice(-50).map((m) => m.body), [messages, chat?.id, me.id]);
   // Their own computer's terminal (computer.tsx): only while their AI runs as their full Claude Code, which
   // can already run commands there with their approval.
   const canComputer = self.role !== "client" && myConnection?.kind === "claude" && !!myConnection.full_claude;
@@ -1468,7 +1472,8 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
             <TypingBars typers={typers.filter((t) => t.chat === chat?.id)} members={members} />
             <Composer draft={draft} setDraft={setDraft} inputRef={inputRef} grow={grow} attach={attach} myConnection={myConnection} myCommands={myCommands}
               members={members} me={me} chat={chat} aiWord={aiWord} send={send} askTable={askTable} doSlash={doSlash} pastedRef={pastedRef} onType={(text) => typed(text, chat?.id)}
-              ais={[...new Set(connections.filter((c) => !c.revoked_at && members.some((p) => p.id === c.member_id && p.role !== "client")).map((c) => c.kind))]} />
+              ais={[...new Set(connections.filter((c) => !c.revoked_at && members.some((p) => p.id === c.member_id && p.role !== "client")).map((c) => c.kind))]}
+              history={sentHere} />
             <div className={styles.composerTools}>
               {chat?.answers !== "off" && myConnection?.kind === "claude" && myConnection.full_claude && (
                 <ModePick value={myConnection.mode ?? "auto"} onPick={(m) => setMode(myConnection.id, m)} />
