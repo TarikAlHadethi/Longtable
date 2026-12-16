@@ -84,7 +84,6 @@ export function useDictate({ local, table, write }: { local: Local | null; table
         else open = join(open, l.text);
       }
       writeRef.current(join(r.kept, open), final);
-      if (final && !r.kept) setError("Nothing was heard. Try again a little closer to the microphone.");
     } catch (e) {
       console.warn("[dictate]", (e as Error).message);
       setError(/fetch/i.test((e as Error).message) ? "Longtable could not reach your computer. Use it on the computer your Claude runs on." : (e as Error).message);
