@@ -77,6 +77,30 @@ const before = updatesFromPlugin();
 wc({ ...rc(), updates: "plugin" });
 check("a plugin install takes no update from npm, any other does", before === false && updatesFromPlugin() === true);
 
+// 16 Dec 2026: Claude Code does not refresh a plugin from another marketplace by itself, so a plugin install was left on
+// an old version. The connection asks Claude Code to update the plugin, then starts the newer plugin's own setup.
+const { installedPlugin, updateThroughPlugin } = await import("../../packages/connect/src/update.mjs");
+const { writeFileSync: wf } = await import("node:fs");
+const claudeHome = join(scratch, "claude-home");
+const layPlugin = (version) => {
+  const path = join(claudeHome, "plugins", "cache", "longtable", "longtable", version);
+  mkdirSync(join(path, "connect", "bin"), { recursive: true });
+  wf(join(path, "connect", "bin", "longtable.mjs"), "");
+  wf(join(claudeHome, "plugins", "installed_plugins.json"), JSON.stringify({ version: 2, plugins: { "other@x": [{ version: "1.0.0", installPath: "elsewhere" }], "longtable@longtable": [{ scope: "user", version, installPath: path }] } }));
+  return path;
+};
+layPlugin("0.9.0");
+check("the installed plugin is found by its name", installedPlugin(claudeHome)?.id === "longtable@longtable" && installedPlugin(claudeHome)?.version === "0.9.0");
+const asked = [];
+let started = null;
+const newPath = await updateThroughPlugin("0.9.2", "claude", { claudeHome, run: async (cmd, args) => { asked.push(args.join(" ")); if (args[1] === "update" && args[0] === "plugin") layPlugin("0.9.2"); }, start: (cmd, args) => { started = args; } })
+  .then(() => installedPlugin(claudeHome).path, (e) => `error: ${e.message}`);
+check("Claude Code is asked to refresh the marketplace, then the plugin", asked.join(" | ") === "plugin marketplace update longtable | plugin update longtable@longtable", asked);
+check("and the newer plugin's own setup is started", started && started[0] === join(newPath, "connect", "bin", "longtable.mjs") && started.slice(1).join(" ") === "setup --plugin", started);
+layPlugin("0.9.2");
+const stale = await updateThroughPlugin("0.9.5", "claude", { claudeHome, run: async () => {}, start: () => { throw new Error("must not start"); } }).then(() => "started", (e) => e.message);
+check("a marketplace without the version yet starts nothing and says why", /no 0\.9\.5 yet/.test(stale), stale);
+
 server.close();
 rmSync(scratch, { recursive: true, force: true });
 const failed = Object.entries(results).filter(([, v]) => v !== "pass").length;

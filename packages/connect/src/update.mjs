@@ -159,6 +159,54 @@ export async function updateTo(want) {
   return installRelease(files);
 }
 
-// Installed as the Claude Code plugin: updates come only through Anthropic's directory, which checks each version
-// first. A newer plugin puts its copy in place at the next Claude Code start (`setup --plugin`); npm is never used.
+// Installed as the Claude Code plugin: updates come only through where the plugin came from, never npm. Claude Code
+// does not refresh a plugin from a marketplace outside Anthropic's by itself, so the connection asks it to
+// (`updateThroughPlugin`), and the newer plugin's own `setup --plugin` puts its copy in place.
 export const updatesFromPlugin = () => readConfig().updates === "plugin";
+
+// Where Claude Code keeps the installed Longtable plugin: its id (longtable@<marketplace>), version and folder.
+export function installedPlugin(claudeHome) {
+  claudeHome ??= process.env.CLAUDE_CONFIG_DIR || join(process.env.USERPROFILE || process.env.HOME || "", ".claude");
+  try {
+    const all = JSON.parse(readFileSync(join(claudeHome, "plugins", "installed_plugins.json"), "utf8")).plugins ?? {};
+    const id = Object.keys(all).find((k) => k.split("@")[0] === "longtable");
+    const at = id && [...all[id]].sort((a, b) => (newer(a.version, b.version) ? -1 : 1))[0];
+    return at ? { id, marketplace: id.split("@")[1], version: at.version, path: at.installPath } : null;
+  } catch { return null; }
+}
+
+// Asks Claude Code itself to bring the plugin up to `want` (its marketplace refreshed, then the plugin), and starts
+// the newer plugin's setup, which moves this connection onto it. Nothing is downloaded but by Claude Code.
+export async function updateThroughPlugin(want, claude, { run = runQuiet, start = startApart, claudeHome } = {}) {
+  const before = installedPlugin(claudeHome);
+  if (!before) throw new Error("the Longtable plugin is not installed in Claude Code");
+  if (newer(want, before.version)) {
+    await run(claude, ["plugin", "marketplace", "update", before.marketplace]);
+    await run(claude, ["plugin", "update", before.id]);
+  }
+  const now = installedPlugin(claudeHome);
+  if (!now || newer(want, now.version)) throw new Error(`the plugin is still ${now?.version ?? "missing"}; its marketplace has no ${want} yet`);
+  const bin = join(now.path, "connect", "bin", "longtable.mjs");
+  if (!existsSync(bin)) throw new Error("the plugin has no connection in it");
+  log(`update: the plugin is ${now.version}; its setup moves this connection`);
+  start(process.execPath, [bin, "setup", "--plugin"]);
+  return now.version;
+}
+function runQuiet(cmd, args) {
+  return new Promise((ok, fail) => {
+    let err = "";
+    const p = spawn(cmd, args, { windowsHide: true, stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, LONGTABLE_RUN: "1" } });
+    p.stderr.on("data", (d) => { if (err.length < 4000) err += d; });
+    const t = setTimeout(() => p.kill(), 5 * 60 * 1000);
+    p.on("error", (e) => { clearTimeout(t); fail(e); });
+    p.on("close", (code) => { clearTimeout(t); code === 0 ? ok() : fail(new Error(`claude ${args.slice(0, 2).join(" ")} said: ${err.trim().split("\n").pop() || code}`)); });
+  });
+}
+// Started so that ending this connection (with its whole tree, on Windows) does not end it too: through cmd's own
+// start, which leaves it with no living parent, or as a process group of its own elsewhere.
+function startApart(cmd, args) {
+  const p = process.platform === "win32"
+    ? spawn("cmd.exe", ["/d", "/c", "start", '""', "/b", cmd, ...args], { detached: true, stdio: "ignore", windowsHide: true, windowsVerbatimArguments: false })
+    : spawn(cmd, args, { detached: true, stdio: "ignore" });
+  p.unref();
+}

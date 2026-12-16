@@ -8,7 +8,7 @@ import { PAGE, PAGE_KINDS, pageOut, pagesPrompt } from "./pages.mjs";
 import { inert } from "./fence.mjs";
 import { checkClientReply, clientFields, tryAgain } from "./client-rules.mjs";
 import { canCheck, newErrors, remember as rememberCheck, remembered as rememberedCheck, typeCheck } from "./typecheck.mjs";
-import { newer, ownDir, ownVersion, restartOnNew, updateTo, updatesFromPlugin } from "./update.mjs";
+import { newer, ownDir, ownVersion, restartOnNew, updateThroughPlugin, updateTo, updatesFromPlugin } from "./update.mjs";
 import { keepStartupCurrent, keepWakeLink } from "./autostart.mjs";
 import { SESSION_IDLE_MS, endAllSessions, endIdleSessions, endSession, keepForSession, stopLeftovers, stopProcs, touchSession } from "./procs.mjs";
 import { forgetSession, giveBackSession, sessionInUse, newSessionId, remember as rememberSession, sessionFor, takeSession, unseen } from "./sessions.mjs";
@@ -1121,11 +1121,10 @@ export async function runLoop({ pollMs = 1000, backup = false } = {}) {
   let claiming = 0;
   let pausing = false;
   let waitingSince = 0;
+  // When it last asked Claude Code to bring the plugin up to date: at most once an hour.
+  let pluginTried = 0;
   const checkRelease = async () => {
     if (pausing || process.env.LONGTABLE_NO_UPDATE) return;
-    // Installed as the Claude Code plugin: updates come only through Anthropic's directory, which checks each version
-    // first. A newer plugin puts its copy in place at the next Claude Code start (`setup --plugin`); npm is never used.
-    if (updatesFromPlugin()) return;
     const seat = seats.find((s) => !s.gone);
     if (!seat && !isLinked()) return;
     let want = null;
@@ -1140,8 +1139,16 @@ export async function runLoop({ pollMs = 1000, backup = false } = {}) {
     pausing = true;
     while (busy > 0 || claiming > 0) await new Promise((r) => setTimeout(r, 2000));
     try {
-      const bin = await updateTo(want);
-      if (bin) restartOnNew(bin);
+      // Installed as the Claude Code plugin: Claude Code brings the plugin up to date and its setup moves this
+      // connection. Otherwise fetched from npm, checked and put in place here.
+      if (updatesFromPlugin()) {
+        if (Date.now() - pluginTried < 3600 * 1000) { pausing = false; return; }
+        pluginTried = Date.now();
+        await updateThroughPlugin(want, findClaude());
+      } else {
+        const bin = await updateTo(want);
+        if (bin) restartOnNew(bin);
+      }
     } catch (e) {
       log(`update to ${want} did not happen: ${e.message}; trying again later`);
     }
