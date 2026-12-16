@@ -193,6 +193,20 @@ async function make(file, out) {
   return done;
 }
 
+// What is said in a short recording, as plain words: the person talking into their own message box (16 Dec 2026). The
+// same speech model as for recordings in a chat, on this computer, so their voice never leaves it.
+export async function hearClip(file) {
+  const ffmpeg = await ffmpegPath();
+  const speech = await speechReady();
+  const env = { ...process.env };
+  const key = process.platform === "darwin" ? "DYLD_LIBRARY_PATH" : process.platform === "linux" ? "LD_LIBRARY_PATH" : null;
+  if (key) env[key] = [speech.native, env[key]].filter(Boolean).join(":");
+  const r = await runIt(process.execPath, [CHILD, JSON.stringify({ ffmpeg, file, ...speech })], { env, timeoutMs: 3 * 60 * 1000 });
+  const said = JSON.parse(r.out.trim().split("\n").pop() || "null");
+  if (r.code !== 0 || !said || !Array.isArray(said.lines)) throw new Error((said && said.error) || r.err.trim().split("\n").pop() || "the speech model stopped");
+  return said.lines.map((l) => l.text).join(" ").replace(/\s+/g, " ").trim();
+}
+
 const working = new Map();
 // Turns one video or recording into pictures and words in `into`. Returns what was made, or throws with why not.
 export async function watchMedia(file, into) {

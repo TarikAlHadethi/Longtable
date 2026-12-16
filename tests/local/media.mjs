@@ -13,7 +13,7 @@ import { join } from "node:path";
 if (process.platform !== "win32") { console.log("skipped: the spoken clip is made with Windows' own voice"); process.exit(0); }
 const dir = mkdtempSync(join(tmpdir(), "lt-media-local-"));
 process.env.LONGTABLE_HOME = join(dir, "home");
-const { ffmpegPath } = await import("../../packages/connect/src/media.mjs");
+const { ffmpegPath, hearClip } = await import("../../packages/connect/src/media.mjs");
 const { attachedPrompt, fetchAttachments } = await import("../../packages/connect/src/extras.mjs");
 
 let failed = 0;
@@ -46,6 +46,13 @@ try {
   check("the AI is told where they are", attachedPrompt(got, join(dir, "job")).includes("attached/1-clip.webm-seen/what-is-said.txt"));
   check("the second time comes from what was kept", second < 2000 && again.here.length === 2, { first, second });
   console.log(`first ${first} ms, again ${second} ms`);
+  // Talking into the message box (16 Dec 2026): a short recording as a browser makes it, its words as plain text.
+  const spoken = join(dir, "spoken.webm");
+  execFileSync(ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-i", wav, "-c:a", "libopus", spoken]);
+  t = Date.now();
+  const heard = await hearClip(spoken).catch((e) => `error: ${e.message}`);
+  check("a recording from the box comes back as its words, with no times", /checkout button is too small/i.test(heard) && !/\[\d/.test(heard), heard);
+  console.log(`heard in ${Date.now() - t} ms`);
 } catch (e) { check("the run did not crash", false, e.stack || e.message); }
 rmSync(dir, { recursive: true, force: true });
 console.log(`\n${failed ? `${failed} failed` : "all passed"}`);

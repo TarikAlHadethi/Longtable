@@ -27,8 +27,8 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const NO_DEV_OVERLAY = `new MutationObserver(() => document.querySelectorAll("nextjs-portal").forEach((p) => p.remove()))
   .observe(document, { childList: true, subtree: true });`;
 // `scrollbars`: drawn as on a real desktop (a headless browser hides them, and with them some layout faults).
-export async function launch({ scrollbars = false } = {}) {
-  const browser = await chromium.launch({ executablePath: CHROME, headless: true, ...(scrollbars ? { ignoreDefaultArgs: ["--hide-scrollbars"] } : {}) });
+export async function launch({ scrollbars = false, args = [] } = {}) {
+  const browser = await chromium.launch({ executablePath: CHROME, headless: true, args, ...(scrollbars ? { ignoreDefaultArgs: ["--hide-scrollbars"] } : {}) });
   const newContext = browser.newContext.bind(browser);
   browser.newContext = async (...args) => { const c = await newContext(...args); await c.addInitScript(NO_DEV_OVERLAY); return c; };
   return browser;

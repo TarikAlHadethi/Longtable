@@ -5,6 +5,7 @@ import { firstName } from "@/lib/names";
 import { CODEX_NAMES, SLASH, slashEntry } from "@/lib/slash.mjs";
 import { continueList } from "@/lib/lists.mjs";
 import { AttachButtons, type useAttach } from "./attach";
+import type { Dictate } from "./dictate";
 import type { Chat, Command, Connection, Member } from "./types";
 import styles from "./room.module.css";
 
@@ -21,7 +22,7 @@ const CLAUDE_ALSO: Record<string, true> = { model: true, status: true, effort: t
 export const runsHere = (myCommands: Command[], name: string) => myCommands.some((c) => c.name.toLowerCase() === name.toLowerCase() && (c.kind !== "builtin" || !!c.about));
 
 // The box a person writes in, with their own "/" commands and the team's people to ping offered as they type.
-export function Composer({ draft, setDraft, inputRef, grow, attach, myConnection, myCommands, members, me, chat, aiWord, send, askTable, doSlash, pastedRef, onType, ais = [], history = [] }: {
+export function Composer({ draft, setDraft, inputRef, grow, attach, myConnection, myCommands, members, me, chat, aiWord, send, askTable, doSlash, pastedRef, onType, ais = [], history = [], talk }: {
   draft: string; setDraft: Dispatch<SetStateAction<string>>; inputRef: RefObject<HTMLTextAreaElement | null>; grow: () => void;
   attach: ReturnType<typeof useAttach>; myConnection: Connection | undefined; myCommands: Command[]; members: Member[]; me: Pick<Member, "id">;
   chat: Chat | undefined; aiWord: (id: string) => string; send: () => void; askTable: () => void; doSlash: (body: string) => boolean; pastedRef: RefObject<string[]>;
@@ -31,6 +32,8 @@ export function Composer({ draft, setDraft, inputRef, grow, attach, myConnection
   ais?: string[];
   // What this person sent in this chat, oldest first: the up arrow in an empty box brings them back, as in Claude Code.
   history?: string[];
+  // Talking into the box, where this browser or their own computer can write it out.
+  talk?: Dictate;
 }) {
   // Which of their sent messages the box holds now, while it is unchanged (null: none).
   const [recall, setRecall] = useState<number | null>(null);
@@ -174,7 +177,7 @@ export function Composer({ draft, setDraft, inputRef, grow, attach, myConnection
             }
           }}
         />
-        <AttachButtons a={attach} />
+        <AttachButtons a={attach} talk={talk} />
         <button className="btn" disabled={(!draft.trim() && attach.pending.length === 0) || attach.busy || attach.recording}>Send</button>
       </form>
     </>

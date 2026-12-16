@@ -45,6 +45,7 @@ import { tableReads } from "./reads";
 import { Composer, runsHere } from "./composer";
 import { BackRoom, useBackRoom, useThinking } from "./back-room";
 import { useLocal } from "./computer";
+import { useDictate } from "./dictate";
 import { ComputerWindows, type ComputerApi, type Pane } from "./computer-windows";
 import { SidebarIcon, TerminalIcon } from "@/components/icons";
 import styles from "./room.module.css";
@@ -402,6 +403,17 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
   // can already run commands there with their approval.
   const canComputer = self.role !== "client" && myConnection?.kind === "claude" && !!myConnection.full_claude;
   const { local, refresh: refreshLocal } = useLocal(supabase, table.id, canComputer);
+  // Talking into the box: what is said goes in after what was already written, live as it is heard where the browser
+  // can, and all at once when their own computer writes it out.
+  const talkBase = useRef<string | null>(null);
+  const talk = useDictate({ local, table: table.id, write: (words, final) => {
+    talkBase.current ??= draft;
+    const base = talkBase.current;
+    setDraft(words ? base + (base && !/\s$/.test(base) ? " " : "") + words : base);
+    if (final) talkBase.current = null;
+    requestAnimationFrame(grow);
+  } });
+  useEffect(() => { if (talk.error) { attach.setError(talk.error); talk.setError(""); } }, [talk.error]);
   const computer = useRef<ComputerApi>(null);
   // Run on a command in an answer by their own AI, and nobody else's: in their own terminal, as they press it.
   const runLine = useCallback((line: string) => computer.current?.run(line), []);
@@ -1486,7 +1498,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
             <Composer draft={draft} setDraft={setDraft} inputRef={inputRef} grow={grow} attach={attach} myConnection={myConnection} myCommands={myCommands}
               members={members} me={me} chat={chat} aiWord={aiWord} send={send} askTable={askTable} doSlash={doSlash} pastedRef={pastedRef} onType={(text) => typed(text, chat?.id)}
               ais={[...new Set(connections.filter((c) => !c.revoked_at && members.some((p) => p.id === c.member_id && p.role !== "client")).map((c) => c.kind))]}
-              history={sentHere} />
+              history={sentHere} talk={talk} />
             <div className={styles.composerTools}>
               {chat?.answers !== "off" && myConnection?.kind === "claude" && myConnection.full_claude && (
                 <ModePick value={myConnection.mode ?? "auto"} onPick={(m) => setMode(myConnection.id, m)} />

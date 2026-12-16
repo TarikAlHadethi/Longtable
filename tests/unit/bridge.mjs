@@ -64,6 +64,8 @@ check("a name made to point here is turned away", (await raw(`/term${t(mine)}`, 
 check("no key, no terminal", (await raw(`/term${t(mine)}`, { method: "POST", body: { line: "echo no" } })).status === 401);
 check("another table's key does not open this one", (await raw(`/term${t(mine)}`, { method: "POST", key: notAllowed.local.key, body: { line: "echo no" } })).status === 401);
 check("a table Longtable did not allow is closed, even with its key", (await raw(`/term${t(notAllowed)}`, { method: "POST", key: notAllowed.local.key, body: { line: "echo no" } })).status === 401);
+check("no key, no listening to what was said", (await raw(`/hear${t(mine)}`, { method: "POST", body: { x: 1 } })).status === 401);
+check("another site cannot send a recording to be heard", (await raw(`/hear${t(mine)}`, { method: "POST", origin: "https://evil.example", key: mine.local.key, body: { x: 1 } })).status === 403);
 const pre = await raw(`/term${t(mine)}`, { method: "OPTIONS" });
 check("the page's preflight is answered for Longtable only", pre.status === 204 && pre.headers["access-control-allow-origin"] === APP && pre.headers["access-control-allow-private-network"] === "true");
 

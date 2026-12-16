@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { FileRef } from "./types";
+import type { Dictate } from "./dictate";
 import { PersonalError } from "@/lib/report.mjs";
 import { createPortal } from "react-dom";
 import { useClosing } from "@/components/use-escape";
@@ -156,14 +157,24 @@ const Stop = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.500" /></svg>
 );
 
-// The two buttons beside the message box: attach, and record.
-export function AttachButtons({ a, disabled }: { a: Attach; disabled?: boolean }) {
+// The two buttons beside the message box: attach, and the microphone. With dictation (`talk`), the microphone writes what
+// is said into the box; without it, it records a voice note.
+export function AttachButtons({ a, disabled, talk }: { a: Attach; disabled?: boolean; talk?: Dictate }) {
   const input = useRef<HTMLInputElement>(null);
   const clock = `${Math.floor(a.seconds / 60)}:${String(a.seconds % 60).padStart(2, "0")}`;
+  const talkClock = `${Math.floor((talk?.seconds ?? 0) / 60)}:${String((talk?.seconds ?? 0) % 60).padStart(2, "0")}`;
   return (
     <div className={s.buttons}>
       <input ref={input} type="file" multiple hidden data-testid="attach-input" onChange={(e) => { a.add(e.target.files); e.target.value = ""; }} />
-      {a.recording ? (
+      {talk?.on ? (
+        <>
+          <span className={s.recording} role="status" data-testid="talk-on"><i className={s.recDot} />{talk.mode === "local" ? talkClock : "Listening"}</span>
+          <button type="button" className={s.icon} onClick={() => talk.stop(false)} aria-label="Stop and keep none of it" title="Throw away"><Cross /></button>
+          <button type="button" className={`${s.icon} ${s.iconOn}`} onClick={() => talk.stop(true)} aria-label="Stop and write it in the box" title="Done" data-testid="talk-stop"><Stop /></button>
+        </>
+      ) : talk?.busy ? (
+        <span className={s.recording} role="status" data-testid="talk-busy">Writing it out</span>
+      ) : a.recording ? (
         <>
           <span className={s.recording} role="status"><i className={s.recDot} />{clock}</span>
           <button type="button" className={s.icon} onClick={() => a.stopRecording(false)} aria-label="Throw the recording away" title="Throw away"><Cross /></button>
@@ -172,7 +183,9 @@ export function AttachButtons({ a, disabled }: { a: Attach; disabled?: boolean }
       ) : (
         <>
           <button type="button" className={s.icon} disabled={disabled} onClick={() => input.current?.click()} aria-label="Attach a picture, a file or a video" title="Attach" data-testid="attach-button"><Clip /></button>
-          <button type="button" className={s.icon} disabled={disabled} onClick={a.startRecording} aria-label="Record a voice note" title="Record a voice note" data-testid="attach-record"><Mic /></button>
+          {talk?.mode
+            ? <button type="button" className={s.icon} disabled={disabled} onClick={talk.start} aria-label="Talk to write" title="Talk to write" data-testid="talk"><Mic /></button>
+            : <button type="button" className={s.icon} disabled={disabled} onClick={a.startRecording} aria-label="Record a voice note" title="Record a voice note" data-testid="attach-record"><Mic /></button>}
         </>
       )}
     </div>

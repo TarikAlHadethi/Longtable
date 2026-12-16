@@ -1,7 +1,9 @@
 import { fork } from "node:child_process";
 import { createServer } from "node:http";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { release } from "node:os";
+import { release, tmpdir } from "node:os";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Terminal } from "./terminal.mjs";
 
@@ -76,6 +78,14 @@ export function startBridge({ app, seats, home, log, port = 0 }) {
     req.on("end", () => { try { ok(s ? JSON.parse(s) : {}); } catch { fail(new Error("not JSON")); } });
     req.on("error", fail);
   });
+  // A body of bytes, up to `cap`.
+  const raw = (req, cap) => new Promise((ok, fail) => {
+    const parts = [];
+    let n = 0;
+    req.on("data", (d) => { n += d.length; if (n > cap) { fail(new Error("too long")); req.destroy(); } else parts.push(d); });
+    req.on("end", () => ok(Buffer.concat(parts)));
+    req.on("error", fail);
+  });
   // A stream of lines of JSON, kept open with a blank line now and then.
   const stream = (req, res, first, add, remove) => {
     res.writeHead(200, { ...cors, "Content-Type": "application/x-ndjson", "Cache-Control": "no-store" });
@@ -109,6 +119,17 @@ export function startBridge({ app, seats, home, log, port = 0 }) {
           (w) => t.listeners.delete(w));
       }
       if (req.method !== "POST") return send(res, 404, { error: "nothing here" });
+      // Talking into the message box: a short recording in, its words out, heard on this computer.
+      if (path === "/hear") {
+        const audio = await raw(req, 12 * 1024 * 1024);
+        const dir = mkdtempSync(join(tmpdir(), "lt-hear-"));
+        try {
+          const file = join(dir, "said.webm");
+          writeFileSync(file, audio);
+          const { hearClip } = await import("./media.mjs");
+          return send(res, 200, { text: await hearClip(file) });
+        } finally { rmSync(dir, { recursive: true, force: true }); }
+      }
       const b = await body(req);
       // Keys as typed, or a whole command from the chat's "!".
       if (path === "/term") { const t = termFor(seat, termId(url)).term; await (typeof b.line === "string" ? t.run(b.line) : t.write(b.data)); return send(res, 200, { ok: true }); }
