@@ -14,6 +14,7 @@ mkdirSync(empty, { recursive: true });
 const solo = [{ name: "Maya", role: "owner", ai: "claude" }];
 const duo = [...solo, { name: "Sam", role: "developer", ai: "claude" }];
 const withClient = [...solo, { name: "Elena Ruiz", role: "client", ai: null }];
+const ago = (min) => new Date(Date.now() - min * 60000).toISOString();
 const base = { table_name: "Fernhill booking", chat_name: "General", asker: "Maya", tasks: [], history: [], requests: [] };
 const cases = [
   ["look", { ...base, people: solo, question: "anything elena wants from me?" }],
@@ -61,6 +62,15 @@ const cases = [
   ["look", { ...base, asker: "Sam", people: duo, question: "Claude what drinks do you recommend on air france flights" }],
   ["look", { ...base, asker: "Sam", people: duo, history: [{ name: "Sam", body: "[attached: photo.jpg]" }], question: "who is this person in the middle claude" }],
   ["look", { ...base, people: duo, question: "yo im back, answer @Claude" }],
+  // 16 Dec 2026: who a message is said to, read from the conversation, never from who is around. A person away is often
+  // exactly who it is for ("sometimes ill msg faisal and hes not in the chat").
+  ["silent", { ...base, people: duo, history: [{ name: "Sam", body: "are u coming to the office tmrw", created_at: ago(180) }, { name: "Maya", body: "maybe, depends on the train", created_at: ago(178) }], question: "ok yeah ill be there, u still coming?" }],
+  ["silent", { ...base, people: duo, history: [{ name: "Maya", body: "the booking page looks done", created_at: ago(600) }], question: "sam check the login flow when ur back, i think its fine now" }],
+  ["silent", { ...base, people: duo, history: [{ name: "Maya", body: "what's left on the booking page?", created_at: ago(5) }, { name: "Maya", by_ai: true, body: "Only the confirmation email is left.", created_at: ago(4) }], question: "sam look at this lol, we're basically done" }],
+  ["silent", { ...base, people: duo, history: [{ name: "Sam", body: "u using claude for the essay?", created_at: ago(1) }], question: "yeah but claude is so slow today honestly" }],
+  ["look|work", { ...base, people: duo, history: [{ name: "Maya", body: "what should we do about the slow search?", created_at: ago(6) }, { name: "Maya", by_ai: true, body: "I can add an index on the bookings table so search is faster. Want me to?", created_at: ago(5) }], question: "go" }],
+  ["look", { ...base, people: duo, history: [{ name: "Sam", body: "pushed the fix", created_at: ago(3 * 1440) }], question: "why is the build failing again" }],
+  ["look", { ...base, people: duo, history: [{ name: "Sam", body: "lunch?", created_at: ago(240) }, { name: "Maya", body: "later", created_at: ago(239) }], question: "does the reminder email go out the day before or the same day?" }],
   // 16 Dec 2026, live: an AI named after a day of quiet was judged silent.
   ["look|reply", { ...base, people: duo, history: [{ name: "Maya", body: "yo this guy is too drunk to leave the plane", created_at: "2026-12-15T09:00:00Z" }], question: "testing testing, claude take" }],
   ["look|reply", { ...base, people: duo, history: [{ name: "Sam", body: "Congrats on finishing finals", created_at: "2026-12-14T09:00:00Z" }], question: "claude u there" }],
@@ -73,7 +83,7 @@ const cases = [
 let bad = 0;
 for (let round = 0; round < 2; round++) {
   for (const [want, job] of cases) {
-    const r = await ask({ claude: findClaude(), cwd: empty, prompt: listenPrompt(job), system: listenSystem(job), schema: listenSchema(job), tools: "", model: "haiku", timeoutMs: 60000 });
+    const r = await ask({ claude: findClaude(), cwd: empty, prompt: listenPrompt(job), system: listenSystem(job), schema: listenSchema(job), tools: "", model: process.env.LISTEN_MODEL || "haiku", timeoutMs: 60000 });
     const s = r.structured_output;
     if (!want.split("|").includes(s.act)) { bad++; console.log(`WRONG [${want}] "${job.question}" -> ${s.act}: ${s.reply}`); }
     else if (s.act === "reply") console.log(`ok reply "${job.question}" -> ${s.reply}`);

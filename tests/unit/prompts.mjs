@@ -12,7 +12,7 @@ process.env.LONGTABLE_HOME = join(scratch, "home");
 mkdirSync(process.env.LONGTABLE_HOME, { recursive: true });
 // What a person's Claude keeps is read from here, never from the real ~/.claude of whoever runs this.
 process.env.LONGTABLE_CLAUDE_HOME = join(scratch, "claude");
-const { buildPrompt, systemFor, listenPrompt, listenSchema, listenSystem, talkingToAi, askingTheRoom, speaksToAi, namesAnAi, claimsAttached, attachAgain, notesPrompt, notesSystem, sandboxPrompt, sandboxSystem, KINDS } = await import("../../packages/connect/src/prompts.mjs");
+const { buildPrompt, systemFor, listenPrompt, listenSchema, listenSystem, talkingToAi, talkFacts, namesAnAi, claimsAttached, attachAgain, notesPrompt, notesSystem, sandboxPrompt, sandboxSystem, KINDS } = await import("../../packages/connect/src/prompts.mjs");
 const { forgetRemembers, mind, remember, remembers, cleanSources } = await import("../../packages/connect/src/context.mjs");
 const { lockedRules, webRules } = await import("../../packages/connect/src/claude.mjs");
 const { linkedSites } = await import("../../packages/connect/src/extras.mjs");
@@ -147,24 +147,22 @@ try {
   check("an answer written by another person's Claude speaks to the one who asked, never to its own person",
     forOther.includes("Tariq asked this, not Faisal") && !forOther.includes("your own person: lead") && !forOwn.includes("asked this, not"), forOther.slice(-400));
   const afterAi = listenPrompt({ ...base, asker: "Tariq", question: "who are u talking to?", history: [{ name: "Tariq", body: "1. go" }, { name: "Faisal", by_ai: true, body: "Two jobs are yours." }] });
-  check("the listener is told a question right after an AI's answer is about that answer", afterAi.includes("in a conversation with the AIs") && afterAi.lastIndexOf("TABLE>>>") < afterAi.indexOf("in a conversation with the AIs")
-    && !listenPrompt({ ...base, question: "hi", history: [{ name: "Faisal", body: "x" }] }).includes("in a conversation with the AIs"));
+  check("the listener is told, outside the fence, that an AI just answered the asker", afterAi.includes("an AI's answer to") && afterAi.lastIndexOf("TABLE>>>") < afterAi.indexOf("an AI's answer to")
+    && !listenPrompt({ ...base, question: "hi", history: [{ name: "Faisal", body: "x" }] }).includes("an AI's answer to"));
 
   const mine = [{ name: "Tariq", body: "anything left?" }, { name: "Faisal", by_ai: true, body: "Next: fix the scan field." }];
   check("someone an AI just answered, with nobody speaking since, is in a conversation with the AIs",
     talkingToAi({ asker: "Tariq", history: mine }) && !talkingToAi({ asker: "Faisal", history: mine })
     && !talkingToAi({ asker: "Tariq", history: [...mine, { name: "Faisal", body: "nice" }] }) && !talkingToAi({ asker: "Tariq", history: [] }));
-  check("the listener may neither ignore them nor answer for their AI, and still may for everyone else",
-    listenSchema({ asker: "Tariq", history: mine }).properties.act.enum.join() === "look,work"
-    && listenSchema({ asker: "Faisal", history: mine }).properties.act.enum.includes("silent")
-    && KINDS.listen.schema.properties.act.enum.includes("silent"));
+  // 16 Dec 2026: no shortcut decides for the listener but a tag; it is told who was talking to whom and judges.
+  check("talking with an AI is told to the listener as a fact, not forced", listenSchema({ asker: "Tariq", history: mine }).properties.act.enum.includes("silent") && !listenSchema({ asker: "Tariq", history: mine }).properties.act.enum.includes("reply")
+    && /an AI's answer to Tariq/.test(talkFacts({ asker: "Tariq", history: mine, people: [] })) && !/an AI's answer/.test(talkFacts({ asker: "Faisal", history: mine, people: [] })));
 {
   const people = [{ name: "Tariq", role: "owner" }, { name: "Faisal", role: "developer" }, { name: "Daniel Chedid", role: "client" }];
   const old = new Date(Date.now() - 5 * 86400000).toISOString(), now = new Date().toISOString();
   const quiet = [{ name: "Faisal", body: "anything for me?", created_at: old }, { name: "Tariq", by_ai: true, body: "No.", created_at: old }];
-  const room = (question, history = quiet) => askingTheRoom({ asker: "Tariq", people, question, history });
-  check("a question to the room after quiet is never ignored", room("can i pls know what tf hes delaying launch for?")
-    && !listenSchema({ asker: "Tariq", people, question: "why is he late?", history: quiet }).properties.act.enum.includes("silent"));
+  const facts = talkFacts({ asker: "Tariq", people, history: [...quiet, { name: "Faisal", body: "heading in", created_at: new Date(Date.now() - 3 * 3600000).toISOString() }] });
+  check("the listener is told when each other person last wrote, away or not", /Faisal last wrote here 3 hours ago/.test(facts) && /Daniel Chedid has not written in what you see/.test(facts) && !/Tariq last/.test(facts), facts);
   const tagged = (question) => namesAnAi({ question });
   // 14 Dec 2026: "the PDF I attached is the current version" with nothing on the answer.
   const claims = ["the PDF I attached is the current version", "I've attached the cheat sheet", "The PDF is attached.", "Here's the PDF:", "here is the file", "Attached is the new version", "see the attached sheet", "I put the PDF on this answer"];
@@ -175,14 +173,6 @@ try {
     && !tagged("claude can u look") && !tagged("its very limiting to native claude so i gotta make this change") && !tagged("claudes onto it rn")
     && !tagged("claudette said hi") && !tagged("email me at a@b.co") && !tagged("me@claude.ai") && !tagged("the table is wide")
     && listenSchema({ asker: "Tariq", people, question: "@Claude ok", history: [{ name: "Faisal", body: "yo", created_at: now }] }).properties.act.enum.join() === "look,work");
-  const speaks = (question, history = quiet) => speaksToAi({ asker: "Tariq", people, question, history });
-  // 16 Dec 2026: "testing testing, claude take" after a day of quiet was judged silent.
-  check("an AI named while nobody else talks is never ignored; with others talking, or naming them, it is judged", speaks("testing testing, claude take") && speaks("claude u there") && speaks("ok chatgpt go")
-    && !listenSchema({ asker: "Tariq", people, question: "testing testing, claude take", history: quiet }).properties.act.enum.includes("silent")
-    && !speaks("claude is so slow today", [{ name: "Faisal", body: "yo", created_at: now }]) && !speaks("faisal did claude fix it") && !speaks("claudette said hi") && !speaks("nice one"));
-  check("a question naming someone, or during their talk, or without ?, may stay silent", !room("faisal u coming?") && !room("@Daniel why?")
-    && !room("is daniel's thing done?") && !room("u coming?", [{ name: "Faisal", body: "heading in", created_at: now }]) && !room("he is delaying launch")
-    && listenSchema({ asker: "Tariq", people, question: "faisal u coming?", history: quiet }).properties.act.enum.includes("silent"));
 }
 
   // ---- each AI's own notes
