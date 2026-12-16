@@ -15,9 +15,13 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, re
 import { dirname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { home, log } from "./store.mjs";
+import { mayFetch, onPath, register } from "./installs.mjs";
 import { fetchChecked } from "./update.mjs";
 
 const media = () => join(home, "media");
+const ownFfmpeg = () => process.env.LONGTABLE_FFMPEG !== "fetch" && onPath("ffmpeg", ["-hide_banner", "-version"]);
+const ownDeno = () => process.env.LONGTABLE_DENO !== "fetch" && onPath("deno", ["--version"]);
+const ownYtdlp = () => process.env.LONGTABLE_YTDLP !== "fetch" && onPath("yt-dlp", ["--version"]);
 const PLATFORM = `${process.platform}-${process.arch}`;
 
 // The exact builds of ffmpeg on npm, one for each system they are made for.
@@ -68,17 +72,17 @@ const memo = (key, make) => {
   return once.get(key);
 };
 
+const ffmpegDir = () => join(media(), `ffmpeg-${FFMPEG[PLATFORM]}`);
+const ffmpegBin = () => join(ffmpegDir(), process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg");
 // ffmpeg: the computer's own, else the one fetched for it.
 export function ffmpegPath() {
   return memo("ffmpeg", async () => {
     // LONGTABLE_FFMPEG=fetch skips the computer's own, for the tests of the fetched one.
-    const own = process.env.LONGTABLE_FFMPEG === "fetch" ? null : spawnSync("ffmpeg", ["-hide_banner", "-version"], { windowsHide: true, timeout: 15000 });
-    if (own?.status === 0) return "ffmpeg";
+    if (ownFfmpeg()) return "ffmpeg";
     const version = FFMPEG[PLATFORM];
     if (!version) throw new Error(`there is no ffmpeg build for ${PLATFORM}`);
-    const dir = join(media(), `ffmpeg-${version}`);
-    const bin = join(dir, process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg");
-    if (!existsSync(bin)) { log(`media: fetching ffmpeg ${version} for this computer`); await lay(`@ffmpeg-installer/${PLATFORM}`, version, dir); }
+    const bin = ffmpegBin();
+    if (!existsSync(bin)) { mayFetch("ffmpeg"); log(`media: fetching ffmpeg ${version} for this computer`); await lay(`@ffmpeg-installer/${PLATFORM}`, version, ffmpegDir()); }
     return bin;
   });
 }
@@ -92,11 +96,15 @@ async function download(url, to, sha256) {
   renameSync(`${to}.part`, to);
 }
 const hasModel = () => MODEL_FILES.every((f) => existsSync(join(MODEL_DIR(), f.name)));
+const sherpaRoot = () => join(media(), `sherpa-${SHERPA}`, "node_modules");
+const hasSherpa = () => existsSync(join(sherpaRoot(), "sherpa-onnx-node", "package.json")) && existsSync(join(sherpaRoot(), SHERPA_PLATFORM, "package.json"));
 
 // The speech-to-text library and its model.
 export function speechReady() {
   return memo("speech", async () => {
-    const root = join(media(), `sherpa-${SHERPA}`, "node_modules");
+    const root = sherpaRoot();
+    if (!hasSherpa()) mayFetch("speech");
+    if (!hasModel()) { mayFetch("whisper"); mayFetch("vad"); }
     if (!existsSync(join(root, "sherpa-onnx-node", "package.json"))) { log(`media: fetching sherpa-onnx ${SHERPA}`); await lay("sherpa-onnx-node", SHERPA, join(root, "sherpa-onnx-node")); }
     if (!existsSync(join(root, SHERPA_PLATFORM, "package.json"))) { log(`media: fetching ${SHERPA_PLATFORM} ${SHERPA}`); await lay(SHERPA_PLATFORM, SHERPA, join(root, SHERPA_PLATFORM)); }
     if (!hasModel()) {
@@ -337,12 +345,18 @@ const YTDLP_BUILDS = {
 const DENO = "2.9.6";
 const DENO_BUILDS = { "win32-x64": "@deno/win32-x64", "win32-arm64": "@deno/win32-arm64", "darwin-x64": "@deno/darwin-x64", "darwin-arm64": "@deno/darwin-arm64", "linux-x64": "@deno/linux-x64-glibc", "linux-arm64": "@deno/linux-arm64-glibc" };
 
+const ytdlpBin = () => join(media(), `yt-dlp-${YTDLP}`, process.platform === "win32" ? "yt-dlp.exe" : "yt-dlp");
+const denoDir = () => join(media(), `deno-${DENO}`);
+const denoBin = () => join(denoDir(), process.platform === "win32" ? "deno.exe" : "deno");
 export function ytdlpPath() {
   return memo("ytdlp", async () => {
     const build = YTDLP_BUILDS[PLATFORM];
     if (!build) throw new Error(`there is no yt-dlp build for ${PLATFORM}`);
-    const bin = join(media(), `yt-dlp-${YTDLP}`, process.platform === "win32" ? "yt-dlp.exe" : "yt-dlp");
+    // The computer's own yt-dlp first, as for ffmpeg and Deno; ours only with the person's yes.
+    if (ownYtdlp()) return "yt-dlp";
+    const bin = ytdlpBin();
     if (!existsSync(bin)) {
+      mayFetch("ytdlp");
       log(`media: fetching yt-dlp ${YTDLP} for this computer`);
       mkdirSync(dirname(bin), { recursive: true });
       await download(`https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP}/${build[0]}`, bin, build[1]);
@@ -354,13 +368,12 @@ export function ytdlpPath() {
 export function denoPath() {
   return memo("deno", async () => {
     // LONGTABLE_DENO=fetch skips the computer's own, for the tests of the fetched one.
-    const own = process.env.LONGTABLE_DENO === "fetch" ? null : spawnSync("deno", ["--version"], { windowsHide: true, timeout: 15000 });
-    if (own?.status === 0) return "deno";
+    if (ownDeno()) return "deno";
     const pkg = DENO_BUILDS[PLATFORM];
     if (!pkg) throw new Error(`there is no Deno build for ${PLATFORM}`);
-    const dir = join(media(), `deno-${DENO}`);
-    const bin = join(dir, process.platform === "win32" ? "deno.exe" : "deno");
-    if (!existsSync(bin)) { log(`media: fetching Deno ${DENO} for this computer`); await lay(pkg, DENO, dir); }
+    const dir = denoDir();
+    const bin = denoBin();
+    if (!existsSync(bin)) { mayFetch("deno"); log(`media: fetching Deno ${DENO} for this computer`); await lay(pkg, DENO, dir); }
     if (!existsSync(bin)) throw new Error("Deno came without its program");
     return bin;
   });
@@ -446,3 +459,11 @@ export async function watchLink(url, into) {
   if (!info) throw new Error("it could not be kept");
   return { ...info, watched: fromSeen(info.key, into) };
 }
+
+// Where each of these is, for the cards that ask before anything is fetched and the list in the person's AI window.
+register("ffmpeg", { present: () => (ownFfmpeg() ? "own" : existsSync(ffmpegBin()) ? "ours" : null), available: () => !!FFMPEG[PLATFORM], paths: () => [ffmpegDir()] });
+register("speech", { present: () => (hasSherpa() ? "ours" : null), paths: () => [join(media(), `sherpa-${SHERPA}`)] });
+register("whisper", { present: () => (MODEL_FILES.filter((f) => f.name.startsWith("base-")).every((f) => existsSync(join(MODEL_DIR(), f.name))) ? "ours" : null), paths: () => MODEL_FILES.filter((f) => f.name.startsWith("base-")).map((f) => join(MODEL_DIR(), f.name)) });
+register("vad", { present: () => (existsSync(join(MODEL_DIR(), "silero_vad.onnx")) ? "ours" : null), paths: () => [join(MODEL_DIR(), "silero_vad.onnx")] });
+register("ytdlp", { present: () => (ownYtdlp() ? "own" : existsSync(ytdlpBin()) ? "ours" : null), available: () => !!YTDLP_BUILDS[PLATFORM], paths: () => [dirname(ytdlpBin()), join(media(), "yt-dlp-cache")] });
+register("deno", { present: () => (ownDeno() ? "own" : existsSync(denoBin()) ? "ours" : null), available: () => !!DENO_BUILDS[PLATFORM], paths: () => [denoDir()] });

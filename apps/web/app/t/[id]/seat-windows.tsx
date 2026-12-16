@@ -170,6 +170,7 @@ export function AiWindow({ tableId, me, person, conn, commands, on, busy, onSpee
             </div>
           </div>
         )}
+        {mine && live && conn?.kind === "claude" && live.limits?.installs && <OnThisComputer conn={live} />}
         {!mine && live && (
           <p className={s.sub} style={{ margin: 0 }}>Only {first} can change what their AI runs and what it may open.</p>
         )}
@@ -246,5 +247,48 @@ export function TableWindow({ me, tableName, writer, tableModel, onTableModel, p
         </div>
       </div>
     </div>
+  );
+}
+
+// What Longtable installed on this computer for the AIs, folded away in the person's own AI window: each feature,
+// whether it is set up (their own copy or one Longtable fetched, and how big), whether it may be installed without
+// asking, and Remove. Nothing here is ever installed until they said yes on a card.
+const INSTALL_TITLES: [string, string][] = [["recordings", "Watch and hear recordings"], ["links", "Watch video links"], ["pdfs", "Read long PDFs"], ["terminal", "Terminal"], ["pages", "Open web pages"]];
+function OnThisComputer({ conn }: { conn: Connection }) {
+  const [here, setHere] = useState(conn.limits?.installs || {});
+  const [failed, setFailed] = useState("");
+  useEffect(() => { setHere(conn.limits?.installs || {}); }, [conn.limits?.installs]);
+  const change = async (feature: string, choice: "always" | "ask" | "never" | "remove") => {
+    const was = here;
+    setHere({ ...here, [feature]: { ...here[feature], choice: choice === "remove" ? "ask" : choice, ...(choice === "remove" ? { state: "none" as const, mb: 0 } : {}) } });
+    const { error } = await browserClient().rpc("set_install_choice", { conn: conn.id, feature, choice });
+    if (error) { setHere(was); setFailed("That did not change. Try again."); } else setFailed("");
+  };
+  const ready = INSTALL_TITLES.filter(([f]) => here[f] && here[f].state !== "none" && here[f].state !== "partial").length;
+  const size = (mb: number) => (mb >= 1000 ? `${(mb / 1000).toFixed(1)} GB` : `${mb} MB`);
+  return (
+    <details className={s.computer} data-testid="on-this-computer">
+      <summary><span>On this computer</span><b>{ready} of {INSTALL_TITLES.length} set up</b></summary>
+      <div className={s.computerList}>
+        {INSTALL_TITLES.map(([f, title]) => {
+          const h = here[f];
+          if (!h) return null;
+          return (
+            <div key={f} className={s.computerRow} data-feature={f}>
+              <div>
+                <b>{title}</b>
+                <span>{h.state === "own" ? "Ready, with your own copy" : h.state === "ours" ? `Installed by Longtable, ${size(h.mb)}` : h.state === "partial" ? `Partly installed, ${size(h.mb)}` : "Not installed"}</span>
+              </div>
+              <div className={s.computerAct}>
+                <Select label={`${title}: when it is needed`} value={h.choice} onChange={(v) => change(f, v as "always" | "ask" | "never")}
+                  options={[{ value: "ask", label: "Ask first" }, { value: "always", label: "Always allow" }, { value: "never", label: "Never" }]} />
+                {(h.state === "ours" || h.state === "partial") && <button type="button" className={room.toolLink} onClick={() => change(f, "remove")} data-testid="install-remove">Remove</button>}
+              </div>
+            </div>
+          );
+        })}
+        {failed && <p className={s.sub} role="status" style={{ margin: 0 }}>{failed}</p>}
+      </div>
+    </details>
   );
 }

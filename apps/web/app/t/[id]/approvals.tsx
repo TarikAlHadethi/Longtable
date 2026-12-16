@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { Approval } from "./types";
+import type { Approval, InstallCard } from "./types";
 import styles from "./room.module.css";
 
 // The tools that run a command: Bash, and on Windows Claude Code's PowerShell.
@@ -40,6 +40,8 @@ export function ApprovalCards({ items, ai, onAnswer, onReply }: {
       <button type="button" className={`${styles.toolLink} ${styles.asksHide}`} onClick={() => setTucked(true)} data-testid="approvals-hide">Hide for now</button>
       {items.map((a) => a.kind === "question"
         ? <Question key={a.id} a={a} ai={ai} onReply={onReply} />
+        : a.kind === "install" && a.options && !Array.isArray(a.options)
+        ? <div key={a.id} className={`${styles.card} ${styles.ask}`} data-approval={a.id} data-kind="install"><Install card={a.options} onAnswer={(allow, always) => onAnswer(a, allow, always)} /></div>
         : (
           <div key={a.id} className={`${styles.card} ${styles.ask}`} data-approval={a.id}>
             <div className={styles.cardTitle}>Your {ai} wants to {SHELLS.includes(a.tool) ? "run" : a.tool === "Edit" || a.tool === "Write" ? "change" : "use"}</div>
@@ -61,6 +63,36 @@ export function ApprovalCards({ items, ai, onAnswer, onReply }: {
   );
 }
 
+const size = (mb: number) => (mb >= 1000 ? `${(mb / 1000).toFixed(1)} GB` : `${mb} MB`);
+// Something a feature needs that this computer does not have, as Claude Code asks before it runs something: what it is
+// for, who needed it, how big it is, and, folded, every program in it, so anyone can see exactly what would land on
+// their computer before they say yes. Also shown in place (the terminal window) where a feature is opened from the page.
+export function Install({ card, onAnswer }: { card: InstallCard; onAnswer: (allow: boolean, always: boolean) => void }) {
+  return (
+    <>
+      <div className={styles.cardTitle}>Longtable wants to install {card.title.charAt(0).toLowerCase() + card.title.slice(1)}</div>
+      <div className={styles.askWhy} data-testid="install-why">{card.who ? `${card.who}'s request needs it, ${card.why}.` : `It's needed ${card.why}.`} About {size(card.mb)}, downloaded once.</div>
+      <details className={styles.installWhat}>
+        <summary data-testid="install-what">What&rsquo;s in it ({card.programs.length})</summary>
+        <ul>
+          {card.programs.map((p) => (
+            <li key={p.name} data-testid="install-program">
+              <b>{p.url ? <a href={p.url} target="_blank" rel="noreferrer noopener" className="text-link">{p.name}</a> : p.name}</b>
+              <span>{p.what}</span>
+              <span className={styles.installMeta}>{size(p.mb)} · from {p.from} · {p.licence}</span>
+            </li>
+          ))}
+        </ul>
+      </details>
+      <div className={styles.askRow}>
+        <button className="btn" onClick={() => onAnswer(true, false)} data-testid="allow">Allow once</button>
+        <button className="btn btn-quiet" onClick={() => onAnswer(true, true)} data-testid="always">Always allow</button>
+        <button className="btn btn-quiet" onClick={() => onAnswer(false, false)} data-testid="deny">Deny</button>
+      </div>
+    </>
+  );
+}
+
 function Question({ a, ai, onReply }: { a: Approval; ai: string; onReply: (a: Approval, words: string) => void }) {
   const [own, setOwn] = useState("");
   return (
@@ -68,7 +100,7 @@ function Question({ a, ai, onReply }: { a: Approval; ai: string; onReply: (a: Ap
       <div className={styles.cardTitle}>Your {ai} asks</div>
       <div className={styles.askQuestion}>{a.summary}</div>
       <div className={styles.askChoices}>
-        {(a.options || []).map((o, i) => (
+        {(Array.isArray(a.options) ? a.options : []).map((o, i) => (
           <button key={i} className={`btn btn-quiet ${styles.askChoice}`} onClick={() => onReply(a, o.label)} data-testid="choice">
             <b>{o.label}</b>{o.about && <span>{o.about}</span>}
           </button>

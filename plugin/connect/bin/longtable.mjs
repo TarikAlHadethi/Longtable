@@ -54,8 +54,8 @@ async function connect() {
   const codex = ai === "codex" ? findCodex() : null;
   // No Claude Code this connection can run: it is installed now with Anthropic's own installer, so connecting never
   // stops on a step someone skipped. --no-install leaves it to the person.
-  if (ai === "claude" && !claude && !args.includes("--no-install")) {
-    say("Claude Code isn't on this computer yet, outside the Claude app. Installing it with Anthropic's installer (claude.ai/install), one moment.");
+  if (ai === "claude" && !claude && !args.includes("--no-install") && await yesTo("Claude Code isn't on this computer yet, outside the Claude app. Install it with Anthropic's own installer (claude.ai/install, about 200 MB)?")) {
+    say("Installing Claude Code, one moment.");
     claude = installClaude();
     if (claude) say("Claude Code is installed.");
   }
@@ -164,6 +164,15 @@ async function setup() {
   } catch {}
   writeFileSync(lock, `${process.pid} ${Date.now()}`);
   try { await setupOnce(); } finally { try { rmSync(lock, { force: true }); } catch {} }
+}
+// Asked in the terminal when someone is there to answer, as nothing is installed without a yes. Run by their own Claude
+// from the Connect message (which says it installs Claude Code when missing), there is nobody to type: their Claude
+// showed them the command and they allowed it.
+async function yesTo(question) {
+  if (!process.stdin.isTTY) return true;
+  const { createInterface } = await import("node:readline/promises");
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try { return /^\s*(y|yes)?\s*$/i.test(await rl.question(`${question} [Y/n] `)); } finally { rl.close(); }
 }
 async function setupOnce() {
   const app = option("app") || readConfig().app || "https://longtable.chat";

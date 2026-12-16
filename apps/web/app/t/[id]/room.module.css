@@ -156,6 +156,12 @@
 .askWhy { font-size: 14px; line-height: 1.4; color: var(--muted); margin: 0 0 6px; }
 .askWhat { font-size: 14.5px; line-height: 1.45; color: var(--ink-2); background: var(--paper); border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; overflow-wrap: anywhere; white-space: pre-wrap; max-height: 220px; overflow-y: auto; }
 .askRow { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.installWhat { margin-top: 2px; font-size: 13.5px; }
+.installWhat summary { cursor: pointer; color: var(--sage-ink, var(--ink-2)); font-weight: 520; width: fit-content; }
+.installWhat ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 9px; max-height: 260px; overflow-y: auto; }
+.installWhat li { display: flex; flex-direction: column; gap: 1px; line-height: 1.4; color: var(--ink-2); }
+.installWhat li b { font-weight: 560; color: var(--ink); }
+.installMeta { font-size: 12.5px; color: var(--muted); }
 .askQuestion { font-size: 15.5px; line-height: 1.45; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .askChoices { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
 .askChoice { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; white-space: normal; height: auto; padding: 8px 12px; }

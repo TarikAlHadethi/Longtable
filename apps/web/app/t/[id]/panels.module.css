@@ -125,3 +125,17 @@
 /* The effort menu: wide enough that "Extra high" sits on one line, in the box and in its menu. */
 .effortPick { display: block; width: 150px; font-weight: 500; }
 .effortPick button[aria-haspopup] { padding: 6px 12px; border-radius: 9px; }
+
+/* "On this computer", folded in the person's own AI window: shaped like the facts above it. */
+.computer { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 0 18px; }
+.computer > summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 13px 0; font-size: 15.5px; cursor: pointer; list-style: none; }
+.computer > summary::-webkit-details-marker { display: none; }
+.computer > summary span { color: var(--muted); }
+.computer > summary b { font-weight: 560; }
+.computerList { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.computerRow { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 0; }
+.computerRow + .computerRow { border-top: 1px solid var(--line); }
+.computerRow > div:first-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.computerRow b { font-weight: 560; font-size: 15px; }
+.computerRow span { font-size: 13.5px; color: var(--muted); }
+.computerAct { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }

@@ -18,6 +18,8 @@ const CHROME = process.env.CHROME_PATH || "C:/Program Files/Google/Chrome/Applic
 // Full Claude Code is on by default for a real person, and asks them before it runs anything. The suites written for
 // the locked mode run their connections in it; the suites for full Claude Code turn it back on (LONGTABLE_FULL: "on").
 process.env.LONGTABLE_FULL ??= "off";
+// The suites fetch what they need on purpose (ffmpeg, the speech model and the rest): no card is waited for.
+process.env.LONGTABLE_INSTALLS ??= "allow";
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

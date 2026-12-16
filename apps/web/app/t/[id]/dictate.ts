@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Local } from "./computer";
+import type { InstallCard } from "./types";
 
 // Talking into the message box, as in Claude's own app: one button, a small wave while it listens, and the words
 // written into the box as they are said, greyed until it stops. The browser's own dictation where it has one (Chrome,
@@ -37,6 +38,10 @@ export function useDictate({ local, table, write }: { local: Local | null; table
   const [on, setOn] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // Hearing on their computer needs the speech model, which is installed only with their yes: the card for it.
+  const [needs, setNeeds] = useState<InstallCard | null>(null);
+  const needsRef = useRef<InstallCard | null>(null);
+  needsRef.current = needs;
   const [levels, setLevels] = useState<number[]>(() => Array(BARS).fill(0));
   const [live, setLive] = useState<(new () => Recognition) | null>(null);
   useEffect(() => { setLive(() => browserDictation()); }, []);
@@ -63,6 +68,7 @@ export function useDictate({ local, table, write }: { local: Local | null; table
       method: "POST", headers: { Authorization: `Bearer ${local.key}`, "Content-Type": type || "audio/webm" }, body: blob,
     });
     const out = await res.json().catch(() => ({}));
+    if (res.status === 409 && out.needs) throw Object.assign(new Error("needs"), { needs: out.needs as InstallCard });
     if (!res.ok) throw new Error(res.status === 404 ? "Your connection is updating. Try again in a few minutes." : out.error || `your computer said no (${res.status})`);
     return { lines: Array.isArray(out.lines) ? out.lines : null, text: String(out.text ?? "") };
   }, [local, table]);
@@ -70,7 +76,7 @@ export function useDictate({ local, table, write }: { local: Local | null; table
   // While it listens, every couple of seconds: what has been said so far. Stretches that ended a while ago are kept for
   // good and never asked about again; the rest is written as it stands and may still change.
   const listenOnce = useCallback(async (r: Run, final: boolean) => {
-    if (!r.rec || r.asking || !r.chunks.length) { if (final) writeRef.current(r.kept, true); return; }
+    if (!r.rec || r.asking || !r.chunks.length || (needsRef.current && !final)) { if (final) writeRef.current(r.kept, true); return; }
     r.asking = true;
     const until = (Date.now() - r.started) / 1000;
     try {
@@ -85,6 +91,8 @@ export function useDictate({ local, table, write }: { local: Local | null; table
       }
       writeRef.current(join(r.kept, open), final);
     } catch (e) {
+      const card = (e as { needs?: InstallCard }).needs;
+      if (card) { setNeeds(card); if (final) writeRef.current(r.kept, true); return; }
       console.warn("[dictate]", (e as Error).message);
       setError(/fetch/i.test((e as Error).message) ? "Longtable could not reach your computer. Use it on the computer your Claude runs on." : (e as Error).message);
       if (final) writeRef.current(r.kept, true);
@@ -174,7 +182,20 @@ export function useDictate({ local, table, write }: { local: Local | null; table
   }, [busy, mode, live, stop, listenOnce]);
 
   useEffect(() => () => { const r = run.current; if (r) { r.done = true; r.heard?.abort(); try { r.rec?.stop(); } catch { /* already stopped */ } close(r); } }, []);
-  return { mode, on, busy, error, setError, levels, start, stop };
+  // Their answer on the card: yes, and it listens on (the words come once the model is here); no, and it stops.
+  const answerNeeds = useCallback(async (allow: boolean, always: boolean) => {
+    const card = needsRef.current;
+    setNeeds(null);
+    if (!card || !local) return;
+    if (!allow) { stop(); return; }
+    try {
+      const res = await fetch(`http://127.0.0.1:${local.port}/install?t=${encodeURIComponent(table)}`, { method: "POST",
+        headers: { Authorization: `Bearer ${local.key}`, "Content-Type": "application/json" }, body: JSON.stringify({ feature: card.feature, always }) });
+      if (!res.ok) throw new Error(`your computer said no (${res.status})`);
+    } catch (e) { console.warn("[dictate] could not allow it:", (e as Error).message); setError("It could not be allowed. Try again."); stop(); }
+  }, [local, table, stop]);
+
+  return { mode, on, busy, error, setError, levels, start, stop, needs, answerNeeds };
 }
 
 const join = (a: string, b: string) => [a.trim(), b.trim()].filter(Boolean).join(" ");

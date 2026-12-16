@@ -70,7 +70,7 @@ export type Job = {
   created_at: string;
 };
 
-export type Limits = { storage?: { used: number; budget: number }; ai?: string | null; plan?: string | null; model?: string | null; status?: string | null; models?: string[]; fast?: string | null; fast_why?: string | null; version?: string | null; reads?: { repo: string | null; folder: string | null; known: boolean } | null; tools?: string[] | null; wake?: boolean; windows?: { name: string; used: number; resets: string | null }[] };
+export type Limits = { storage?: { used: number; budget: number }; ai?: string | null; plan?: string | null; model?: string | null; status?: string | null; models?: string[]; fast?: string | null; fast_why?: string | null; version?: string | null; reads?: { repo: string | null; folder: string | null; known: boolean } | null; tools?: string[] | null; wake?: boolean; installs?: Record<string, { state: "own" | "ours" | "partial" | "none"; choice: "always" | "ask" | "never"; mb: number }>; windows?: { name: string; used: number; resets: string | null }[] };
 // A person's own command or skill on their computer: its name and a line on what it is for.
 export type Command = { name: string; about: string; kind: "command" | "skill" | "prompt" | "builtin" };
 export type Connection = { id: string; member_id: string; kind: "claude" | "codex"; last_seen: string | null; revoked_at: string | null; created_at: string; limits?: Limits | null; model_choice?: string | null;
@@ -172,7 +172,11 @@ export const PAGE_VERSION_COLUMNS = "id, page_id, n, job_id, made_by, by_ai, not
 export const PAGE_COMMENT_COLUMNS = "id, page_id, member_id, parent_id, version, anchor, body, to_ai, resolved_at, resolved_by, deleted_at, created_at";
 
 // A request from a person's own full Claude Code, waiting for them to allow or deny it. Only they can read it.
-export type Approval = { id: string; job_id: string | null; tool: string; summary: string; why?: string | null; kind?: "approve" | "question"; options?: { label: string; about: string | null }[] | null; status: "waiting" | "allowed" | "denied" | "expired"; created_at: string };
+// What Longtable would install on the person's computer for a feature, as its card shows it: every program in it.
+export type InstallCard = { feature: string; title: string; why: string; who: string | null; mb: number;
+  programs: { name: string; what: string; mb: number; from: string; url: string | null; licence: string }[] };
+export type Approval = { id: string; job_id: string | null; tool: string; summary: string; why?: string | null; kind?: "approve" | "question" | "install";
+  options?: { label: string; about: string | null }[] | InstallCard | null; status: "waiting" | "allowed" | "denied" | "expired"; created_at: string };
 export const APPROVAL_COLUMNS = "id, job_id, tool, summary, why, kind, options, status, created_at";
 
 // A person's AI is on while its connection keeps reporting: it does so every minute, so one late report is not "off".

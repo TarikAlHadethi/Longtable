@@ -12,6 +12,8 @@ import { newer, ownDir, ownVersion, restartOnNew, updateThroughPlugin, updateTo,
 import { keepStartupCurrent, keepWakeLink } from "./autostart.mjs";
 import { SESSION_IDLE_MS, endAllSessions, endIdleSessions, endSession, keepForSession, stopLeftovers, stopProcs, touchSession } from "./procs.mjs";
 import { forgetSession, giveBackSession, sessionInUse, newSessionId, remember as rememberSession, sessionFor, takeSession, unseen } from "./sessions.mjs";
+import { apply as applyInstalls, askFor, grantedNow, markFetched, register as registerProgram, report as installsReport, status as installStatus, forgetFetched, wasFetched } from "./installs.mjs";
+import { isPdf } from "./documents.mjs";
 import { attachedPrompt, commandPrompt, fetchAttachments, tidyFiles, fetchLinks, linkedSites, linksIn, loadCommand, materialsPrompt, scanCommands, shareable } from "./extras.mjs";
 // The kinds of team job that may search the web and open the pages people linked, when locked.
 const WEB_KINDS = new Set(["look", "answer", "work", "combine", "view", "review", "plan"]);
@@ -45,7 +47,7 @@ async function report(rpc, seat, limits, model) {
   if (!limits && !model) return;
   // Whether fast mode can serve this person's Claude, as Claude Code itself last said, so their AI's window can say so.
   const fast = seat.kind === "claude" && claudeSays.fast ? { fast: claudeSays.fast, fast_why: claudeSays.fastWhy } : {};
-  try { await rpc("runner_report", { token: seat.token, limits: { ai: seat.kind, ...(limits || {}), ...fast, version: ownVersion(), wake: wakeLink, reads: readsOf(seat), tools: toolsHere(), ...(roomUsed ? { storage: roomUsed } : {}), ...(model ? { model } : {}) } }); } catch (e) { log(`limits report failed: ${e.message}`); }
+  try { await rpc("runner_report", { token: seat.token, limits: { ai: seat.kind, ...(limits || {}), ...fast, version: ownVersion(), wake: wakeLink, reads: readsOf(seat), tools: toolsHere(), installs: installsReport(), ...(roomUsed ? { storage: roomUsed } : {}), ...(model ? { model } : {}) } }); } catch (e) { log(`limits report failed: ${e.message}`); }
 }
 
 // What its AI window says it reads: the repository's address (never a sign-in in it), the name of their own folder
@@ -667,7 +669,7 @@ async function work(rpc, seat, engines, raw) {
     const control = {};
     const tell = async () => {
       told = Date.now();
-      try { if ((await rpc("runner_beat", { token: seat.token, job: job.job_id, note })) === false) control.kill?.(); } catch (e) { if (/connection was removed/i.test(e.message)) control.kill?.(); }
+      try { if ((await rpc("runner_beat", { token: seat.token, job: job.job_id, note })) === false) { control.stopped = true; control.kill?.(); } } catch (e) { if (/connection was removed/i.test(e.message)) { control.stopped = true; control.kill?.(); } }
     };
     // The newest note reaches the room within a second, and the room is told at most once a second.
     const soon = () => { if (!pending) pending = setTimeout(() => { pending = null; tell(); }, Math.max(0, 1000 - (Date.now() - told))); };
@@ -703,6 +705,30 @@ async function work(rpc, seat, engines, raw) {
           const files = shareable(laid);
           if (files.length) { try { await rpc("runner_share", { token: seat.token, job: job.job_id, files }); log(`job ${job.job_id}: shared ${files.length} file(s) with the other AIs`); } catch (e) { log(`sharing failed: ${e.message}`); } }
         }
+      }
+    }
+    // What it needs that this computer does not have (a program to watch a video, read a long PDF, open pages) is asked
+    // of the computer's owner first, on a card, as Claude Code asks before it runs something. Their own request waits
+    // for the answer; anyone else's goes on without it, the card left for them, and the AI says what it could not do.
+    if (seat.kind === "claude") {
+      const wanted = [];
+      const list = job.attachments || [];
+      if (list.some((a) => a.kind === "video" || a.kind === "audio")) wanted.push("recordings");
+      if (linksIn(job).length) wanted.push("links");
+      if (list.some((a) => isPdf(String(a.name || "")))) wanted.push("pdfs");
+      if (job.browser === true && full) wanted.push("pages");
+      const mine = job.full === true || (!!job.asker && job.asker === job.me);
+      for (const f of wanted) {
+        if (["ready", "allowed"].includes(installStatus(f))) continue;
+        if (mine) { note = "Asking you to install what it needs"; soon(); }
+        const ok = await askFor(f, {
+          wait: mine, stopped: () => !!control.stopped, who: mine ? null : job.asker || null,
+          ask: (about) => rpc("runner_ask_install", { token: seat.token, feature: f, about }),
+          answer: (id) => rpc("runner_install_answer", { token: seat.token, a: id }),
+        });
+        if (control.stopped) throw new Error("stopped");
+        if (!ok && f === "pages") job = { ...job, browser: false };
+        log(`job ${job.job_id}: ${f} ${ok ? "ready" : "not set up"}`);
       }
     }
     // What was attached in the chat, fetched to where this AI can open it.
@@ -874,6 +900,8 @@ async function work(rpc, seat, engines, raw) {
 // own browser profile) and its screenshots kept in a folder of the connection's. Run through npm's own npx beside this
 // Node when it is there (a .cmd cannot be started directly on Windows), else npx on the PATH.
 export const PLAYWRIGHT_MCP = "@playwright/mcp@0.0.83";
+// Playwright is kept in npm's own cache, so it is marked as fetched the first time a run starts it with the person's yes.
+registerProgram("playwright", { present: () => (wasFetched("playwright") ? "ours" : null), paths: () => { forgetFetched("playwright"); return []; } });
 export function browserServer(out) {
   // Beside node.exe on Windows; under lib/ beside the node binary on Mac and Linux.
   const npxCli = [join(dirname(process.execPath), "node_modules", "npm", "bin", "npx-cli.js"), join(dirname(process.execPath), "..", "lib", "node_modules", "npm", "bin", "npx-cli.js")].find((p) => existsSync(p));
@@ -891,13 +919,14 @@ async function fullSetup(rpc, seat, job, inFolder = false, workDir = null, watch
   // Screenshots go outside ~/.longtable, which is never shared, so the person's Claude can put one on its answer.
   const browserDir = join(tmpdir(), `longtable-browser-${String(job.job_id).replace(/[^a-f0-9-]/gi, "")}`);
   const browser = job.browser === true ? browserServer(browserDir) : null;
+  if (browser) markFetched("playwright");
   // PDFs it makes land outside ~/.longtable too, where share_file takes them.
   const out = join(tmpdir(), `longtable-out-${String(job.job_id).replace(/[^a-f0-9-]/gi, "")}`);
   writeWhole(mcp, JSON.stringify({ mcpServers: { longtable: { command: process.execPath, args: [server],
     // What it may put on its answer: files in the folder it works in, and its own screenshots. Nothing else.
     env: { LT_SUPABASE_URL: rpc.base, LT_KEY: rpc.key, LT_JOB_KEY: key, LT_ALWAYS: always, LT_SHARE_ROOTS: [workDir, browser ? browserDir : null, out].filter(Boolean).join(delimiter), LT_OUT: out,
       // Videos it fetches from links go beside the job, where it reads them; the programs that fetch them stay in ~/.longtable.
-      ...(watchInto ? { LT_WATCH_INTO: watchInto } : {}), ...(process.env.LONGTABLE_HOME ? { LONGTABLE_HOME: process.env.LONGTABLE_HOME } : {}) } }, ...(browser ? { playwright: browser } : {}) } }));
+      ...(watchInto ? { LT_WATCH_INTO: watchInto } : {}), LT_GRANTED: grantedNow(), ...(process.env.LONGTABLE_HOME ? { LONGTABLE_HOME: process.env.LONGTABLE_HOME } : {}) } }, ...(browser ? { playwright: browser } : {}) } }));
   // In their own folder Claude Code reads the project's settings itself, as at home. With their browser on, its tools
   // are theirs to use without asking each time, as they turned it on.
   return { mcp, out, browserDir: browser ? browserDir : null, allow: [...alwaysRules(always), ...(browser ? ["mcp__playwright"] : [])], project: inFolder ? {} : projectSettings(seat) };
@@ -1157,6 +1186,18 @@ export async function runLoop({ pollMs = 1000, backup = false } = {}) {
   };
   setTimeout(checkRelease, Number(process.env.LONGTABLE_UPDATE_AFTER_MS) || 30 * 1000).unref?.();
   setInterval(checkRelease, 10 * 60 * 1000).unref?.();
+  // What the person changed under "On this computer" in their AI window (Always allow, Ask, Never, Remove) is carried
+  // out here within a few seconds, and the window is told the new state.
+  const installChanges = async () => {
+    for (const seat of seats.filter((s) => !s.gone)) {
+      let changes = null;
+      try { changes = await rpc("runner_install_changes", { token: seat.token }); } catch (e) { if (!/could not find the function/i.test(e.message)) log(`install changes check failed: ${e.message}`); continue; }
+      if (!changes || !Object.keys(changes).length) continue;
+      applyInstalls(changes);
+      for (const s of seats.filter((s) => !s.gone)) await report(rpc, s, {}, null);
+    }
+  };
+  setInterval(installChanges, Number(process.env.LONGTABLE_INSTALL_CHANGES_MS) || 5000).unref?.();
   // Two lanes on one connection: long work in one, everything quick in the other, so an hour of work never keeps
   // the table from hearing people or answering a question.
   // The working copies it left in people's own repositories are tidied at start and every six hours, only while no job

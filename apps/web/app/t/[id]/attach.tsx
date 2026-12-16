@@ -12,6 +12,7 @@ import { FRAME_SANDBOX, frameDoc } from "@/lib/page-frame.mjs";
 import { PdfWindow } from "./pdf-window";
 import { useFrameStays } from "@/components/frame-stays";
 import s from "./attach.module.css";
+import { Install } from "./approvals";
 
 // Things attached to a message before it is sent: pictures, files, video, a voice note. They are uploaded when the
 // message is sent, into the sender's own folder at this table, and the message carries what each one is.
@@ -178,7 +179,8 @@ export function AttachButtons({ a, disabled, talk }: { a: Attach; disabled?: boo
             // Talking: the same button, lit, with a small wave over it while it listens, as in Claude's own app. Pressed
             // again, it stops and the last words settle into the box.
             ? <span className={s.talkAt}>
-                {(talk.on || talk.busy) && <span className={s.wave} aria-hidden data-testid="talk-wave">{talk.levels.map((l, i) => <i key={i} style={{ "--l": talk.busy ? 0 : l } as React.CSSProperties} />)}</span>}
+                {talk.needs && <span className={s.talkAsk} data-testid="talk-install"><Install card={talk.needs} onAnswer={(allow, always) => { void talk.answerNeeds(allow, always); }} /></span>}
+                {(talk.on || talk.busy) && !talk.needs && <span className={s.wave} aria-hidden data-testid="talk-wave">{talk.levels.map((l, i) => <i key={i} style={{ "--l": talk.busy ? 0 : l } as React.CSSProperties} />)}</span>}
                 <button type="button" className={`${s.icon} ${talk.on || talk.busy ? s.talkOn : ""} ${talk.busy ? s.talkBusy : ""}`} disabled={disabled || talk.busy}
                   onClick={talk.on ? talk.stop : talk.start} aria-pressed={talk.on} aria-label={talk.on ? "Stop talking" : talk.busy ? "Writing out the last words" : "Talk to write"}
                   title={talk.on ? "Stop" : "Talk to write"} data-testid={talk.on ? "talk-stop" : talk.busy ? "talk-busy" : "talk"}><Mic /></button>

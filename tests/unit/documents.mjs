@@ -7,6 +7,8 @@ import { deflateRawSync } from "node:zlib";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+// These fetch what they need on purpose; the asking itself is tested in unit/installs.
+process.env.LONGTABLE_INSTALLS ??= "allow";
 
 const home = mkdtempSync(join(tmpdir(), "lt-docs-"));
 process.env.LONGTABLE_HOME = home;

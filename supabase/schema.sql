@@ -483,6 +483,80 @@ begin
 end;
 $$;
 
+SET default_tablespace = '';
+
+SET default_table_access_method = heap;
+
+--
+-- Name: connections; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.connections (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    table_id uuid NOT NULL,
+    member_id uuid NOT NULL,
+    kind text NOT NULL,
+    token_hash text NOT NULL,
+    label text DEFAULT ''::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_seen timestamp with time zone,
+    revoked_at timestamp with time zone,
+    limits jsonb DEFAULT '{}'::jsonb NOT NULL,
+    limits_at timestamp with time zone,
+    model_choice text,
+    open_paths boolean DEFAULT true NOT NULL,
+    share_paths boolean DEFAULT true NOT NULL,
+    commands jsonb DEFAULT '[]'::jsonb NOT NULL,
+    effort text,
+    fast boolean DEFAULT false NOT NULL,
+    full_claude boolean DEFAULT true NOT NULL,
+    mode text DEFAULT 'auto'::text,
+    in_folder boolean DEFAULT true NOT NULL,
+    push_anywhere boolean DEFAULT false NOT NULL,
+    use_repo text,
+    browser boolean DEFAULT false NOT NULL,
+    local jsonb,
+    device_id uuid,
+    env_id text,
+    env_name text,
+    token_pending boolean DEFAULT false NOT NULL,
+    install_changes jsonb DEFAULT '{}'::jsonb NOT NULL,
+    CONSTRAINT connections_effort_check CHECK ((effort = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text, 'xhigh'::text, 'max'::text]))),
+    CONSTRAINT connections_kind_check CHECK ((kind = ANY (ARRAY['claude'::text, 'codex'::text]))),
+    CONSTRAINT connections_label_check CHECK ((char_length(label) <= 80)),
+    CONSTRAINT connections_mode_check CHECK ((mode = ANY (ARRAY['manual'::text, 'acceptEdits'::text, 'auto'::text, 'plan'::text, 'bypass'::text])))
+);
+
+--
+-- Name: ask_install(public.connections, text, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.ask_install(cn public.connections, feature text, about jsonb) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  a uuid;
+begin
+  if feature not in ('recordings', 'links', 'pdfs', 'terminal', 'pages') then
+    raise exception 'no such feature';
+  end if;
+  -- One card a feature at a time: asked again while it waits, the same card is kept.
+  select id into a from public.approvals where connection_id = cn.id and kind = 'install' and tool = feature and status = 'waiting' limit 1;
+  if a is not null then return a; end if;
+  if (select count(*) from public.approvals where connection_id = cn.id and status = 'waiting') >= 20
+     or (select count(*) from public.approvals where connection_id = cn.id and created_at > now() - interval '1 hour') >= 60 then
+    raise exception 'too many requests are waiting for an answer';
+  end if;
+  insert into public.approvals (table_id, connection_id, member_id, kind, tool, summary, options)
+    values (cn.table_id, cn.id, cn.member_id, 'install', feature, left(coalesce(about ->> 'title', feature), 60), public.install_card(feature, about))
+    returning id into a;
+  perform realtime.send(jsonb_build_object('table', 'approvals', 'record', jsonb_build_object('id', a, 'member_id', cn.member_id)),
+    'INSERT', 'team:' || cn.table_id::text, true);
+  return a;
+end;
+$$;
+
 --
 -- Name: ask_table(uuid, text, jsonb); Type: FUNCTION; Schema: public; Owner: -
 --
@@ -697,7 +771,7 @@ CREATE FUNCTION public.broadcast_connection_change() RETURNS trigger
     SET search_path TO ''
     AS $$
 declare
-  rec jsonb := jsonb_build_object('table', 'connections', 'record', to_jsonb(new) - 'token_hash' - 'commands' - 'local');
+  rec jsonb := jsonb_build_object('table', 'connections', 'record', to_jsonb(new) - 'token_hash' - 'commands' - 'local' - 'install_changes');
 begin
   perform realtime.send(rec, tg_op, 'team:' || new.table_id::text, true);
   if exists (select 1 from public.members m where m.id = new.member_id and m.role = 'client') then
@@ -1060,10 +1134,6 @@ CREATE FUNCTION public.client_desk_seat(t uuid) RETURNS uuid
    where cn.table_id = t and cn.revoked_at is null and cn.last_seen > now() - interval '60 seconds'
    order by (cn.member_id = public.final_seat_now(t)) desc, cn.created_at limit 1;
 $$;
-
-SET default_tablespace = '';
-
-SET default_table_access_method = heap;
 
 --
 -- Name: jobs; Type: TABLE; Schema: public; Owner: -
@@ -1715,45 +1785,6 @@ begin
   return raw;
 end;
 $$;
-
---
--- Name: connections; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.connections (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    table_id uuid NOT NULL,
-    member_id uuid NOT NULL,
-    kind text NOT NULL,
-    token_hash text NOT NULL,
-    label text DEFAULT ''::text NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    last_seen timestamp with time zone,
-    revoked_at timestamp with time zone,
-    limits jsonb DEFAULT '{}'::jsonb NOT NULL,
-    limits_at timestamp with time zone,
-    model_choice text,
-    open_paths boolean DEFAULT true NOT NULL,
-    share_paths boolean DEFAULT true NOT NULL,
-    commands jsonb DEFAULT '[]'::jsonb NOT NULL,
-    effort text,
-    fast boolean DEFAULT false NOT NULL,
-    full_claude boolean DEFAULT true NOT NULL,
-    mode text DEFAULT 'auto'::text,
-    in_folder boolean DEFAULT true NOT NULL,
-    push_anywhere boolean DEFAULT false NOT NULL,
-    use_repo text,
-    browser boolean DEFAULT false NOT NULL,
-    local jsonb,
-    device_id uuid,
-    env_id text,
-    env_name text,
-    token_pending boolean DEFAULT false NOT NULL,
-    CONSTRAINT connections_effort_check CHECK ((effort = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text, 'xhigh'::text, 'max'::text]))),
-    CONSTRAINT connections_kind_check CHECK ((kind = ANY (ARRAY['claude'::text, 'codex'::text]))),
-    CONSTRAINT connections_label_check CHECK ((char_length(label) <= 80)),
-    CONSTRAINT connections_mode_check CHECK ((mode = ANY (ARRAY['manual'::text, 'acceptEdits'::text, 'auto'::text, 'plan'::text, 'bypass'::text])))
-);
 
 --
 -- Name: connection_for(text); Type: FUNCTION; Schema: public; Owner: -
@@ -2933,6 +2964,32 @@ begin
     on conflict (member_id) do update set at = now() where public.member_seen.at < now() - interval '30 seconds';
 end;
 $$;
+
+--
+-- Name: install_card(text, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.install_card(feature text, about jsonb) RETURNS jsonb
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO ''
+    AS $_$
+  select jsonb_build_object(
+    'feature', feature,
+    'title', left(coalesce(about ->> 'title', feature), 60),
+    'why', left(coalesce(about ->> 'why', ''), 200),
+    'who', left(nullif(about ->> 'who', ''), 60),
+    'mb', case when (about ->> 'mb') ~ '^[0-9]{1,6}$' then (about ->> 'mb')::int else 0 end,
+    'programs', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'name', left(p ->> 'name', 60),
+               'what', left(p ->> 'what', 300),
+               'mb', case when (p ->> 'mb') ~ '^[0-9]{1,6}$' then (p ->> 'mb')::int else 0 end,
+               'from', left(p ->> 'from', 80),
+               'url', case when p ->> 'url' ~ '^https://[A-Za-z0-9.-]+(/[A-Za-z0-9/._~%+-]*)?$' then left(p ->> 'url', 200) end,
+               'licence', left(p ->> 'licence', 40)))
+        from (select p from jsonb_array_elements(case when jsonb_typeof(about -> 'programs') = 'array' then about -> 'programs' else '[]'::jsonb end) p
+               where jsonb_typeof(p) = 'object' limit 12) picked), '[]'::jsonb));
+$_$;
 
 --
 -- Name: invite_preview(text); Type: FUNCTION; Schema: public; Owner: -
@@ -4451,6 +4508,40 @@ end;
 $$;
 
 --
+-- Name: runner_ask_install(text, text, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.runner_ask_install(token text, feature text, about jsonb) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  c public.connections := public.connection_for(token);
+begin
+  return public.ask_install(c, feature, about);
+end;
+$$;
+
+--
+-- Name: runner_ask_install_job(text, text, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.runner_ask_install_job(key text, feature text, about jsonb) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  j public.jobs := public.job_for_key(key);
+  cn public.connections;
+begin
+  select * into cn from public.connections where member_id = j.member_id and table_id = j.table_id and revoked_at is null and kind = 'claude'
+   order by last_seen desc nulls last limit 1;
+  if not found then raise exception 'no connection'; end if;
+  return public.ask_install(cn, feature, about);
+end;
+$$;
+
+--
 -- Name: runner_ask_question(text, text, jsonb); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -5304,6 +5395,62 @@ end;
 $$;
 
 --
+-- Name: runner_install_answer(text, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.runner_install_answer(token text, a uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  c public.connections := public.connection_for(token);
+  r public.approvals;
+begin
+  select * into r from public.approvals where id = a and connection_id = c.id and kind = 'install';
+  if not found then raise exception 'no such request'; end if;
+  return jsonb_build_object('status', r.status, 'always', r.always);
+end;
+$$;
+
+--
+-- Name: runner_install_answer_job(text, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.runner_install_answer_job(key text, a uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  j public.jobs := public.job_for_key(key);
+  r public.approvals;
+begin
+  select * into r from public.approvals where id = a and kind = 'install' and member_id = j.member_id and table_id = j.table_id;
+  if not found then raise exception 'no such request'; end if;
+  return jsonb_build_object('status', r.status, 'always', r.always);
+end;
+$$;
+
+--
+-- Name: runner_install_changes(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.runner_install_changes(token text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  c public.connections := public.connection_for(token);
+  got jsonb;
+begin
+  select install_changes into got from public.connections where id = c.id for update;
+  if got is not null and got <> '{}'::jsonb then
+    update public.connections set install_changes = '{}'::jsonb where id = c.id;
+  end if;
+  return coalesce(got, '{}'::jsonb);
+end;
+$$;
+
+--
 -- Name: runner_job_key(text, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -5530,6 +5677,16 @@ begin
                            and (runner_report.limits -> 'storage' ->> 'used') ~ '^[0-9]{1,9}$' and (runner_report.limits -> 'storage' ->> 'budget') ~ '^[0-9]{1,9}$'
              then jsonb_build_object('used', (runner_report.limits -> 'storage' ->> 'used')::bigint, 'budget', (runner_report.limits -> 'storage' ->> 'budget')::bigint)
              else c.limits -> 'storage' end,
+           -- What each feature that needs a program has on that computer (its own copy, fetched, or none), what its
+           -- person chose (always, ask, never), and the megabytes Longtable fetched for it: known names only.
+           'installs', case when jsonb_typeof(runner_report.limits -> 'installs') = 'object' then coalesce((
+               select jsonb_object_agg(k, jsonb_build_object(
+                        'state', case when v ->> 'state' in ('own', 'ours', 'partial', 'none') then v ->> 'state' else 'none' end,
+                        'choice', case when v ->> 'choice' in ('always', 'ask', 'never') then v ->> 'choice' else 'ask' end,
+                        'mb', case when (v ->> 'mb') ~ '^[0-9]{1,6}$' then (v ->> 'mb')::int else 0 end))
+                 from jsonb_each(runner_report.limits -> 'installs') e(k, v)
+                where k in ('recordings', 'links', 'pdfs', 'terminal', 'pages') and jsonb_typeof(v) = 'object'), '{}'::jsonb)
+             else c.limits -> 'installs' end,
            -- Whether fast mode can serve this AI, as its Claude Code said, and why not.
            'fast', case when runner_report.limits ->> 'fast' in ('off', 'on', 'cooldown') then runner_report.limits ->> 'fast' else c.limits ->> 'fast' end,
            'fast_why', case when runner_report.limits ? 'fast' then left(nullif(regexp_replace(coalesce(runner_report.limits ->> 'fast_why', ''), '[^a-z_]', '', 'g'), ''), 40) else c.limits ->> 'fast_why' end,
@@ -6110,6 +6267,32 @@ begin
     update public.approvals set status = 'expired', decided_at = now() where connection_id = conn and status = 'waiting';
     perform realtime.send(jsonb_build_object('table', 'approvals', 'record', jsonb_build_object('member_id', cn.member_id)), 'UPDATE', 'team:' || cn.table_id::text, true);
   end if;
+end;
+$$;
+
+--
+-- Name: set_install_choice(uuid, text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.set_install_choice(conn uuid, feature text, choice text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  c public.connections;
+begin
+  select * into c from public.connections where id = conn and revoked_at is null;
+  if not found or c.member_id is distinct from public.my_member_id(c.table_id) then
+    raise exception 'only its own person decides what is installed on their computer';
+  end if;
+  if feature not in ('recordings', 'links', 'pdfs', 'terminal', 'pages') or choice not in ('always', 'ask', 'never', 'remove') then
+    raise exception 'no such choice';
+  end if;
+  update public.connections set install_changes = install_changes || jsonb_build_object(feature, choice) where id = conn;
+  -- Shown at once in their window; the computer confirms with its next report.
+  update public.connections set limits = jsonb_set(coalesce(limits, '{}'::jsonb), array['installs', feature, 'choice'],
+      to_jsonb(case when choice = 'remove' then 'ask' else choice end), true)
+   where id = conn and jsonb_typeof(limits -> 'installs' -> feature) = 'object';
 end;
 $$;
 
@@ -7235,7 +7418,7 @@ CREATE TABLE public.approvals (
     kind text DEFAULT 'approve'::text NOT NULL,
     options jsonb,
     answer text,
-    CONSTRAINT approvals_kind_check CHECK ((kind = ANY (ARRAY['approve'::text, 'question'::text]))),
+    CONSTRAINT approvals_kind_check CHECK ((kind = ANY (ARRAY['approve'::text, 'question'::text, 'install'::text]))),
     CONSTRAINT approvals_status_check CHECK ((status = ANY (ARRAY['waiting'::text, 'allowed'::text, 'denied'::text, 'expired'::text])))
 );
 
@@ -10333,6 +10516,151 @@ REVOKE ALL ON FUNCTION public.answer_waiting_clients() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.answer_waiting_clients() TO service_role;
 
 --
+-- Name: TABLE connections; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.connections TO service_role;
+
+--
+-- Name: COLUMN connections.id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(id) ON TABLE public.connections TO authenticated;
+
+--
+-- Name: COLUMN connections.table_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(table_id) ON TABLE public.connections TO authenticated;
+
+--
+-- Name: COLUMN connections.member_id; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(member_id) ON TABLE public.connections TO authenticated;
+
+--
+-- Name: COLUMN connections.kind; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(kind) ON TABLE public.connections TO authenticated;
+
+--
+-- Name: COLUMN connections.label; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(label) ON TABLE public.connections TO authenticated;
+
+--
+-- Name: COLUMN connections.created_at; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(created_at) ON TABLE public.connections TO authenticated;
+
+--
+-- Name: COLUMN connections.last_seen; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(last_seen) ON TABLE public.connections TO authenticated;
+
+--
+-- Name: COLUMN connections.revoked_at; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(revoked_at) ON TABLE public.connections TO authenticated;
+
+--
+-- Name: COLUMN connections.limits; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(limits) ON TABLE public.connections TO authenticated;
+
+--
+-- Name: COLUMN connections.limits_at; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(limits_at) ON TABLE public.connections TO authenticated;
+
+--
+-- Name: COLUMN connections.model_choice; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(model_choice) ON TABLE public.connections TO authenticated;
+
+--
+-- Name: COLUMN connections.open_paths; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(open_paths) ON TABLE public.connections TO authenticated;
+
+--
+-- Name: COLUMN connections.share_paths; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(share_paths) ON TABLE public.connections TO authenticated;
+
+--
+-- Name: COLUMN connections.effort; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(effort) ON TABLE public.connections TO authenticated;
+
+--
+-- Name: COLUMN connections.fast; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(fast) ON TABLE public.connections TO authenticated;
+
+--
+-- Name: COLUMN connections.full_claude; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(full_claude) ON TABLE public.connections TO authenticated;
+
+--
+-- Name: COLUMN connections.mode; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(mode) ON TABLE public.connections TO authenticated;
+
+--
+-- Name: COLUMN connections.in_folder; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(in_folder) ON TABLE public.connections TO authenticated;
+
+--
+-- Name: COLUMN connections.push_anywhere; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(push_anywhere) ON TABLE public.connections TO authenticated;
+
+--
+-- Name: COLUMN connections.use_repo; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(use_repo) ON TABLE public.connections TO authenticated;
+
+--
+-- Name: COLUMN connections.browser; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(browser) ON TABLE public.connections TO authenticated;
+
+--
+-- Name: COLUMN connections.env_name; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(env_name) ON TABLE public.connections TO authenticated;
+
+--
+-- Name: FUNCTION ask_install(cn public.connections, feature text, about jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.ask_install(cn public.connections, feature text, about jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.ask_install(cn public.connections, feature text, about jsonb) TO service_role;
+
+--
 -- Name: FUNCTION ask_table(c uuid, body text, files jsonb); Type: ACL; Schema: public; Owner: -
 --
 
@@ -10715,144 +11043,6 @@ GRANT ALL ON FUNCTION public.connect_github(t uuid) TO authenticated;
 GRANT ALL ON FUNCTION public.connect_github(t uuid) TO service_role;
 
 --
--- Name: TABLE connections; Type: ACL; Schema: public; Owner: -
---
-
-GRANT ALL ON TABLE public.connections TO service_role;
-
---
--- Name: COLUMN connections.id; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(id) ON TABLE public.connections TO authenticated;
-
---
--- Name: COLUMN connections.table_id; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(table_id) ON TABLE public.connections TO authenticated;
-
---
--- Name: COLUMN connections.member_id; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(member_id) ON TABLE public.connections TO authenticated;
-
---
--- Name: COLUMN connections.kind; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(kind) ON TABLE public.connections TO authenticated;
-
---
--- Name: COLUMN connections.label; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(label) ON TABLE public.connections TO authenticated;
-
---
--- Name: COLUMN connections.created_at; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(created_at) ON TABLE public.connections TO authenticated;
-
---
--- Name: COLUMN connections.last_seen; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(last_seen) ON TABLE public.connections TO authenticated;
-
---
--- Name: COLUMN connections.revoked_at; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(revoked_at) ON TABLE public.connections TO authenticated;
-
---
--- Name: COLUMN connections.limits; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(limits) ON TABLE public.connections TO authenticated;
-
---
--- Name: COLUMN connections.limits_at; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(limits_at) ON TABLE public.connections TO authenticated;
-
---
--- Name: COLUMN connections.model_choice; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(model_choice) ON TABLE public.connections TO authenticated;
-
---
--- Name: COLUMN connections.open_paths; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(open_paths) ON TABLE public.connections TO authenticated;
-
---
--- Name: COLUMN connections.share_paths; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(share_paths) ON TABLE public.connections TO authenticated;
-
---
--- Name: COLUMN connections.effort; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(effort) ON TABLE public.connections TO authenticated;
-
---
--- Name: COLUMN connections.fast; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(fast) ON TABLE public.connections TO authenticated;
-
---
--- Name: COLUMN connections.full_claude; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(full_claude) ON TABLE public.connections TO authenticated;
-
---
--- Name: COLUMN connections.mode; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(mode) ON TABLE public.connections TO authenticated;
-
---
--- Name: COLUMN connections.in_folder; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(in_folder) ON TABLE public.connections TO authenticated;
-
---
--- Name: COLUMN connections.push_anywhere; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(push_anywhere) ON TABLE public.connections TO authenticated;
-
---
--- Name: COLUMN connections.use_repo; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(use_repo) ON TABLE public.connections TO authenticated;
-
---
--- Name: COLUMN connections.browser; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(browser) ON TABLE public.connections TO authenticated;
-
---
--- Name: COLUMN connections.env_name; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT(env_name) ON TABLE public.connections TO authenticated;
-
---
 -- Name: FUNCTION connection_for(token text); Type: ACL; Schema: public; Owner: -
 --
 
@@ -11199,6 +11389,14 @@ GRANT ALL ON FUNCTION public.hide_secrets(t text) TO service_role;
 REVOKE ALL ON FUNCTION public.i_am_here(t uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.i_am_here(t uuid) TO authenticated;
 GRANT ALL ON FUNCTION public.i_am_here(t uuid) TO service_role;
+
+--
+-- Name: FUNCTION install_card(feature text, about jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.install_card(feature text, about jsonb) TO anon;
+GRANT ALL ON FUNCTION public.install_card(feature text, about jsonb) TO authenticated;
+GRANT ALL ON FUNCTION public.install_card(feature text, about jsonb) TO service_role;
 
 --
 -- Name: FUNCTION invite_preview(token text); Type: ACL; Schema: public; Owner: -
@@ -11726,6 +11924,24 @@ GRANT ALL ON FUNCTION public.runner_ask_approval(key text, tool text, summary te
 GRANT ALL ON FUNCTION public.runner_ask_approval(key text, tool text, summary text, why text) TO service_role;
 
 --
+-- Name: FUNCTION runner_ask_install(token text, feature text, about jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.runner_ask_install(token text, feature text, about jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.runner_ask_install(token text, feature text, about jsonb) TO anon;
+GRANT ALL ON FUNCTION public.runner_ask_install(token text, feature text, about jsonb) TO authenticated;
+GRANT ALL ON FUNCTION public.runner_ask_install(token text, feature text, about jsonb) TO service_role;
+
+--
+-- Name: FUNCTION runner_ask_install_job(key text, feature text, about jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.runner_ask_install_job(key text, feature text, about jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.runner_ask_install_job(key text, feature text, about jsonb) TO anon;
+GRANT ALL ON FUNCTION public.runner_ask_install_job(key text, feature text, about jsonb) TO authenticated;
+GRANT ALL ON FUNCTION public.runner_ask_install_job(key text, feature text, about jsonb) TO service_role;
+
+--
 -- Name: FUNCTION runner_ask_question(key text, question text, options jsonb); Type: ACL; Schema: public; Owner: -
 --
 
@@ -11810,6 +12026,33 @@ GRANT ALL ON FUNCTION public.runner_hello(token text) TO service_role;
 REVOKE ALL ON FUNCTION public.runner_inbox(token text, job uuid, open boolean, seen uuid[]) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.runner_inbox(token text, job uuid, open boolean, seen uuid[]) TO anon;
 GRANT ALL ON FUNCTION public.runner_inbox(token text, job uuid, open boolean, seen uuid[]) TO service_role;
+
+--
+-- Name: FUNCTION runner_install_answer(token text, a uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.runner_install_answer(token text, a uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.runner_install_answer(token text, a uuid) TO anon;
+GRANT ALL ON FUNCTION public.runner_install_answer(token text, a uuid) TO authenticated;
+GRANT ALL ON FUNCTION public.runner_install_answer(token text, a uuid) TO service_role;
+
+--
+-- Name: FUNCTION runner_install_answer_job(key text, a uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.runner_install_answer_job(key text, a uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.runner_install_answer_job(key text, a uuid) TO anon;
+GRANT ALL ON FUNCTION public.runner_install_answer_job(key text, a uuid) TO authenticated;
+GRANT ALL ON FUNCTION public.runner_install_answer_job(key text, a uuid) TO service_role;
+
+--
+-- Name: FUNCTION runner_install_changes(token text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.runner_install_changes(token text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.runner_install_changes(token text) TO anon;
+GRANT ALL ON FUNCTION public.runner_install_changes(token text) TO authenticated;
+GRANT ALL ON FUNCTION public.runner_install_changes(token text) TO service_role;
 
 --
 -- Name: FUNCTION runner_job_key(token text, job uuid); Type: ACL; Schema: public; Owner: -
@@ -12054,6 +12297,15 @@ GRANT ALL ON FUNCTION public.set_final_seat(t uuid, seat uuid, offline text) TO 
 REVOKE ALL ON FUNCTION public.set_full_claude(conn uuid, full_on boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.set_full_claude(conn uuid, full_on boolean) TO authenticated;
 GRANT ALL ON FUNCTION public.set_full_claude(conn uuid, full_on boolean) TO service_role;
+
+--
+-- Name: FUNCTION set_install_choice(conn uuid, feature text, choice text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.set_install_choice(conn uuid, feature text, choice text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.set_install_choice(conn uuid, feature text, choice text) TO anon;
+GRANT ALL ON FUNCTION public.set_install_choice(conn uuid, feature text, choice text) TO authenticated;
+GRANT ALL ON FUNCTION public.set_install_choice(conn uuid, feature text, choice text) TO service_role;
 
 --
 -- Name: FUNCTION set_keep_work(t uuid, mode text); Type: ACL; Schema: public; Owner: -

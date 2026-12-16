@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { dirname, join, normalize, sep } from "node:path";
 import { home, log } from "./store.mjs";
 import { fetchChecked, ownDir } from "./update.mjs";
+import { mayFetch, register } from "./installs.mjs";
 
 // A real terminal needs a pseudo-terminal, which only a small native library can give (ConPTY on Windows, forkpty on
 // Mac and Linux). The connection keeps itself up to date with plain files only, so the library is not inside it: it
@@ -51,6 +52,7 @@ export function loadPty() {
     if (!/^[0-9A-Za-z.-]+$/.test(version || "")) throw new Error("the connection names no terminal library");
     const dir = join(home, "pty", version, platformPackage().split("/")[1]);
     if (!existsSync(join(dir, "package.json"))) {
+      mayFetch("pty");
       log(`terminal: fetching ${platformPackage()} ${version} for this computer`);
       await installPty(version, dir);
     }
@@ -78,3 +80,8 @@ export function loadXterm() {
   })().catch((e) => { loadingXterm = null; throw e; });
   return loadingXterm;
 }
+
+// The terminal library comes with the package when it was installed from npm; otherwise it is fetched, with a yes.
+const bundled = () => { try { createRequire(import.meta.url).resolve(NAME); return true; } catch { return false; } };
+const keptPty = () => { const v = ptyVersion(); return v ? join(home, "pty", v, platformPackage().split("/")[1]) : null; };
+register("pty", { present: () => (bundled() ? "own" : keptPty() && existsSync(join(keptPty(), "package.json")) ? "ours" : null), paths: () => [join(home, "pty")] });

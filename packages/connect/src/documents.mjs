@@ -14,6 +14,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, normalize, sep } from "node:path";
 import { home, log } from "./store.mjs";
+import { mayFetch, NeedsInstall, register } from "./installs.mjs";
 import { readZip } from "./zip.mjs";
 
 const PLATFORM = `${process.platform}-${process.arch}`;
@@ -44,6 +45,7 @@ export function getPoppler() {
   if (now !== null) return Promise.resolve(now);
   const build = POPPLER_BUILDS[PLATFORM];
   if (!build) { log(`documents: no pdftoppm on this computer and no build of poppler for ${PLATFORM}; PDFs are read as text only`); return Promise.resolve(null); }
+  try { mayFetch("poppler"); } catch (e) { return Promise.reject(e); }
   fetching ??= (async () => {
     log(`documents: fetching poppler ${POPPLER} for this computer (about 44 MB, once)`);
     const res = await fetch(build.url, { signal: AbortSignal.timeout(10 * 60 * 1000) });
@@ -158,7 +160,8 @@ export const isPdf = (name) => /\.pdf$/i.test(name);
 export async function readable(file, name, into) {
   try {
     if (isPdf(name)) {
-      await getPoppler();
+      // Without Poppler (not allowed yet), the PDF is handed as it is: Claude reads a short one itself.
+      await getPoppler().catch((e) => { if (!(e instanceof NeedsInstall)) throw e; });
       if (existsSync(join(into, "text.txt"))) return { text: join(into, "text.txt"), pages: Number(readFileSync(join(into, "pages"), "utf8")) || null, pictures: popplerDir() !== null };
       const got = pdfReadable(file, into);
       if (got) writeFileSync(join(into, "pages"), String(got.pages));
@@ -176,3 +179,9 @@ export async function readable(file, name, into) {
 
 // How big a file is, or 0.
 export const sizeOf = (p) => { try { return statSync(p).size; } catch { return 0; } };
+
+register("poppler", {
+  present: () => { const d = popplerDir(); return d === "" ? "own" : d ? "ours" : null; },
+  available: () => !!POPPLER_BUILDS[PLATFORM],
+  paths: () => { popplerAt = undefined; return [popplerHome()]; },
+});

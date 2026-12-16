@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Terminal } from "./terminal.mjs";
+import { card, grant, NeedsInstall } from "./installs.mjs";
 
 // The bridge: a small server on this computer only (127.0.0.1), which the person's own Longtable page reaches
 // directly, for their terminal. Nothing sent through it passes through Longtable, so a password typed into the terminal
@@ -94,7 +95,8 @@ export function startBridge({ app, seats, home, log, port = 0 }) {
     if (first) write(first);
     const done = () => { clearInterval(beat); remove(write); };
     req.on("close", done);
-    return Promise.resolve(add(write)).catch((e) => { write({ error: e.message }); res.end(); });
+    // A program it needs and may not fetch yet: the page shows the card that asks for it, in place.
+    return Promise.resolve(add(write)).catch((e) => { write(e instanceof NeedsInstall ? { needs: card(e.feature) } : { error: e.message }); res.end(); });
   };
 
   const server = createServer(async (req, res) => {
@@ -129,12 +131,22 @@ export function startBridge({ app, seats, home, log, port = 0 }) {
           const { hearLines } = await import("./media.mjs");
           const lines = await hearLines(file, Number(url.searchParams.get("from")) || 0);
           return send(res, 200, { lines, text: lines.map((l) => l.text).join(" ").replace(/\s+/g, " ").trim() });
+        } catch (e) {
+          if (e instanceof NeedsInstall) return send(res, 409, { needs: card(e.feature) });
+          throw e;
         } finally { rmSync(dir, { recursive: true, force: true }); }
       }
       const b = await body(req);
       // Keys as typed, or a whole command from the chat's "!".
       if (path === "/term") { const t = termFor(seat, termId(url)).term; await (typeof b.line === "string" ? t.run(b.line) : t.write(b.data)); return send(res, 200, { ok: true }); }
       if (path === "/term/size") { termFor(seat, termId(url)).term.resize(b.cols, b.rows); return send(res, 200, { ok: true }); }
+      // The person said yes on the card shown in the page (the terminal, talking into the box): allowed here, once or
+      // always, and the page asks again.
+      if (path === "/install") {
+        if (!["recordings", "terminal"].includes(b.feature)) return send(res, 400, { error: "not something the page installs" });
+        grant(b.feature, b.always === true);
+        return send(res, 200, { ok: true });
+      }
       // A terminal's tab closed: that shell ends, as closing a tab in a terminal app does.
       if (path === "/term/close") { const key = `${seat.table_id}:${termId(url)}`; terms.get(key)?.term.stop(); terms.delete(key); return send(res, 200, { ok: true }); }
       return send(res, 404, { error: "nothing here" });

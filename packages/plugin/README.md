@@ -63,19 +63,29 @@ folders Claude Code has been opened in on this computer (from Claude Code's own 
 home folder written as `~`), so a table can ask where it should work. See the
 [privacy policy](https://longtable.chat/privacy).
 
-## What it may fetch, and only when needed
+## Nothing is installed without asking
 
-Each comes from its official source at a fixed version, and is checked against a fingerprint before it is used.
+Some things the AIs do need a program this computer may not have. Your own copy is always used when you have one
+(ffmpeg, yt-dlp, Deno or Poppler on your PATH), with nothing asked. Otherwise, the first time a feature needs one,
+you see a card in Longtable, as Claude Code asks before it runs something: **Allow once**, **Always allow** or
+**Deny**, with every program in it listed (what it is, its size, where it comes from, its licence). Nothing is
+downloaded until you say yes. A teammate's request never waits for you: it goes on without, and says why. Your
+choices, and what was installed, are under **On this computer** in your AI's window, where you can change them or
+remove what Longtable installed.
 
-- **Claude Code**, if it is not on this computer: Anthropic's own installer (`claude.ai/install.ps1` or `install.sh`).
-- **The terminal library** (`@lydell/node-pty` from npm), the first time you open the terminal at a table, and for the
-  Claude sign-in page.
-- **To watch a video or hear a voice note** someone attached or linked at the table: ffmpeg (from npm), the
-  `sherpa-onnx` speech engine (npm) and its Whisper model (Hugging Face), and for video links `yt-dlp` (its GitHub
-  release) with Deno (npm).
-- **To read a PDF someone attached**, on Windows when the computer has none: Poppler's PDF tools (the
-  `poppler-windows` GitHub release, about 44 MB once). On a Mac or Linux the computer's own are used when present.
-- **A browser for your AI**, only if you turn on "Let it open pages": Microsoft's Playwright MCP from npm.
+What a card may offer, each from its official source at a fixed version, checked against a fingerprint before use:
+
+- **Watch and hear recordings** (a video or voice note someone attached): ffmpeg (npm), the `sherpa-onnx` speech
+  engine (npm), OpenAI's Whisper base model and the Silero voice detector (Hugging Face). About 240 MB.
+- **Watch video links**: `yt-dlp` (its GitHub release) and Deno (npm), with the above. Sites such as YouTube do not
+  allow downloaders in their terms; the card says so.
+- **Read long PDFs**, on Windows: Poppler's PDF tools (the `poppler-windows` GitHub release). About 100 MB.
+- **Terminal**: `@lydell/node-pty` (npm), when it did not come with Longtable.
+- **Open web pages**, only if you turn on "Let it open pages": Microsoft's Playwright MCP (npm).
+
+When you connect from a terminal without Claude Code installed, it asks before running Anthropic's own installer
+(`claude.ai/install.ps1` or `install.sh`). Longtable updating itself is not asked about, as Claude Code updating
+itself is not.
 
 ## How much room it takes
 

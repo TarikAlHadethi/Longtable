@@ -9,6 +9,8 @@ import http from "node:http";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+// These fetch what they need on purpose; the asking itself is tested in unit/installs.
+process.env.LONGTABLE_INSTALLS ??= "allow";
 
 if (process.platform !== "win32") { console.log("skipped: the spoken clip is made with Windows' own voice"); process.exit(0); }
 const dir = mkdtempSync(join(tmpdir(), "lt-media-local-"));

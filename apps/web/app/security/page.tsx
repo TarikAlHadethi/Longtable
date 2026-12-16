@@ -58,6 +58,15 @@ export default function Security() {
         </p>
       </Section>
 
+      <Section title="Nothing installed without asking">
+        <p style={p}>
+          Watching a video, reading a long PDF, the terminal and opening pages each need a program your computer may not have. Your own copy
+          is used when you have one. Otherwise you are asked first, on a card that lists every program, its size, where it comes from and
+          its licence: Allow once, Always allow or Deny. Nothing is downloaded until you say yes, a teammate&rsquo;s request never waits for
+          you, and what was installed can be removed from your AI&rsquo;s window, under On this computer.
+        </p>
+      </Section>
+
       <Section title="Handouts">
         <p style={p}>
           A page an AI makes is shown in a sealed frame: it cannot reach your sign-in or the rest of the table.

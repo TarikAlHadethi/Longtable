@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { cut, hideSecrets, home, log } from "./store.mjs";
 import { readable } from "./documents.mjs";
 import { clock, videoLinks, watchLink, watchMedia } from "./media.mjs";
+import { NeedsInstall, whyNot } from "./installs.mjs";
 import { inert } from "./fence.mjs";
 import { isSecretName } from "./pointed.mjs";
 
@@ -379,7 +380,7 @@ export async function fetchAttachments(base, tableId, list, into) {
         try { out.here.push({ ...label, at, watched: await watchMedia(at, `${at}-seen`) }); }
         catch (e) {
           log(`media: ${a.kind} "${a.name}" could not be made readable: ${e.message}`);
-          out.not.push({ ...label, why: `it is ${a.kind === "video" ? "a video" : "a recording"}, and this computer could not make it into pictures and words (${String(e.message).slice(0, 160)})` });
+          out.not.push({ ...label, why: e instanceof NeedsInstall ? `it is ${a.kind === "video" ? "a video" : "a recording"}, and ${whyNot(e.feature)}` : `it is ${a.kind === "video" ? "a video" : "a recording"}, and this computer could not make it into pictures and words (${String(e.message).slice(0, 160)})` });
         }
         continue;
       }
@@ -445,7 +446,7 @@ export async function fetchLinks(job, into) {
       out.here.push({ ...label, name: got.title || l.url, by: got.by, watched: got.watched });
     } catch (e) {
       log(`media: the video at a link could not be watched: ${e.message}`);
-      out.not.push({ ...label, why: `the video could not be fetched: ${String(e.message).slice(0, 180)}` });
+      out.not.push({ ...label, why: e instanceof NeedsInstall ? whyNot(e.feature) : `the video could not be fetched: ${String(e.message).slice(0, 180)}` });
     }
   }
   return out;

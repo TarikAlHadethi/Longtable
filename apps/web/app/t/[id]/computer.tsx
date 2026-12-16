@@ -5,6 +5,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import "@xterm/xterm/css/xterm.css";
 import { Plus } from "@/components/icons";
 import styles from "./computer.module.css";
+import { Install } from "./approvals";
+import type { InstallCard } from "./types";
 
 // The person's own computer, from their own page: their terminal, served by their connection's bridge on that computer
 // (packages/connect/src/local.mjs). The page talks to it directly on 127.0.0.1, so what is typed here, a
@@ -51,7 +53,7 @@ async function bridgeGet<T>(local: Local, table: string, path: string): Promise<
 }
 
 // Lines of JSON from the bridge, until the page stops listening or the connection goes away.
-function useStream(local: Local | null, table: string, path: string, on: boolean, onEvent: (e: Record<string, unknown>) => void, onLost: () => void, extra = () => "") {
+function useStream(local: Local | null, table: string, path: string, on: boolean, onEvent: (e: Record<string, unknown>) => void | "hold", onLost: () => void, extra = () => "") {
   const handler = useRef(onEvent);
   handler.current = onEvent;
   const lost = useRef(onLost);
@@ -64,6 +66,9 @@ function useStream(local: Local | null, table: string, path: string, on: boolean
     const stop = new AbortController();
     let retry: ReturnType<typeof setTimeout> | null = null;
     (async function listen() {
+      // A stream that ended because it is waiting on the person (a card asking to install what it needs) is not a lost
+      // computer: it is asked again quietly until they answer.
+      let held = false;
       try {
         const res = await fetch(at(local, path, table, query.current()), { headers: { Authorization: `Bearer ${local.key}` }, signal: stop.signal });
         if (!res.ok || !res.body) throw new Error(`status ${res.status}`);
@@ -78,12 +83,13 @@ function useStream(local: Local | null, table: string, path: string, on: boolean
           while ((i = buf.indexOf("\n")) >= 0) {
             const line = buf.slice(0, i).trim();
             buf = buf.slice(i + 1);
-            if (line) handler.current(JSON.parse(line));
+            if (line && handler.current(JSON.parse(line)) === "hold") held = true;
           }
         }
         throw new Error("closed");
       } catch (e) {
         if (stop.signal.aborted) return;
+        if (held) { retry = setTimeout(listen, 3000); return; }
         console.warn("[computer] lost your computer:", (e as Error).message);
         setDown(true);
         lost.current();
@@ -113,6 +119,9 @@ export function TerminalPane({ local, table, id, shown, onLost, onTitle }: {
   const fitRef = useRef<() => void>(() => {});
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
+  // The terminal library is not on this computer yet: the card that asks for it, shown in the terminal itself.
+  const [needs, setNeeds] = useState<InstallCard | null>(null);
+  const [refused, setRefused] = useState(false);
   const q = `&id=${encodeURIComponent(id)}`;
   const titled = useRef(onTitle);
   titled.current = onTitle;
@@ -166,7 +175,9 @@ export function TerminalPane({ local, table, id, shown, onLost, onTitle }: {
   }, [local, table, flush, q]);
   // Brought in front: sized to where it now is, and typed into.
   useEffect(() => { if (shown && ready) { fitRef.current(); term.current?.focus(); } }, [shown, ready]);
-  const down = useStream(local, table, "/term", ready, (e) => {
+  const down = useStream(local, table, "/term", ready && !refused, (e) => {
+    if (e.needs) { setNeeds(e.needs as InstallCard); return "hold"; }
+    setNeeds(null);
     if (typeof e.error === "string") return setError(e.error);
     setError("");
     if (e.all) term.current?.reset();
@@ -178,7 +189,16 @@ export function TerminalPane({ local, table, id, shown, onLost, onTitle }: {
   return (
     <div className={styles.term} hidden={!shown} onMouseDown={() => setTimeout(() => term.current?.focus(), 0)}>
       <div ref={box} className={styles.termBox} data-testid="term-out" data-term={id} />
-      {(down || error) && <p className={styles.termNote}>{down ? UNREACHABLE : `Your terminal could not start: ${error}`}</p>}
+      {(down || error) && !needs && <p className={styles.termNote}>{down ? UNREACHABLE : `Your terminal could not start: ${error}`}</p>}
+      {needs && local && (
+        <div className={styles.termAsk} data-testid="term-install">
+          <Install card={needs} onAnswer={(allow, always) => {
+            if (!allow) { setNeeds(null); setRefused(true); setError("it needs a program you chose not to install. Allow it from your AI's window, On this computer."); return; }
+            bridge(local, table, "/install", { feature: needs.feature, always }).then(() => setNeeds(null))
+              .catch((e) => setError(`it could not be allowed (${(e as Error).message})`));
+          }} />
+        </div>
+      )}
     </div>
   );
 }

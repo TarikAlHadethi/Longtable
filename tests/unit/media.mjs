@@ -5,6 +5,8 @@ import http from "node:http";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+// These fetch what they need on purpose; the asking itself is tested in unit/installs.
+process.env.LONGTABLE_INSTALLS ??= "allow";
 
 const home = mkdtempSync(join(tmpdir(), "lt-media-"));
 process.env.LONGTABLE_HOME = home;

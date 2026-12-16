@@ -20,6 +20,7 @@ import { watchedLine } from "./extras.mjs";
 import { hideSecrets, home } from "./store.mjs";
 import { printPage, printProblems, printScale } from "./print.mjs";
 import { client } from "./api.mjs";
+import { askFor, NeedsInstall, whyNot } from "./installs.mjs";
 
 const NL = String.fromCharCode(10);
 const rpc = client({ supabaseUrl: process.env.LT_SUPABASE_URL, publishableKey: process.env.LT_KEY });
@@ -308,7 +309,17 @@ export async function watchVideo(url) {
   const into = process.env.LT_WATCH_INTO;
   if (!into) return "Videos cannot be fetched in this run. Say so instead.";
   try {
-    const got = await watchLink(link, join(into, String(Date.now())));
+    let got;
+    try { got = await watchLink(link, join(into, String(Date.now()))); }
+    catch (e) {
+      // What it takes to watch a video is not on this computer: its person is asked on a card, as for anything else.
+      if (!(e instanceof NeedsInstall) || !key) throw e;
+      const ok = await askFor(e.feature, { wait: true, every: POLL_MS,
+        ask: (about) => rpc("runner_ask_install_job", { key, feature: e.feature, about }),
+        answer: (id) => rpc("runner_install_answer_job", { key, a: id }) });
+      if (!ok) return `${whyNot(e.feature)}. Say so instead.`.replace(/^./, (c) => c.toUpperCase());
+      got = await watchLink(link, join(into, String(Date.now())));
+    }
     return watchedLine({ kind: "video", from: "Someone", link, name: got.title || link, by: got.by, watched: got.watched }, (p) => p).replace(/^- Someone shared a link to a video/, "The video");
   } catch (e) {
     process.stderr.write(`watch_video: ${e.message}\n`);
