@@ -437,24 +437,6 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
       if (error) console.warn("[take back]", error.code);
     }
   }, [supabase, didNotTake]);
-  // Rewinding, as Claude Code does: the chat goes back to before one of your own messages, and its words come back to the
-  // box. Offered while nobody else has written since (the server checks again); everything after it is yours or the AIs'.
-  const othersFrom = useMemo(() => {
-    let at = "";
-    for (const m of messages) if (m.chat_id === chat?.id && !m.by_ai && m.member_id !== me.id && m.created_at > at) at = m.created_at;
-    return at;
-  }, [messages, chat?.id, me.id]);
-  const rewind = useCallback(async (m: Message) => {
-    const { data, error } = await supabase.rpc("rewind_chat", { m: m.id });
-    if (error || data?.status !== "rewound") {
-      didNotTake(data?.status === "others" ? "Someone else wrote after that message, so the chat can't go back past their words." : undefined);
-      if (error) console.warn("[rewind]", error.code);
-      return;
-    }
-    setMessages((prev) => prev.filter((x) => x.chat_id !== m.chat_id || x.created_at < m.created_at));
-    setDraft((d) => (d.trim() ? `${m.body}\n${d}` : m.body));
-    requestAnimationFrame(() => { fitHeight(inputRef.current, 200); inputRef.current?.focus(); });
-  }, [supabase, didNotTake, setDraft]);
   const sentHere = useMemo(() => {
     const said = messages.filter((m) => m.member_id === me.id && !m.by_ai && (m.kind ?? "chat") === "chat" && !m.meta?.files?.length && m.body.trim())
       .sort((a, b) => a.created_at.localeCompare(b.created_at)).map((m) => m.body);
@@ -464,6 +446,42 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
   // can already run commands there with their approval.
   const canComputer = self.role !== "client" && myConnection?.kind === "claude" && !!myConnection.full_claude;
   const { local, refresh: refreshLocal } = useLocal(supabase, table.id, canComputer);
+  // Rewinding, as Claude Code does: the chat goes back to before one of your own messages, and its words come back to the
+  // box. Offered while nobody else has written since (the server checks again); everything after it is yours or the AIs'.
+  const othersFrom = useMemo(() => {
+    let at = "";
+    for (const m of messages) if (m.chat_id === chat?.id && !m.by_ai && m.member_id !== me.id && m.created_at > at) at = m.created_at;
+    return at;
+  }, [messages, chat?.id, me.id]);
+  // What their own AI changed in their folder on the requests a rewind would remove: undone through their own computer,
+  // first, so the chat only goes back once the files have (or with nothing to undo).
+  const changedAfter = useCallback((m: Message) => messages
+    .filter((x) => x.chat_id === m.chat_id && x.created_at >= m.created_at && x.by_ai && x.member_id === me.id && x.meta?.job && /^changed \d+ files? in /.test(x.meta?.read ?? ""))
+    .map((x) => x.meta!.job as string), [messages, me.id]);
+  const rewind = useCallback(async (m: Message, undo = false) => {
+    let said = "";
+    if (undo && local) {
+      try {
+        const r = await bridge(local, table.id, "/undo", { jobs: changedAfter(m) }) as { undone?: string[]; kept?: string[] };
+        const n = r.undone?.length ?? 0;
+        said = `Put back ${n} file${n === 1 ? "" : "s"}.`;
+        if (r.kept?.length) said += ` Kept ${r.kept.length} you changed since: ${r.kept.slice(0, 3).join(", ")}${r.kept.length > 3 ? "..." : ""}`;
+      } catch (e) {
+        didNotTake(`Your computer could not undo the changes, so nothing was rewound. ${(e as Error).message}`);
+        return;
+      }
+    }
+    const { data, error } = await supabase.rpc("rewind_chat", { m: m.id });
+    if (error || data?.status !== "rewound") {
+      didNotTake(data?.status === "others" ? "Someone else wrote after that message, so the chat can't go back past their words." : undefined);
+      if (error) console.warn("[rewind]", error.code);
+      return;
+    }
+    setMessages((prev) => prev.filter((x) => x.chat_id !== m.chat_id || x.created_at < m.created_at));
+    setDraft((d) => (d.trim() ? `${m.body}\n${d}` : m.body));
+    requestAnimationFrame(() => { fitHeight(inputRef.current, 200); inputRef.current?.focus(); });
+    if (said) setNotice(said);
+  }, [supabase, didNotTake, setDraft, local, table.id, changedAfter]);
   // Talking into the box: what is said goes in after what was already written, live as it is heard where the browser
   // can, and all at once when their own computer writes it out.
   const talkBase = useRef<string | null>(null);
@@ -1609,6 +1627,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
                   onOpenPage={setOpenPage} repo={tableRepo ?? null} onRun={local && m.by_ai && m.member_id === me.id ? runLine : undefined} onOpenFile={local ? openFile : undefined}
                   changeable={m.member_id === me.id && !m.by_ai && (m.kind ?? "chat") === "chat" && !m.state && m.created_at > aiFrom} onEdit={editMessage} onTakeBack={takeBack}
                   onRewind={m.member_id === me.id && !m.by_ai && (m.kind ?? "chat") === "chat" && !m.state && m.created_at <= aiFrom && m.created_at > othersFrom ? rewind : undefined}
+                  undoable={!!local && m.member_id === me.id && changedAfter(m).length > 0}
                   again={m.kind === "intro" && items.some((o) => o.kind !== "decision" && o.m.kind === "intro" && o.m.member_id === m.member_id && o.m.created_at < m.created_at)} /></Fragment>;
               })}
               {thinking && (

@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { Terminal } from "./terminal.mjs";
 import { card, grant, NeedsInstall } from "./installs.mjs";
 import { openFile } from "./editor.mjs";
+import { undoRuns } from "./undo.mjs";
 import { isSecretName, refused } from "./pointed.mjs";
 
 // A path from an answer, as the file it names in the folder their AI works in: written relative to it or whole, it must
@@ -173,6 +174,13 @@ export function startBridge({ app, seats, home, log, port = 0 }) {
         const line = Number.isInteger(b.line) && b.line > 0 && b.line < 1e7 ? b.line : null;
         openFile(file, line);
         return send(res, 200, { ok: true });
+      }
+      // A chat rewound with "undo its changes": what their own AI changed in their folder on those requests goes back,
+      // file by file, only where the file still holds what it left (undo.mjs). Only in the folder their AI works in.
+      if (path === "/undo") {
+        if (!seat.folder) return send(res, 404, { error: "Nothing was changed in a folder on this computer." });
+        const jobs = Array.isArray(b.jobs) ? b.jobs.slice(0, 200) : [];
+        return send(res, 200, undoRuns(seat.folder, jobs));
       }
       // A terminal's tab closed: that shell ends, as closing a tab in a terminal app does.
       if (path === "/term/close") { const key = `${seat.table_id}:${termId(url)}`; terms.get(key)?.term.stop(); terms.delete(key); return send(res, 200, { ok: true }); }

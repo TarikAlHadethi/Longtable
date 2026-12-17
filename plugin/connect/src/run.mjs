@@ -11,6 +11,7 @@ import { canCheck, newErrors, remember as rememberCheck, remembered as remembere
 import { newer, ownDir, ownVersion, restartOnNew, updateThroughPlugin, updateTo, updatesFromPlugin } from "./update.mjs";
 import { keepStartupCurrent, keepWakeLink } from "./autostart.mjs";
 import { SESSION_IDLE_MS, endAllSessions, endIdleSessions, endSession, keepForSession, stopLeftovers, stopProcs, touchSession } from "./procs.mjs";
+import { recordChanges, snapFolder } from "./undo.mjs";
 import { forgetSession, giveBackSession, sessionInUse, newSessionId, remember as rememberSession, sessionFor, takeSession, unseen } from "./sessions.mjs";
 import { apply as applyInstalls, askFor, grantedNow, markFetched, register as registerProgram, report as installsReport, status as installStatus, forgetFetched, wasFetched } from "./installs.mjs";
 import { isPdf } from "./documents.mjs";
@@ -761,6 +762,9 @@ async function work(rpc, seat, engines, raw) {
     if (web) job = { ...job, web };
     if (full) { if (!opened && seat.source && !folder) neverCommit(seat.table_id, YOURS); fullRun = await fullSetup(rpc, seat, job, !!folder, dir, join(handed, YOURS, "watched")); log(`job ${job.job_id}: running as their full Claude Code in ${folder ? "their own folder" : opened.dir}`); }
     const before = folder ? folderState(folder) : null;
+    // What its files hold now, so a chat rewound past this request can undo what it changed (undo.mjs).
+    let snap = null;
+    try { snap = folder ? snapFolder(folder, before) : null; } catch (e) { log(`job ${job.job_id}: could not note the folder for undoing: ${e.message}`); }
     // Their own Claude Code is at work in the same folder right now: said to both, never stopped.
     const folderInUse = folder ? folderBusy(folder) : false;
     const sessionsBefore = folder ? folderSessions(folder) : null;
@@ -837,6 +841,7 @@ async function work(rpc, seat, engines, raw) {
     await saying;
     const s = result.is_error ? {} : result.structured_output || {};
     const moved = folder ? folderChanges(before, folderState(folder)) : [];
+    try { const n = recordChanges(snap, moved, job.job_id); if (n) log(`job ${job.job_id}: noted ${n} changed file(s), so a rewind can undo them`); } catch (e) { log(`job ${job.job_id}: could not note its changes for undoing: ${e.message}`); }
     let text = job.kind === "view" || job.kind === "review" ? s.view
       : job.kind === "plan" ? planText(job, s)
       : job.kind === "intro" ? `${s.knows}\n\nI can check: ${s.can_check}`
