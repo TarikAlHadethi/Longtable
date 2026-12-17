@@ -547,10 +547,8 @@
 .say:hover .sayTools { pointer-events: auto; }
 .sayTools :global(.icon-tool) { width: 24px; height: 18px; }
 .edited { margin-right: 4px; }
-/* Rewind asks first, in the same line: what goes, then Cancel and Rewind. It stays shown while it asks. */
-.sayWhen:has(.rewindAsk) { opacity: 1; pointer-events: auto; }
-.rewindAsk { display: inline-flex; align-items: center; gap: 6px; margin-right: 6px; color: var(--muted); }
-.rewindAsk :global(.btn) { height: 22px; padding: 0 9px; font-size: 12px; }
+/* The message a rewind goes back before, quoted in its window. */
+.rewindQuote { margin: 14px 0 12px; padding: 10px 14px; border-radius: 12px; background: var(--bubble); color: var(--ink); white-space: pre-wrap; max-height: 160px; overflow: auto; }
 /* Changing one's own message in place: the box where the bubble was, Save and Cancel under it. */
 .editBox { display: flex; flex-direction: column; gap: 6px; width: 560px; max-width: 100%; align-self: flex-end; animation: lt-rise 0.16s var(--ease-out); }
 .editBox textarea { font: inherit; font-size: 15px; line-height: 1.5; color: var(--ink); background: var(--card); border: 1px solid var(--sage); border-radius: 14px; padding: 8px 12px; resize: none; outline: none; }

@@ -38,6 +38,7 @@ import {
   APPROVAL_COLUMNS, type Approval, CHAT_COLUMNS, isOnline,
 } from "./types";
 import { ApprovalCards } from "./approvals";
+import { RewindWindow } from "./rewind-window";
 import { ReconnectWindow } from "./reconnect-window";
 import { ModePick } from "./mode-pick";
 import { usePages } from "./use-pages";
@@ -458,6 +459,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
   const changedAfter = useCallback((m: Message) => messages
     .filter((x) => x.chat_id === m.chat_id && x.created_at >= m.created_at && x.by_ai && x.member_id === me.id && x.meta?.job && /^changed \d+ files? in /.test(x.meta?.read ?? ""))
     .map((x) => x.meta!.job as string), [messages, me.id]);
+  const [rewindAsk, setRewindAsk] = useState<Message | null>(null);
   const rewind = useCallback(async (m: Message, undo = false) => {
     let said = "";
     if (undo && local) {
@@ -1626,8 +1628,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
                   views={m.meta?.round ? viewsByRound.get(m.meta.round) ?? NONE : NONE} pages={m.meta?.job ? pagesByJob.get(m.meta.job) ?? NONE : NONE}
                   onOpenPage={setOpenPage} repo={tableRepo ?? null} onRun={local && m.by_ai && m.member_id === me.id ? runLine : undefined} onOpenFile={local ? openFile : undefined}
                   changeable={m.member_id === me.id && !m.by_ai && (m.kind ?? "chat") === "chat" && !m.state && m.created_at > aiFrom} onEdit={editMessage} onTakeBack={takeBack}
-                  onRewind={m.member_id === me.id && !m.by_ai && (m.kind ?? "chat") === "chat" && !m.state && m.created_at <= aiFrom && m.created_at > othersFrom ? rewind : undefined}
-                  undoable={!!local && m.member_id === me.id && changedAfter(m).length > 0}
+                  onRewind={m.member_id === me.id && !m.by_ai && (m.kind ?? "chat") === "chat" && !m.state && m.created_at <= aiFrom && m.created_at > othersFrom ? setRewindAsk : undefined}
                   again={m.kind === "intro" && items.some((o) => o.kind !== "decision" && o.m.kind === "intro" && o.m.member_id === m.member_id && o.m.created_at < m.created_at)} /></Fragment>;
               })}
               {thinking && (
@@ -1745,6 +1746,10 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
         );
       })()}
       {failed && <div className={styles.toast} role="alert" data-testid="did-not-take">{failed}</div>}
+      {rewindAsk && (
+        <RewindWindow m={rewindAsk} chat={chat?.name ?? "this chat"} undoable={!!local && changedAfter(rewindAsk).length > 0}
+          onRewind={rewind} onClose={() => setRewindAsk(null)} />
+      )}
       {reconnecting && (
         <ReconnectWindow conn={reconnecting} onConnectAgain={() => setConnectOpen(true)}
           onClose={() => { setReconnecting(null); try { sessionStorage.setItem(shutKey, "1"); } catch {} }} />

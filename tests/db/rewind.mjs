@@ -47,8 +47,9 @@ try {
   await row("make the button green").hover();
   check("once an AI answered, your message offers Rewind (not Edit)", await row("make the button green").locator("[data-testid=rewind]").isVisible() && !(await row("make the button green").locator("[data-testid=edit]").count()));
   await row("make the button green").locator("[data-testid=rewind]").click();
-  check("it asks first, saying what goes", /everything after it/.test(await row("make the button green").locator("[data-testid=rewind-ask]").innerText().catch(() => "")));
-  await row("make the button green").locator("[data-testid=rewind-ask] button", { hasText: "Cancel" }).click();
+  check("it asks first, in a window, saying what goes", /everything after it/.test(await p.locator("[data-testid=rewind-ask]").innerText().catch(() => "")) && /make the button green/.test(await p.locator("[data-testid=rewind-ask]").innerText().catch(() => "")));
+  await p.locator("[data-testid=rewind-ask] button", { hasText: "Cancel" }).click();
+  await p.locator("[data-testid=rewind-ask]").waitFor({ state: "detached" });
   check("Cancel leaves the chat as it was", sql(`select count(*) from public.messages where chat_id = '${chat}'`) === "4");
   await row("make the button green").hover();
   await row("make the button green").locator("[data-testid=rewind]").click();
