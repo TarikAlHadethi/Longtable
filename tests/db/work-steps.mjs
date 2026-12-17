@@ -74,6 +74,7 @@ try {
   const diff = edit.locator("[data-testid=step-diff]");
   await page.waitForFunction(() => /cached: true/.test(document.querySelector("[data-testid=step-diff]")?.innerText || ""), null, { timeout: 5000 }).catch(() => {});
   check("and opens to the lines it changed", /useStaff\(\{ cached: true \}\)/.test(await diff.innerText()) && (await diff.locator("div").count()) === 3, await diff.innerText());
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT.replace(".png", "-steps.png") });
   check("a step with nothing to show does not open", (await page.locator("[data-testid=step]", { hasText: "api.ts" }).evaluate((e) => e.tagName)) === "DIV");
 
   // ---- the answer as it is written (checklist 10)
@@ -84,6 +85,7 @@ try {
   check("the answer shows forming as it is written", /Caching it/.test(await forming.innerText()) && (await forming.locator("strong, b").count()) === 1, await forming.innerText());
   await anon("runner_draft", { token: device, job: look, words: "The page waits on the staff list. **Caching it** cuts the wait to a third." });
   await page.waitForFunction(() => /a third/.test(document.querySelector("[data-testid=draft]")?.textContent || ""), null, { timeout: 15000 }).catch(() => {});
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT.replace(".png", "-draft.png") });
   check("and grows as more is written", /a third/.test(await forming.innerText()), await forming.innerText());
   const otherDraft = await anon("runner_draft", { token: "0".repeat(64), job: look, words: "not mine" });
   check("nobody else's connection writes into it", otherDraft.status >= 400 || otherDraft.body === false, otherDraft);
@@ -107,6 +109,7 @@ try {
   await page.reload();
   const approve = page.locator("[data-testid=approve-plan]");
   check("its asker gets Approve and start under it", await approve.waitFor({ timeout: 15000 }).then(() => true).catch(() => false));
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT.replace(".png", "-plan.png") });
   await approve.click();
   await page.waitForFunction(() => [...document.querySelectorAll("[data-mid]")].some((e) => /Go ahead with the plan\./.test(e.textContent || "")), null, { timeout: 15000 }).catch(() => {});
   check("approving says go ahead in the chat as them", Number(sql(`select count(*) from public.messages where chat_id = '${general}' and member_id = '${maya}' and not by_ai and body = 'Go ahead with the plan.'`)) === 1);
