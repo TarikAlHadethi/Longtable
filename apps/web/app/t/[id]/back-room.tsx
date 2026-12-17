@@ -6,6 +6,7 @@ import { Chevron } from "@/components/icons";
 import { WorkingMark } from "@/components/mark";
 import { Prose } from "@/lib/inline";
 import { useReveal } from "./reveal";
+import { Glide } from "./glide";
 import { isOnline, type Chat, type Connection, type Job, type Member, type Message, type Step, type StepDetail, type Todo } from "./types";
 import styles from "./room.module.css";
 
@@ -55,7 +56,7 @@ function DiffCount({ lines }: { lines: { t: string }[] }) {
 // The answer as it is written, glided in letter by letter (reveal.ts), and carried on by the answer once it lands.
 function DraftText({ id, text }: { id: string; text: string }) {
   const shown = useReveal(text, true, { from: drafted.get(id) ?? 0, growing: true, onShown: (n) => drafted.set(id, n) });
-  return <div className={`${styles.aiText} ${styles.brDraft}`} data-testid="draft"><Prose text={shown} /></div>;
+  return <Glide active={shown !== text}><div className={`${styles.aiText} ${styles.brDraft}`} data-testid="draft"><Prose text={shown} /></div></Glide>;
 }
 
 // Its own to-do list while it works, as Claude Code shows it: done ones ticked and struck, the one it is on in its

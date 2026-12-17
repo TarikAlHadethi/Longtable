@@ -14,6 +14,7 @@ import type { browserClient } from "@/lib/supabase/browser";
 import { useEffect, useState } from "react";
 import { drafted, StepLine, TodoList } from "./back-room";
 import { useReveal } from "./reveal";
+import { Glide } from "./glide";
 import type { Task } from "./types";
 import styles from "./room.module.css";
 
@@ -140,7 +141,7 @@ export function Answer({ m, members, views, again, follows = false, pages = [], 
           </details>
         )}
         {/* A file it names links to that file in the team's repository, at what it read. */}
-        <div className={`${styles.messageText} ${styles.aiText}`}><Prose text={shownText} link={repo ? fileLink(repo, m.meta?.read, m.meta?.sources) : undefined} onRun={onRun} /></div>
+        <Glide active={shownText !== m.body}><div className={`${styles.messageText} ${styles.aiText}`}><Prose text={shownText} link={repo ? fileLink(repo, m.meta?.read, m.meta?.sources) : undefined} onRun={onRun} /></div></Glide>
         {/* What the work changed, kept in sight under the answer as Claude shows its changed files, with Keep it. */}
         {task && changed && shownText === m.body && <WorkCard task={task} read={read} repo={repo} onKeep={onKeep} />}
         {/* A plan, as Claude Code offers its own: approve it and it is done, or say what to change instead. */}
