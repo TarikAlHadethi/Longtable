@@ -82,6 +82,8 @@ the code as it is (last brought up to date 12 Dec 2026); update it with every ch
 | Threat | What stops it | Proven by |
 |---|---|---|
 | An attachment is read by the wrong person | Private storage; you write only in your own folder; the team reads its table's files; links an AI fetches from last a day and are readable by nobody | ai/more-hands, db/doors |
+| A path in an answer opens something it should not | Pressing a file an answer names asks the reader's own bridge (same rules: Longtable's own site, by name, that table's key) to open it. The bridge opens only a file inside the folder their AI works in, after links are followed, never a secret name, `.git`, a folder or anything outside it; it starts their editor (`-g file:line`) or the system's opener as a program with arguments, never through a shell | unit/open-file |
+| Someone else reads a person's AI's thinking | Its thinking (Claude Code's own short summaries, on that person's own requests only) is kept apart from the job the team reads, in a table nobody can read; `my_thinking` gives it back only to the person whose AI it is | db/work-steps |
 | A handout attacks the page around it | Shown in a sandboxed frame with no same origin (no sign-in, storage or room access), a strict content policy, no network; its bridge answers only its own frame's key | unit/pages, db/handouts |
 | A handout is seen outside the team | Team-only policies on handouts, versions, comments and shared values | db/handouts |
 | A forged GitHub delivery | HMAC-SHA256 against the table's secret, compared in constant time, checked before anything happens; repeated deliveries ignored; secret unreadable | db/github, db/design-choices |

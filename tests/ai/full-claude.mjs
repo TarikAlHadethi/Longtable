@@ -108,6 +108,11 @@ try {
   results.extraPrompts = extra;
   const answer = (await page.locator("[data-ai='true']").last().textContent()) || "";
   results.answer = answer.slice(-700);
+  // Its thinking, as Claude Code shows it at home, kept for her alone.
+  const herJobs = ((await rest(token, `jobs?select=id&table_id=eq.${owner.tableId}&kind=in.(look,answer,work)`)).body || []).map((j) => j.id);
+  const thought = (await rpc(token, "my_thinking", { jobs: herJobs })).body;
+  results.thought = Array.isArray(thought) ? thought.map((x) => x.words.slice(0, 120)) : thought;
+  check("her own request's thinking is kept for her", Array.isArray(thought) && thought.some((x) => x.words.trim().length > 10), results.thought);
   check("the command ran and its output is in the answer", answer.includes(MARK) || /farewell,greeting|greeting,farewell/.test(answer), results.answer);
 
   const branchesNow = () => git(scratch, "--git-dir", remote, "branch", "--list").split(/\r?\n/).map((b) => b.replace(/^[* ]+/, "")).filter(Boolean);

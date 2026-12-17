@@ -3,7 +3,7 @@
 import { CopyButton } from "@/components/copy-button";
 import { Chevron } from "@/components/icons";
 import { Mark } from "@/components/mark";
-import { Inline, Prose } from "@/lib/inline";
+import { Inline, Prose, type OpenFile } from "@/lib/inline";
 import { Time } from "@/components/time";
 import { AI_NAME, AiLogo } from "@/components/ai-logo";
 import { kindOfModel } from "./table-view";
@@ -15,6 +15,7 @@ import { useEffect, useState } from "react";
 import { drafted, StepLine, TodoList } from "./back-room";
 import { useReveal } from "./reveal";
 import { Glide } from "./glide";
+import { readThinking, Thought } from "./thinking";
 import type { Task } from "./types";
 import styles from "./room.module.css";
 
@@ -24,9 +25,11 @@ import styles from "./room.module.css";
 // half a box.
 // An answer from the table: one AI's, or one combined from several. Every answer speaks as the table; whose AI wrote
 // it, what it read and the back-room views are behind the one line over it.
-export function Answer({ m, members, views, again, follows = false, pages = [], onOpenPage, files = null, repo = null, onRun, fresh = false, task, onKeep, onApprove, supabase }: {
+export function Answer({ m, members, views, again, follows = false, pages = [], onOpenPage, files = null, repo = null, onRun, onOpenFile, fresh = false, task, onKeep, onApprove, supabase }: {
   m: Message; members: Map<string, Member>; views: Message[]; again?: boolean; follows?: boolean; pages?: Page[]; onOpenPage?: (id: string) => void;
   files?: React.ReactNode; repo?: string | null; onRun?: (line: string) => void;
+  // A file it names, pressed: opened in the reader's own editor, when their computer's connection is there.
+  onOpenFile?: OpenFile;
   // Arrived while the chat is open: its words flow in.
   fresh?: boolean;
   // The piece of work this answer finished, for its branch and Keep it.
@@ -37,15 +40,18 @@ export function Answer({ m, members, views, again, follows = false, pages = [], 
 }) {
   const shownText = useReveal(m.body, fresh && m.kind !== "intro", { from: m.meta?.job ? drafted.get(m.meta.job) ?? 0 : 0 });
   // Its steps, read when the line over the answer is opened: every AI's on the request, in order.
-  const [steps, setSteps] = useState<{ who: string; steps: Step[]; todos: Todo[] }[] | null>(null);
+  const [steps, setSteps] = useState<{ who: string; steps: Step[]; todos: Todo[]; thought?: string }[] | null>(null);
   async function readSteps() {
     if (steps || !supabase || (!m.meta?.job && !m.meta?.round)) return;
-    const q = supabase.from("jobs").select("member_id, kind, steps, todos, created_at");
+    const q = supabase.from("jobs").select("id, member_id, kind, steps, todos, created_at");
     const { data, error } = await (m.meta?.round ? q.eq("round", m.meta.round) : q.eq("id", m.meta!.job!)).order("created_at");
     if (error) { console.warn("[steps] could not be read:", error.code); return; }
-    setSteps(((data ?? []) as { member_id: string; kind: string; steps: Step[] | null; todos: Todo[] | null }[])
-      .filter((j) => (j.steps ?? []).length > 0 || (j.todos ?? []).length > 0)
-      .map((j) => ({ who: `${members.get(j.member_id)?.display_name ?? "Someone"}'s ${AI_NAME[kindOfModel(m.meta?.model)]}`, steps: j.steps ?? [], todos: j.todos ?? [] })));
+    const jobs = (data ?? []) as { id: string; member_id: string; kind: string; steps: Step[] | null; todos: Todo[] | null }[];
+    // Its thinking, only where it is the reader's own AI's (nobody else gets any back).
+    const thoughts = await readThinking(supabase, jobs.map((j) => j.id));
+    setSteps(jobs
+      .filter((j) => (j.steps ?? []).length > 0 || (j.todos ?? []).length > 0 || thoughts.has(j.id))
+      .map((j) => ({ who: `${members.get(j.member_id)?.display_name ?? "Someone"}'s ${AI_NAME[kindOfModel(m.meta?.model)]}`, steps: j.steps ?? [], todos: j.todos ?? [], thought: thoughts.get(j.id) })));
   }
   const who = members.get(m.member_id);
   const name = who?.display_name ?? "Someone";
@@ -106,6 +112,7 @@ export function Answer({ m, members, views, again, follows = false, pages = [], 
                   {steps.map((x, i) => (
                     <div key={i} className={styles.stepGroup}>
                       {steps.length > 1 && <div className={styles.stepWho}>{x.who}</div>}
+                      {x.thought && <Thought text={x.thought} />}
                       {x.todos.length > 0 && <TodoList todos={x.todos} />}
                       {x.steps.map((st, k) => <StepLine key={k} note={st.text} detail={st.detail} done />)}
                     </div>
@@ -141,7 +148,7 @@ export function Answer({ m, members, views, again, follows = false, pages = [], 
           </details>
         )}
         {/* A file it names links to that file in the team's repository, at what it read. */}
-        <Glide active={shownText !== m.body}><div className={`${styles.messageText} ${styles.aiText}`}><Prose text={shownText} link={repo ? fileLink(repo, m.meta?.read, m.meta?.sources) : undefined} onRun={onRun} /></div></Glide>
+        <Glide active={shownText !== m.body}><div className={`${styles.messageText} ${styles.aiText}`}><Prose text={shownText} link={repo ? fileLink(repo, m.meta?.read, m.meta?.sources) : undefined} onRun={onRun} open={onOpenFile} /></div></Glide>
         {/* What the work changed, kept in sight under the answer as Claude shows its changed files, with Keep it. */}
         {task && changed && shownText === m.body && <WorkCard task={task} read={read} repo={repo} onKeep={onKeep} />}
         {/* A plan, as Claude Code offers its own: approve it and it is done, or say what to change instead. */}

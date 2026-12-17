@@ -7,6 +7,7 @@ import { WorkingMark } from "@/components/mark";
 import { Prose } from "@/lib/inline";
 import { useReveal } from "./reveal";
 import { Glide } from "./glide";
+import { Thought } from "./thinking";
 import { isOnline, type Chat, type Connection, type Job, type Member, type Message, type Step, type StepDetail, type Todo } from "./types";
 import styles from "./room.module.css";
 
@@ -136,8 +137,10 @@ export function useBackRoom(working: Job[], chatId: string | undefined, viewsByR
 }
 
 // The back room: each AI on this request, what it is on right now, and a tick when its part is in.
-export function BackRoom({ entries: backRoom, byId, connections, aiWord, onStop: stopJob }: {
+export function BackRoom({ entries: backRoom, byId, connections, aiWord, onStop: stopJob, thoughts }: {
   entries: Entry[]; byId: Map<string, Member>; connections: Connection[]; aiWord: (id: string) => string; onStop: (id: string) => void;
+  // Its thinking, only on the caller's own AI's jobs (thinking.tsx).
+  thoughts?: Map<string, string>;
 }) {
   return (
     <div className={`${styles.message} ${styles.aiMessage} ${styles.backRoom}`} data-testid="back-room">
@@ -172,6 +175,7 @@ export function BackRoom({ entries: backRoom, byId, connections, aiWord, onStop:
                 {stoppable && <button type="button" className={styles.brStop} data-testid="stop-job" onClick={() => stopJob(j.id)}>Stop</button>}
               </div>
               {/* The steps it has taken so far, one press away, as Claude folds its own. */}
+              {!done && j.status === "running" && thoughts?.get(j.id) && <Thought text={thoughts.get(j.id)!} live={!j.draft} />}
               {!done && j.status === "running" && (j.steps?.length ?? 0) > 1 && <StepsSoFar steps={j.steps!.slice(0, -1)} />}
               {!done && j.status === "running" && (j.todos?.length ?? 0) > 0 && <TodoList todos={j.todos!} />}
               {done ? (said && <div className={styles.brText}>{said}</div>)

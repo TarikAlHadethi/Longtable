@@ -82,6 +82,22 @@ try {
 
   // ---- the answer as it is written (checklist 10)
   const look = sql(`insert into public.jobs (table_id, member_id, kind, chat_id, question_id, status, started_at, lease_until) values ('${table}', '${maya}', 'look', '${general}', '${asked}', 'running', now(), now() + interval '10 minutes') returning id`);
+  // ---- its thinking (checklist 14): shown to its own person while it works, nobody else ever reads it
+  await anon("runner_thinking", { token: device, job: look, words: "I'm checking where the page waits.\n\nThe staff list is fetched on every visit, so caching it should help." });
+  const thought = page.locator("[data-testid=thought]");
+  check("its thinking shows while it works, under Thinking", await thought.waitFor({ timeout: 15000 }).then(() => true).catch(() => false));
+  check("with its newest thought", /caching it should help/.test(await page.locator("[data-testid=thought-newest]").innerText().catch(() => "")));
+  if (process.env.SHOT) { await thought.evaluate((e) => e.scrollIntoView({ block: "center" })); await page.waitForTimeout(300); await page.screenshot({ path: process.env.SHOT.replace(".png", "-thinking.png") }); }
+  await thought.locator("summary").evaluate((e) => e.scrollIntoView({ block: "center" })); await thought.locator("summary").click(); await page.waitForTimeout(800);
+  check("pressed, all of it", /where the page waits/.test(await thought.innerText()) && /caching it should help/.test(await thought.innerText()), await thought.innerText());
+  const otherThought = await anon("runner_thinking", { token: "0".repeat(64), job: look, words: "not mine" });
+  check("nobody else's connection writes its thinking", otherThought.status >= 400 || otherThought.body === false, otherThought);
+  const outsider = execFileSync("docker", ["exec", "-i", process.env.DB_CONTAINER || "supabase_db_longtable", "psql", "-U", "postgres", "-d", "postgres", "-At", "-c",
+    `begin; set local role authenticated; select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000beef","role":"authenticated"}', true); select count(*) from public.my_thinking(array['${look}']::uuid[]); rollback;`], { encoding: "utf8" }).trim().split(/\r?\n/);
+  check("someone else reads none of it", outsider.includes("0") && !outsider.some((l) => /^[1-9]/.test(l)), outsider);
+  check("and the table itself is closed to everyone", sql("select has_table_privilege('authenticated', 'public.job_thinking', 'select') or has_table_privilege('anon', 'public.job_thinking', 'select')") === "f");
+  const anonRead = await anon("my_thinking", { jobs: [look] });
+  check("signed out, none of it", anonRead.status >= 400, anonRead.status);
   await anon("runner_draft", { token: device, job: look, words: "The page waits on the staff list. **Caching it** cuts the" });
   const forming = page.locator("[data-testid=draft]");
   await forming.waitFor({ timeout: 15000 });

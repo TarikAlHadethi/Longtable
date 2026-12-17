@@ -35,3 +35,12 @@ export function fileLink(repo, read, sources = []) {
 export function landedBranch(result, branch) {
   return String(result || "").match(/ on (longtable\/[\w.\/-]+) @ /)?.[1] || branch;
 }
+
+// A `code` piece that names a file, as {path, line}: relative (src/a.ts, a.ts:12) or whole (C:\\x\\a.ts, /x/a.ts:12-20).
+// Opened on the reader's own computer through their connection, which opens only files inside their own folder.
+export function filePath(code) {
+  const c = String(code || "").trim();
+  const m = c.match(/^((?:[A-Za-z]:[\\/]|\/)?(?:[\w.@+-]+[\\/])*[\w@+-][\w.@+-]*\.[A-Za-z][A-Za-z0-9]{0,9})(?::(\d{1,6})(?:[-:]\d{1,6})?)?$/);
+  if (!m || /(^|[\\/])\.\.?([\\/]|$)/.test(m[1]) || /^\d+(\.\d+)+$/.test(m[1])) return null;
+  return { path: m[1], line: m[2] ? Number(m[2]) : null };
+}

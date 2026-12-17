@@ -44,7 +44,8 @@ import { usePages } from "./use-pages";
 import { tableReads } from "./reads";
 import { Composer, runsHere } from "./composer";
 import { BackRoom, useBackRoom, useThinking } from "./back-room";
-import { useLocal } from "./computer";
+import { bridge, useLocal } from "./computer";
+import { useMyThinking } from "./thinking";
 import { useDictate } from "./dictate";
 import { ComputerWindows, type ComputerApi, type Pane } from "./computer-windows";
 import { SearchIcon, SidebarIcon, TerminalIcon } from "@/components/icons";
@@ -459,6 +460,16 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
   const computer = useRef<ComputerApi>(null);
   // Run on a command in an answer by their own AI, and nobody else's: in their own terminal, as they press it.
   const runLine = useCallback((line: string) => computer.current?.run(line), []);
+  // A file an answer names, pressed: opened in my editor on my own computer, at its line, through my connection, which
+  // opens only files in my own folder. Not on this computer: its place on GitHub when there is one.
+  const openFile = useCallback(async (path: string, line: number | null, href: string | null) => {
+    if (!local) { if (href) window.open(href, "_blank", "noopener"); return; }
+    try { await bridge(local, table.id, "/open", { path, line }); }
+    catch (e) {
+      if (href) window.open(href, "_blank", "noopener");
+      else setNotice(e instanceof Error ? e.message : "That file could not be opened.");
+    }
+  }, [local, table.id]);
   const [shownPanes, setShownPanes] = useState<Pane[]>([]);
   // "!" and a command runs it in their terminal, as in Claude Code; nothing goes to the chat. ("!!!" is just words.)
   function bang(body: string) {
@@ -854,6 +865,8 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
   }, [messages]);
 
   const backRoom = useBackRoom(working, chat?.id, viewsByRound);
+  // My own AI's thinking while it works (only mine is ever given back).
+  const thoughts = useMyThinking(supabase, backRoom.filter((e) => !e.done && e.j.status === "running" && e.j.member_id === me.id).map((e) => e.j.id));
   // What was in a chat when it was opened is simply there; only what arrives after moves in. Decided once for each
   // row, by its key, the first time it is drawn, so a later redraw never cuts its arrival short and a message of your
   // own that replaces its stand-in does not move in twice. Anything from before the chat was opened, or in its first
@@ -1575,7 +1588,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
                   fresh={isFresh(m)} task={m.by_ai && m.meta?.task ? taskById.get(m.meta.task) : undefined} onKeep={keepTask}
                   onApprove={m.id === planToApprove ? approvePlan : undefined}
                   views={m.meta?.round ? viewsByRound.get(m.meta.round) ?? NONE : NONE} pages={m.meta?.job ? pagesByJob.get(m.meta.job) ?? NONE : NONE}
-                  onOpenPage={setOpenPage} repo={tableRepo ?? null} onRun={local && m.by_ai && m.member_id === me.id ? runLine : undefined}
+                  onOpenPage={setOpenPage} repo={tableRepo ?? null} onRun={local && m.by_ai && m.member_id === me.id ? runLine : undefined} onOpenFile={local ? openFile : undefined}
                   changeable={m.member_id === me.id && !m.by_ai && (m.kind ?? "chat") === "chat" && !m.state && m.created_at > aiFrom} onEdit={editMessage} onTakeBack={takeBack}
                   again={m.kind === "intro" && items.some((o) => o.kind !== "decision" && o.m.kind === "intro" && o.m.member_id === m.member_id && o.m.created_at < m.created_at)} /></Fragment>;
               })}
@@ -1588,7 +1601,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
                   </div>
                 </div>
               )}
-              {backRoom.length > 0 && <BackRoom entries={backRoom} byId={byId} connections={connections} aiWord={aiWord} onStop={stopJob} />}
+              {backRoom.length > 0 && <BackRoom entries={backRoom} byId={byId} connections={connections} aiWord={aiWord} onStop={stopJob} thoughts={thoughts} />}
             </div>
           </div>
 

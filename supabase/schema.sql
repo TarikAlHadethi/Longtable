@@ -3761,6 +3761,19 @@ CREATE FUNCTION public.my_member_id(t uuid) RETURNS uuid
 $$;
 
 --
+-- Name: my_thinking(uuid[]); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.my_thinking(jobs uuid[]) RETURNS TABLE(job_id uuid, words text)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select t.job_id, t.words from public.job_thinking t
+    join public.members m on m.id = t.member_id
+   where t.job_id = any(jobs[1:50]) and m.user_id = auth.uid() and m.removed_at is null;
+$$;
+
+--
 -- Name: my_visible_chats(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -5900,6 +5913,25 @@ end;
 $$;
 
 --
+-- Name: runner_thinking(text, uuid, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.runner_thinking(token text, job uuid, words text) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  c public.connections := public.connection_for(token);
+begin
+  if not exists (select 1 from public.jobs j where j.id = job and j.member_id = c.member_id and j.status in ('running', 'done')) then return false; end if;
+  insert into public.job_thinking (job_id, member_id, words, at)
+  values (job, c.member_id, left(public.hide_secrets(left(coalesce(words, ''), 24000)), 20000), now())
+  on conflict (job_id) do update set words = excluded.words, at = now();
+  return true;
+end;
+$$;
+
+--
 -- Name: runner_todos(text, uuid, jsonb); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -7858,6 +7890,17 @@ CREATE TABLE public.invites (
 );
 
 --
+-- Name: job_thinking; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.job_thinking (
+    job_id uuid NOT NULL,
+    member_id uuid NOT NULL,
+    words text DEFAULT ''::text NOT NULL,
+    at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+--
 -- Name: join_requests; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -8453,6 +8496,13 @@ ALTER TABLE ONLY public.invites
 
 ALTER TABLE ONLY public.invites
     ADD CONSTRAINT invites_token_hash_key UNIQUE (token_hash);
+
+--
+-- Name: job_thinking job_thinking_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.job_thinking
+    ADD CONSTRAINT job_thinking_pkey PRIMARY KEY (job_id);
 
 --
 -- Name: jobs jobs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -9555,6 +9605,20 @@ ALTER TABLE ONLY public.invites
     ADD CONSTRAINT invites_used_by_fkey FOREIGN KEY (used_by) REFERENCES auth.users(id) ON DELETE SET NULL;
 
 --
+-- Name: job_thinking job_thinking_job_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.job_thinking
+    ADD CONSTRAINT job_thinking_job_id_fkey FOREIGN KEY (job_id) REFERENCES public.jobs(id) ON DELETE CASCADE;
+
+--
+-- Name: job_thinking job_thinking_member_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.job_thinking
+    ADD CONSTRAINT job_thinking_member_id_fkey FOREIGN KEY (member_id) REFERENCES public.members(id) ON DELETE CASCADE;
+
+--
 -- Name: jobs jobs_change_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10242,6 +10306,12 @@ ALTER TABLE public.gone_private_chats ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.invites ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: job_thinking; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.job_thinking ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: jobs; Type: ROW SECURITY; Schema: public; Owner: -
@@ -11882,6 +11952,14 @@ GRANT ALL ON FUNCTION public.my_member_id(t uuid) TO authenticated;
 GRANT ALL ON FUNCTION public.my_member_id(t uuid) TO service_role;
 
 --
+-- Name: FUNCTION my_thinking(jobs uuid[]); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.my_thinking(jobs uuid[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.my_thinking(jobs uuid[]) TO authenticated;
+GRANT ALL ON FUNCTION public.my_thinking(jobs uuid[]) TO service_role;
+
+--
 -- Name: FUNCTION my_visible_chats(); Type: ACL; Schema: public; Owner: -
 --
 
@@ -12359,6 +12437,15 @@ REVOKE ALL ON FUNCTION public.runner_step(token text, job uuid, note text, detai
 GRANT ALL ON FUNCTION public.runner_step(token text, job uuid, note text, detail jsonb) TO anon;
 GRANT ALL ON FUNCTION public.runner_step(token text, job uuid, note text, detail jsonb) TO authenticated;
 GRANT ALL ON FUNCTION public.runner_step(token text, job uuid, note text, detail jsonb) TO service_role;
+
+--
+-- Name: FUNCTION runner_thinking(token text, job uuid, words text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.runner_thinking(token text, job uuid, words text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.runner_thinking(token text, job uuid, words text) TO anon;
+GRANT ALL ON FUNCTION public.runner_thinking(token text, job uuid, words text) TO authenticated;
+GRANT ALL ON FUNCTION public.runner_thinking(token text, job uuid, words text) TO service_role;
 
 --
 -- Name: FUNCTION runner_todos(token text, job uuid, todos jsonb); Type: ACL; Schema: public; Owner: -
@@ -13013,6 +13100,12 @@ GRANT ALL ON TABLE public.gone_private_chats TO service_role;
 
 GRANT SELECT,MAINTAIN ON TABLE public.invites TO authenticated;
 GRANT ALL ON TABLE public.invites TO service_role;
+
+--
+-- Name: TABLE job_thinking; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.job_thinking TO service_role;
 
 --
 -- Name: TABLE join_requests; Type: ACL; Schema: public; Owner: -

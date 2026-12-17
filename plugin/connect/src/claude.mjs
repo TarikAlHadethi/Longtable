@@ -283,7 +283,7 @@ export function ask(opts) {
   });
 }
 
-function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, schema, model, tools = "Read,Grep,Glob", edit = false, long = false, onNote, onSaid, onStep, onTodos, onDraft, control, apiKey, timeoutMs = 4 * 60 * 1000, addDirs = [], effort = null, fast = false, full = null, session = null, files = null }) {
+function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, schema, model, tools = "Read,Grep,Glob", edit = false, long = false, onNote, onSaid, onStep, onTodos, onDraft, onThinking, control, apiKey, timeoutMs = 4 * 60 * 1000, addDirs = [], effort = null, fast = false, full = null, session = null, files = null }) {
   // Work a person asked for takes as long as it takes: no time limit, and steps to match. It ends when it is done,
   // when someone presses Stop, or when the connection itself goes away.
   if (edit) { tools = "Read,Grep,Glob,Edit,Write,TodoWrite"; timeoutMs = long ? 0 : 10 * 60 * 1000; }
@@ -334,7 +334,9 @@ function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, sc
   if (system) args.push("--append-system-prompt", system);
   if (schema) args.push("--json-schema", JSON.stringify(schema));
   // The answer as it is written, piece by piece, for the room to show forming (only where the room shows an answer).
-  if (schema && onDraft) args.push("--include-partial-messages");
+  // Its thinking, as the short summaries Claude Code shows at home, for the person's own requests only (only they see it).
+  const thinks = !!(full && onThinking);
+  if ((schema && onDraft) || thinks) args.push("--include-partial-messages");
   if (model) args.push("--model", model);
   // How hard it thinks, and fast mode: the person's own choices for their AI ("/effort", "/fast" at the table).
   if (EFFORTS.has(effort)) args.push("--effort", effort);
@@ -344,7 +346,7 @@ function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, sc
   // own settings, which Claude Code still runs).
   const webAllow = !full ? webRules(web) : null;
   const locked = remembers ? lockedRules(remembers, web) : null;
-  const settings = { ...(locked || {}), ...(webAllow ? { permissions: { ...(locked?.permissions || {}), allow: webAllow } } : {}), ...(full?.project || {}), ...(fast ? { fastMode: true } : {}), ...(full?.hooks ? { hooks: full.hooks } : {}),
+  const settings = { ...(locked || {}), ...(webAllow ? { permissions: { ...(locked?.permissions || {}), allow: webAllow } } : {}), ...(full?.project || {}), ...(fast ? { fastMode: true } : {}), ...(thinks ? { showThinkingSummaries: true } : {}), ...(full?.hooks ? { hooks: full.hooks } : {}),
     ...(full && !full.folder && process.platform !== "win32" ? { sandbox: { ...(full?.project?.sandbox || {}), enabled: true, autoAllowBashIfSandboxed: false } } : {}) };
   if (Object.keys(settings).length) args.push("--settings", JSON.stringify(settings));
   // Folders beside the working one that this job may read: only ever ones the connection chose.
@@ -385,9 +387,18 @@ function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, sc
     let drafting = -1;
     let draftJson = "";
     let drafted = "";
+    // Its thinking so far, each thought block on its own paragraph.
+    let thought = "";
+    let thinkBlock = -1;
     const lines = lineReader((e) => {
       if (e.type === "stream_event") {
         const ev = e.event || {};
+        if (ev.type === "message_start") thinkBlock = -1;
+        if (thinks && ev.type === "content_block_start" && ev.content_block?.type === "thinking") { if (thought.trim()) thought = `${thought.trimEnd()}\n\n`; thinkBlock = ev.index; }
+        else if (thinks && ev.type === "content_block_delta" && ev.index === thinkBlock && ev.delta?.type === "thinking_delta" && ev.delta.thinking) {
+          thought += ev.delta.thinking;
+          try { onThinking(thought.trim()); } catch {}
+        }
         if (ev.type === "content_block_start" && ev.content_block?.type === "tool_use" && ev.content_block.name === "StructuredOutput") { drafting = ev.index; draftJson = ""; }
         else if (onDraft && ev.type === "content_block_delta" && ev.index === drafting && ev.delta?.type === "input_json_delta") {
           draftJson += ev.delta.partial_json || "";

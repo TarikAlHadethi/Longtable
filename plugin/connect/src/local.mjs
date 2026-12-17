@@ -2,11 +2,29 @@ import { fork } from "node:child_process";
 import { createServer } from "node:http";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { release, tmpdir } from "node:os";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Terminal } from "./terminal.mjs";
 import { card, grant, NeedsInstall } from "./installs.mjs";
+import { openFile } from "./editor.mjs";
+import { isSecretName, refused } from "./pointed.mjs";
+
+// A path from an answer, as the file it names in the folder their AI works in: written relative to it or whole, it must
+// be a file inside that folder after links are followed, and never one that is never opened (keys, .env and the like).
+export function fileToOpen(seat, path) {
+  const root = seat?.folder;
+  if (!root || typeof path !== "string" || !path || path.length > 1000 || /[\0\r\n]/.test(path)) return null;
+  try {
+    const top = realpathSync.native(root);
+    const file = realpathSync.native(isAbsolute(path) ? path : resolve(top, path));
+    const rel = relative(top, file);
+    if (!rel || rel.startsWith("..") || isAbsolute(rel)) return null;
+    if (refused(file) || rel.split(/[\\/]/).some((p) => isSecretName(p) || p === ".git")) return null;
+    return statSync(file).isFile() ? file : null;
+  } catch { return null; }
+}
+
 
 // The bridge: a small server on this computer only (127.0.0.1), which the person's own Longtable page reaches
 // directly, for their terminal. Nothing sent through it passes through Longtable, so a password typed into the terminal
@@ -49,7 +67,7 @@ export function forkBridge({ app, seats, home, port = 0 }) {
         close: () => { try { child.disconnect(); } catch { /* gone already */ } },
       });
     });
-    child.send({ start: { app, home, port, seats: seats.map((s) => ({ table_id: s.table_id, terminalFolder: s.terminalFolder, local: { key: s.local.key, allowed: false } })) } });
+    child.send({ start: { app, home, port, seats: seats.map((s) => ({ table_id: s.table_id, terminalFolder: s.terminalFolder, folder: s.terminalFolder && s.terminalFolder !== home ? s.terminalFolder : null, local: { key: s.local.key, allowed: false } })) } });
   });
 }
 
@@ -145,6 +163,15 @@ export function startBridge({ app, seats, home, log, port = 0 }) {
       if (path === "/install") {
         if (!["recordings", "terminal"].includes(b.feature)) return send(res, 400, { error: "not something the page installs" });
         grant(b.feature, b.always === true);
+        return send(res, 200, { ok: true });
+      }
+      // A file named in an answer, pressed: opened in their editor at the line, but only a file inside the folder their AI
+      // works in (or the terminal's), never a secret, never a folder, never outside it however the path is written.
+      if (path === "/open") {
+        const file = fileToOpen(seat, b.path);
+        if (!file) return send(res, 404, { error: "That file is not in your folder on this computer." });
+        const line = Number.isInteger(b.line) && b.line > 0 && b.line < 1e7 ? b.line : null;
+        openFile(file, line);
         return send(res, 200, { ok: true });
       }
       // A terminal's tab closed: that shell ends, as closing a tab in a terminal app does.

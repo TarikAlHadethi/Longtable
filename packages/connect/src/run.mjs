@@ -676,6 +676,7 @@ async function work(rpc, seat, engines, raw) {
     // What it writes between steps goes to the room in order, one at a time, so the running list reads as it was said.
     let saying = Promise.resolve();
     const draft = { text: "", timer: null, sent: 0 };
+    const thinking = { text: "", timer: null, sent: 0 };
     const sayBetween = (words) => { saying = saying.then(() => rpc("runner_said", { token: seat.token, job: job.job_id, words })).catch((e) => log(`job ${job.job_id}: could not show what it said: ${e.message}`)); };
     // A look beats often: an early start the listener turned out not to need is stopped within a few seconds.
     beat = setInterval(tell, job.kind === "look" ? 4000 : 20000);
@@ -787,6 +788,15 @@ async function work(rpc, seat, engines, raw) {
         if (wait <= 0) send();
         else draft.timer = setTimeout(() => { draft.timer = null; send(); }, wait);
       } : undefined,
+      // Its thinking, for its own person alone: the newest at most every 600 ms, as the answer forming is.
+      onThinking: fullRun ? (text) => {
+        thinking.text = text;
+        if (thinking.timer) return;
+        const send = () => { thinking.sent = Date.now(); const t = thinking.text; saying = saying.then(() => rpc("runner_thinking", { token: seat.token, job: job.job_id, words: t })).catch((e) => log(`job ${job.job_id}: could not show its thinking: ${e.message}`)); };
+        const wait = 600 - (Date.now() - (thinking.sent || 0));
+        if (wait <= 0) send();
+        else thinking.timer = setTimeout(() => { thinking.timer = null; send(); }, wait);
+      } : undefined,
       onTodos: (todos) => { saying = saying.then(() => rpc("runner_todos", { token: seat.token, job: job.job_id, todos })).catch((e) => log(`job ${job.job_id}: could not show its to-do list: ${e.message}`)); },
       control,
       prompt: yours(job) + (cmd ? commandPrompt(job.me, cmd) : "") + (doing ? `${buildPrompt(job)}\n\n${folder ? FOLDER_DOING : full ? FULL_DOING(branch) : DOING(branch)}` : buildPrompt(job) + (folder ? `\n\n${FOLDER_READING}` : full ? `\n\n${FULL_READING}` : "") + (planning && ["work", "answer"].includes(job.kind) ? `\n\n${PLANNING}` : "")) + fromSandbox(seat, job)
@@ -806,6 +816,9 @@ async function work(rpc, seat, engines, raw) {
       return { structured_output: { answer: folder ? "I ran out of time. What I had changed up to then is in your folder. It is not finished, so look at it before building on it." : "I ran out of time. What I had changed up to then is on the branch. It is not finished, so look at it before building on it.", sources: [] }, usage: {}, modelUsage: {} };
     };
     let result = await ask(askOpts).catch(outOfTime);
+    // The last of its thinking, kept with the answer.
+    const lastThought = () => { if (!thinking.timer) return; clearTimeout(thinking.timer); thinking.timer = null; const t = thinking.text; saying = saying.then(() => rpc("runner_thinking", { token: seat.token, job: job.job_id, words: t })).catch((e) => log(`job ${job.job_id}: could not show its thinking: ${e.message}`)); };
+    lastThought();
     // It said a file is on its answer and none is: told once, with its own words, to put it there or say where it is.
     const outDir = fullRun?.out || files?.out || null;
     const saidText = (r) => (r.is_error ? "" : String(r.structured_output?.answer ?? r.structured_output?.view ?? ""));
@@ -814,8 +827,11 @@ async function work(rpc, seat, engines, raw) {
       const again = await ask(session && fullRun ? { ...askOpts, session: { id: session.id, resume: true }, prompt: attachAgain(saidText(result)) }
         : { ...askOpts, prompt: `${askOpts.prompt}${NL}${NL}${attachAgain(saidText(result))}` }).catch((e) => { log(`job ${job.job_id}: asking again failed: ${e.message}`); keepOrStop(e.procs); return null; });
       if (again && !again.is_error && again.structured_output) { keepOrStop(result.procs); result = again; }
+      lastThought();
     }
     keepOrStop(result.procs);
+    // Its steps, to-do list and last thinking are told before its answer, so nothing it showed arrives after it.
+    await saying;
     const s = result.is_error ? {} : result.structured_output || {};
     const moved = folder ? folderChanges(before, folderState(folder)) : [];
     let text = job.kind === "view" || job.kind === "review" ? s.view
