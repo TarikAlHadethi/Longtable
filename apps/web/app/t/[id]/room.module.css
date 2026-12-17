@@ -547,6 +547,10 @@
 .say:hover .sayTools { pointer-events: auto; }
 .sayTools :global(.icon-tool) { width: 24px; height: 18px; }
 .edited { margin-right: 4px; }
+/* Rewind asks first, in the same line: what goes, then Cancel and Rewind. It stays shown while it asks. */
+.sayWhen:has(.rewindAsk) { opacity: 1; pointer-events: auto; }
+.rewindAsk { display: inline-flex; align-items: center; gap: 6px; margin-right: 6px; color: var(--muted); }
+.rewindAsk :global(.btn) { height: 22px; padding: 0 9px; font-size: 12px; }
 /* Changing one's own message in place: the box where the bubble was, Save and Cancel under it. */
 .editBox { display: flex; flex-direction: column; gap: 6px; width: 560px; max-width: 100%; align-self: flex-end; animation: lt-rise 0.16s var(--ease-out); }
 .editBox textarea { font: inherit; font-size: 15px; line-height: 1.5; color: var(--ink); background: var(--card); border: 1px solid var(--sage); border-radius: 14px; padding: 8px 12px; resize: none; outline: none; }
@@ -635,6 +639,7 @@
 .backRoom .messageBody { display: flex; flex-direction: column; gap: 8px; }
 .backRoom .messageMeta { margin-bottom: 0; }
 .backTitle { font-size: 12px; font-weight: 560; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-2); }
+.brRow + .brRow { margin-top: 14px; }
 .brRow { display: flex; align-items: flex-start; gap: 6px; animation: lt-rise 0.32s var(--ease-out) both; animation-delay: calc(var(--i) * 60ms); }
 .brAi { width: 16px; height: 16px; margin-right: 1px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .brBody { flex: 1; min-width: 0; }

@@ -85,7 +85,8 @@ export function Answer({ m, members, views, again, follows = false, pages = [], 
   // What was done, in one line over the answer, as Claude shows its own steps; pressing it opens the rest.
   const did = [heard ? "talked it over" : "", changed ? read.match(/^changed \d+ files?/)?.[0] ?? "changed files" : sources.length || !heard && read ? "read the code" : ""].filter(Boolean).join(", ");
   const line = `${heard ? `${parts.length + 1} ${many}` : author} ${did || "answered"}`;
-  const more = combined || sources.length > 0 || !!read;
+  // An answer whose AI thought (only its person can read it) has something to open even when it read nothing.
+  const more = combined || sources.length > 0 || !!read || !!m.meta?.thought;
 
   return (
     <div className={`${styles.message} ${styles.aiMessage} ${follows ? styles.follow : ""}`} data-mid={m.id} data-ai="true" data-follows={follows || undefined}>

@@ -45,6 +45,7 @@ export const Plug = (p: Props) => <Svg {...p}><path d="M9 3v5M15 3v5M6 8h12v3a6 
 export const Lock = (p: Props) => <Svg {...p}><rect x="5" y="10.5" width="14" height="10" rx="2.5" /><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" /></Svg>;
 export const Dots = (p: Props) => <Svg {...p} stroke={3}><path d="M5 12h.01M12 12h.01M19 12h.01" /></Svg>;
 export const Pencil = (p: Props) => <Svg {...p}><path d="M4 20l1-4.5L16.5 4a2 2 0 0 1 2.8 0l.7.7a2 2 0 0 1 0 2.8L8.5 19 4 20z" /><path d="M14.5 6l3.5 3.5" /></Svg>;
+export const Rewind = (p: Props) => <Svg {...p}><path d="M4 5v5h5" /><path d="M4.5 10A8 8 0 1 1 6 17" /></Svg>;
 export const Trash = (p: Props) => <Svg {...p}><path d="M4 7h16M9 7V4.5h6V7M6.5 7l.8 12a1.5 1.5 0 0 0 1.5 1.4h6.4a1.5 1.5 0 0 0 1.5-1.4l.8-12M10 11v6M14 11v6" /></Svg>;
 export const Bug = (p: Props) => (
   <Svg {...p}>

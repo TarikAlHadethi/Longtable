@@ -2,7 +2,7 @@
 
 import { memo, useState } from "react";
 import { CopyButton } from "@/components/copy-button";
-import { Pencil, Trash } from "@/components/icons";
+import { Pencil, Rewind, Trash } from "@/components/icons";
 import { Face } from "@/components/face";
 import { Time } from "@/components/time";
 import { Said, type OpenFile } from "@/lib/inline";
@@ -19,7 +19,7 @@ export const NONE: never[] = [];
 // The first names a message can ping with @: the team's people, never a client.
 const pingNames = (members: Map<string, Member>) => [...[...members.values()].filter((p) => p.role !== "client" && !p.test).map((p) => firstName(p.display_name)), "Claude", "ChatGPT"];
 
-export const MessageRow = memo(function MessageRow({ m, who, mine, follows, held, supabase, members, views, pages, onOpenPage, repo, again, onRun, onOpenFile, fresh = false, task, onKeep, onApprove, changeable = false, onEdit, onTakeBack }: {
+export const MessageRow = memo(function MessageRow({ m, who, mine, follows, held, supabase, members, views, pages, onOpenPage, repo, again, onRun, onOpenFile, fresh = false, task, onKeep, onApprove, changeable = false, onEdit, onTakeBack, onRewind }: {
   m: Message; who: Member | undefined; mine: boolean; follows: boolean; held: boolean; supabase: ReturnType<typeof browserClient>;
   members: Map<string, Member>; views: Message[]; pages: Page[]; onOpenPage: (id: string) => void; repo: string | null; again: boolean; onRun?: (line: string) => void; onOpenFile?: OpenFile;
   // Arrived while the chat is open (only these move in; what was there when it opened is simply there).
@@ -27,8 +27,10 @@ export const MessageRow = memo(function MessageRow({ m, who, mine, follows, held
   task?: Task; onKeep?: (taskId: string) => void; onApprove?: (id: string) => void;
   // One's own message that no AI has started on yet can have its words changed, or be taken back.
   changeable?: boolean; onEdit?: (m: Message, words: string) => Promise<boolean>; onTakeBack?: (m: Message) => void;
+  onRewind?: (m: Message) => void;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
+  const [rewinding, setRewinding] = useState(false);
   const arrive = fresh ? styles.fresh : "";
   const name = who?.display_name ?? "Someone";
   if (m.kind === "github") {
@@ -87,6 +89,11 @@ export const MessageRow = memo(function MessageRow({ m, who, mine, follows, held
           {m.state === "failed" ? <span className={styles.failed}>Not sent</span> : <>
             {mine && !m.state && <CopyButton text={m.body} size={14} />}
             {changeable && onEdit && !m.meta?.files?.length && <button type="button" className="icon-tool" onClick={() => setEditing(m.body)} aria-label="Edit" title="Edit" data-testid="edit"><Pencil size={14} /></button>}
+            {onRewind && !changeable && (rewinding
+              ? <span className={styles.rewindAsk} data-testid="rewind-ask">Remove this and everything after it?
+                  <button type="button" className="btn btn-quiet" onClick={() => setRewinding(false)}>Cancel</button>
+                  <button type="button" className="btn" data-testid="rewind-yes" onClick={() => { setRewinding(false); onRewind(m); }}>Rewind</button></span>
+              : <button type="button" className="icon-tool" onClick={() => setRewinding(true)} aria-label="Rewind to here" title="Rewind the chat to before this message" data-testid="rewind"><Rewind size={14} /></button>)}
             {changeable && onTakeBack && <button type="button" className="icon-tool" onClick={() => onTakeBack(m)} aria-label="Take back" title="Take back" data-testid="take-back"><Trash size={14} /></button>}
             {m.meta?.edited && <span className={styles.edited}>edited</span>}
             <Time iso={m.created_at} />

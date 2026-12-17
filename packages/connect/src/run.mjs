@@ -652,7 +652,10 @@ async function work(rpc, seat, engines, raw) {
     if (folder && full && SESSION_KINDS.has(job.kind) && job.chat_id && takeSession(seat.table_id, job.chat_id)) {
       took = job.chat_id;
       const had = sessionFor(seat.table_id, job.chat_id, folder);
-      const resume = !!had && sessionOnDisk(folder, had.id);
+      // A chat taken back to an earlier message since this session last ran: the session saw what is gone, so it starts
+      // afresh from the chat as it is now, as Claude Code's own rewind forgets what came after.
+      const rewound = !!had && !!job.rewound_at && Date.parse(job.rewound_at) > (had.at || 0);
+      const resume = !!had && !rewound && sessionOnDisk(folder, had.id);
       session = { id: resume ? had.id : newSessionId(), resume, chat: job.chat_id };
       if (resume) job = { ...job, mind: "", history: unseen(job.history, had), resumed: true };
       log(`job ${job.job_id}: ${resume ? "carrying on" : "starting"} this chat's session`);

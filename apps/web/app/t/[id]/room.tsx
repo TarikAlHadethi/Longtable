@@ -437,6 +437,24 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
       if (error) console.warn("[take back]", error.code);
     }
   }, [supabase, didNotTake]);
+  // Rewinding, as Claude Code does: the chat goes back to before one of your own messages, and its words come back to the
+  // box. Offered while nobody else has written since (the server checks again); everything after it is yours or the AIs'.
+  const othersFrom = useMemo(() => {
+    let at = "";
+    for (const m of messages) if (m.chat_id === chat?.id && !m.by_ai && m.member_id !== me.id && m.created_at > at) at = m.created_at;
+    return at;
+  }, [messages, chat?.id, me.id]);
+  const rewind = useCallback(async (m: Message) => {
+    const { data, error } = await supabase.rpc("rewind_chat", { m: m.id });
+    if (error || data?.status !== "rewound") {
+      didNotTake(data?.status === "others" ? "Someone else wrote after that message, so the chat can't go back past their words." : undefined);
+      if (error) console.warn("[rewind]", error.code);
+      return;
+    }
+    setMessages((prev) => prev.filter((x) => x.chat_id !== m.chat_id || x.created_at < m.created_at));
+    setDraft((d) => (d.trim() ? `${m.body}\n${d}` : m.body));
+    requestAnimationFrame(() => { fitHeight(inputRef.current, 200); inputRef.current?.focus(); });
+  }, [supabase, didNotTake, setDraft]);
   const sentHere = useMemo(() => {
     const said = messages.filter((m) => m.member_id === me.id && !m.by_ai && (m.kind ?? "chat") === "chat" && !m.meta?.files?.length && m.body.trim())
       .sort((a, b) => a.created_at.localeCompare(b.created_at)).map((m) => m.body);
@@ -1590,6 +1608,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
                   views={m.meta?.round ? viewsByRound.get(m.meta.round) ?? NONE : NONE} pages={m.meta?.job ? pagesByJob.get(m.meta.job) ?? NONE : NONE}
                   onOpenPage={setOpenPage} repo={tableRepo ?? null} onRun={local && m.by_ai && m.member_id === me.id ? runLine : undefined} onOpenFile={local ? openFile : undefined}
                   changeable={m.member_id === me.id && !m.by_ai && (m.kind ?? "chat") === "chat" && !m.state && m.created_at > aiFrom} onEdit={editMessage} onTakeBack={takeBack}
+                  onRewind={m.member_id === me.id && !m.by_ai && (m.kind ?? "chat") === "chat" && !m.state && m.created_at <= aiFrom && m.created_at > othersFrom ? rewind : undefined}
                   again={m.kind === "intro" && items.some((o) => o.kind !== "decision" && o.m.kind === "intro" && o.m.member_id === m.member_id && o.m.created_at < m.created_at)} /></Fragment>;
               })}
               {thinking && (

@@ -28,6 +28,10 @@ export default function Privacy() {
           see them, and they go when your AI is disconnected. What a command says stays on your computer.
         </p>
         <p style={p}>
+          When your own AI works on your request, the short summaries of its thinking that Claude Code gives, so you can watch it think and read
+          it back later. Only you see them, never your team, and they go with the table.
+        </p>
+        <p style={p}>
           When you add Longtable to Claude, the names of the folders you use with Claude Code on that computer (and where they sit, with your
           home folder written as ~), taken from Claude Code&apos;s own list of folders, so a table can ask where your AI should work. Only you
           see them. Unlinking the computer stops it.

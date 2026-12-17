@@ -28,6 +28,7 @@ export type Message = {
     question?: string;
     // When its writer last changed its words.
     edited?: string;
+    thought?: boolean;
     read?: string;
     model?: string;
     hidden?: boolean;

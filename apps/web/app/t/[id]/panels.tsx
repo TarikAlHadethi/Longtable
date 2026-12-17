@@ -68,6 +68,7 @@ export function LogsPanel({ table, members }: { table: { id: string; name: strin
       case "table.locked": return `${who(e)} ${d.locked ? "locked the table" : "unlocked the table"}`;
       case "chat.renamed": return `${who(e)} renamed the chat "${d.from}" to "${d.name}"`;
       case "chat.deleted": return `${who(e)} deleted the chat "${d.name}"`;
+      case "chat.rewound": return `${who(e)} rewound the chat "${d.name}" to an earlier message`;
       case "chat.set_up": return `${who(e)} set up the chat "${d.name}"`;
       case "chat.created": return `${who(e)} made the chat "${d.name}"`;
       case "decision.created": return `${who(e)} asked for a decision: ${d.title}`;

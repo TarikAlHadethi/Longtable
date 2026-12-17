@@ -3609,6 +3609,23 @@ end;
 $_$;
 
 --
+-- Name: mark_thought(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mark_thought() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  if new.by_ai and new.meta ? 'job' and exists (select 1 from public.job_thinking t where t.job_id = (new.meta ->> 'job')::uuid) then
+    new.meta := new.meta || jsonb_build_object('thought', true);
+  end if;
+  return new;
+exception when invalid_text_representation then return new;
+end;
+$$;
+
+--
 -- Name: may(uuid, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -4508,6 +4525,40 @@ end;
 $$;
 
 --
+-- Name: rewind_chat(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.rewind_chat(m uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  msg public.messages;
+  gone int;
+begin
+  select * into msg from public.messages where id = m for update;
+  if msg.id is null or not public.can_see_chat(msg.chat_id) or msg.member_id is distinct from public.my_member_id(msg.table_id) then
+    raise exception 'not yours to rewind';
+  end if;
+  if msg.by_ai or msg.kind <> 'chat' then raise exception 'not yours to rewind'; end if;
+  perform 1 from public.chats where id = msg.chat_id for update;
+  if exists (select 1 from public.messages o
+              where o.chat_id = msg.chat_id and o.created_at >= msg.created_at and o.id <> msg.id
+                and not o.by_ai and o.member_id is distinct from msg.member_id) then
+    return jsonb_build_object('status', 'others');
+  end if;
+  update public.jobs set status = 'skipped', error = 'the chat was rewound', lease_until = null
+   where chat_id = msg.chat_id and created_at >= msg.created_at and status in ('queued', 'waiting', 'running');
+  delete from public.messages where chat_id = msg.chat_id and created_at >= msg.created_at;
+  get diagnostics gone = row_count;
+  update public.chats set rewound_at = now() where id = msg.chat_id;
+  perform public.log_activity(msg.table_id, msg.member_id, 'chat.rewound', msg.chat_id,
+    jsonb_build_object('name', (select name from public.chats where id = msg.chat_id), 'gone', gone));
+  return jsonb_build_object('status', 'rewound', 'gone', gone);
+end;
+$$;
+
+--
 -- Name: room_topic_chat_id(text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -4919,6 +4970,8 @@ begin
     'task_title', (select tk.title from public.tasks tk where tk.id = j.task_id),
     'branch', (select tk.branch from public.tasks tk where tk.id = j.task_id),
     'base_branch', (select tk.base_branch from public.tasks tk where tk.id = j.task_id),
+    -- When the chat was last taken back to an earlier message: a session that saw what came after it starts afresh.
+    'rewound_at', (select ch.rewound_at from public.chats ch where ch.id = j.chat_id),
     -- The chat's latest work not kept into the project yet, so a question in the chat reads what was just made.
     'chat_branch', (select case when coalesce(tk.kept, '') = 'kept' then null else tk.branch end from public.tasks tk
                      where tk.chat_id = j.chat_id and tk.status <> 'stopped'
@@ -7706,6 +7759,7 @@ CREATE TABLE public.chats (
     set_up boolean DEFAULT true NOT NULL,
     notes_page uuid,
     noted_at timestamp with time zone,
+    rewound_at timestamp with time zone,
     CONSTRAINT chats_about_check CHECK ((char_length(about) <= 140)),
     CONSTRAINT chats_answers_check CHECK ((answers = ANY (ARRAY['normal'::text, 'named'::text, 'silent'::text, 'off'::text]))),
     CONSTRAINT chats_name_check CHECK (((char_length(btrim(name)) >= 1) AND (char_length(btrim(name)) <= 60)))
@@ -9158,6 +9212,12 @@ CREATE TRIGGER messages_heard AFTER INSERT ON public.messages FOR EACH ROW EXECU
 --
 
 CREATE TRIGGER messages_mark_plan BEFORE INSERT ON public.messages FOR EACH ROW EXECUTE FUNCTION public.mark_plan_answer();
+
+--
+-- Name: messages messages_mark_thought; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER messages_mark_thought BEFORE INSERT ON public.messages FOR EACH ROW EXECUTE FUNCTION public.mark_thought();
 
 --
 -- Name: messages messages_no_ai; Type: TRIGGER; Schema: public; Owner: -
@@ -11867,6 +11927,13 @@ GRANT ALL ON FUNCTION public.mark_plan_answer() TO authenticated;
 GRANT ALL ON FUNCTION public.mark_plan_answer() TO service_role;
 
 --
+-- Name: FUNCTION mark_thought(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mark_thought() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.mark_thought() TO service_role;
+
+--
 -- Name: FUNCTION may(t uuid, what text); Type: ACL; Schema: public; Owner: -
 --
 
@@ -12166,6 +12233,14 @@ GRANT ALL ON FUNCTION public.resolve_page_comment(cm uuid, done boolean) TO serv
 REVOKE ALL ON FUNCTION public.restore_page_version(p uuid, n integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.restore_page_version(p uuid, n integer) TO authenticated;
 GRANT ALL ON FUNCTION public.restore_page_version(p uuid, n integer) TO service_role;
+
+--
+-- Name: FUNCTION rewind_chat(m uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.rewind_chat(m uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.rewind_chat(m uuid) TO authenticated;
+GRANT ALL ON FUNCTION public.rewind_chat(m uuid) TO service_role;
 
 --
 -- Name: FUNCTION room_topic_chat_id(topic text); Type: ACL; Schema: public; Owner: -
