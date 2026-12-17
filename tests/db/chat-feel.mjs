@@ -109,9 +109,9 @@ try {
     partial = await p.evaluate(() => { const e = [...document.querySelectorAll("[data-ai=true]")].find((x) => x.textContent.includes("word0")); return e ? e.querySelector("[class*=aiText]").textContent : null; });
   }
   check("an answer that arrives flows in, not all at once", partial !== null && !partial.includes("word59"), partial?.slice(-40));
-  await sleep(2500);
+  await sleep(3500);
   const whole = await p.evaluate(() => [...document.querySelectorAll("[data-ai=true]")].find((x) => x.textContent.includes("word0"))?.querySelector("[class*=aiText]").textContent ?? "");
-  check("and is whole within two seconds", whole.includes("word59"), whole.slice(-40));
+  check("and is whole within about three seconds", whole.includes("word59"), whole.slice(-40));
 
   // ---- a phone: no Work button
   await p.setViewportSize({ width: 390, height: 844 });

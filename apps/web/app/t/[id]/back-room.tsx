@@ -5,6 +5,7 @@ import { AiLogo } from "@/components/ai-logo";
 import { Chevron } from "@/components/icons";
 import { WorkingMark } from "@/components/mark";
 import { Prose } from "@/lib/inline";
+import { useReveal } from "./reveal";
 import { isOnline, type Chat, type Connection, type Job, type Member, type Message, type Step, type StepDetail, type Todo } from "./types";
 import styles from "./room.module.css";
 
@@ -51,39 +52,10 @@ function DiffCount({ lines }: { lines: { t: string }[] }) {
   return <span className={styles.diffCount}>{added > 0 && <i className={styles.diffIn}>+{added}</i>}{gone > 0 && <i className={styles.diffOut}>-{gone}</i>}</span>;
 }
 
-// The answer as it is written, revealed letter by letter at a steady pace: what has arrived comes in chunks, and
-// the page catches up smoothly in about the time the next chunk takes, never faster than reading and never jumping.
-// A bold or code span cut open is closed for the moment, so no stray marks show.
+// The answer as it is written, glided in letter by letter (reveal.ts), and carried on by the answer once it lands.
 function DraftText({ id, text }: { id: string; text: string }) {
-  const [shown, setShown] = useState(() => drafted.get(id) ?? 0);
-  const target = useRef(text);
-  target.current = text;
-  useEffect(() => {
-    let raf = 0;
-    let last = performance.now();
-    let at = shown;
-    const step = (now: number) => {
-      const dt = Math.min(64, now - last);
-      last = now;
-      const left = target.current.length - at;
-      if (left > 0) {
-        // Catch up over about 0.7 s, never slower than 40 letters a second.
-        at = Math.min(target.current.length, at + Math.max(40, left / 0.7) * dt / 1000);
-        const whole = Math.floor(at);
-        drafted.set(id, whole);
-        setShown(whole);
-      }
-      raf = requestAnimationFrame(step);
-    };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
-  // Runs once; the text is read through the ref.
-  }, [id]);
-  let cut = text.slice(0, shown);
-  if ((cut.match(/```/g)?.length ?? 0) % 2 === 1) cut = cut.slice(0, cut.lastIndexOf("```"));
-  if ((cut.match(/\*\*/g)?.length ?? 0) % 2 === 1) cut += "**";
-  if (((cut.replace(/```/g, "").match(/`/g)?.length) ?? 0) % 2 === 1) cut += "`";
-  return <div className={`${styles.aiText} ${styles.brDraft}`} data-testid="draft"><Prose text={cut} /></div>;
+  const shown = useReveal(text, true, { from: drafted.get(id) ?? 0, growing: true, onShown: (n) => drafted.set(id, n) });
+  return <div className={`${styles.aiText} ${styles.brDraft}`} data-testid="draft"><Prose text={shown} /></div>;
 }
 
 // Its own to-do list while it works, as Claude Code shows it: done ones ticked and struck, the one it is on in its

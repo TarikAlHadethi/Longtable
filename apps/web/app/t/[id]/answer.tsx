@@ -13,6 +13,7 @@ import { fileLink, githubBase, landedBranch, onlyLocal } from "@/lib/file-links.
 import type { browserClient } from "@/lib/supabase/browser";
 import { useEffect, useState } from "react";
 import { drafted, StepLine, TodoList } from "./back-room";
+import { useReveal } from "./reveal";
 import type { Task } from "./types";
 import styles from "./room.module.css";
 
@@ -20,32 +21,6 @@ import styles from "./room.module.css";
 // An answer that arrives while the chat is open flows in, a few words at a time, as Claude's own answers do; one read
 // from before is simply there. The words come out by whole words, and never stop inside a code box, which would show
 // half a box.
-function useFlowing(text: string, on: boolean, from = 0) {
-  const words = text.split(/(?<=\s)/);
-  // Seen forming already: it goes on from the words that were shown.
-  const start = from ? words.reduce((acc, w) => (acc.chars + w.length <= from ? { n: acc.n + 1, chars: acc.chars + w.length } : acc), { n: 0, chars: 0 }).n : 0;
-  const [n, setN] = useState(on ? start : words.length);
-  useEffect(() => {
-    if (!on) return;
-    const total = words.length;
-    // About 45 words a second, near Claude's own pace, and never longer than two seconds however long the answer is:
-    // a long answer comes in bigger steps.
-    const per = Math.max(1, Math.ceil(total / 90));
-    const each = Math.min(2000 / Math.max(1, total / per), (1000 / 45) * per);
-    let shown = start;
-    const t = setInterval(() => { shown = Math.min(total, shown + per); setN(shown); if (shown >= total) clearInterval(t); }, each);
-    return () => clearInterval(t);
-  // Only when it first arrives.
-  // eslint-disable-next-line
-  }, []);
-  if (n >= words.length) return text;
-  let cut = words.slice(0, n).join("");
-  // Inside an open code box: show up to where the box starts, and the box once it is whole.
-  const fences = cut.match(/^```/gm)?.length ?? 0;
-  if (fences % 2 === 1) cut = cut.slice(0, cut.lastIndexOf("```"));
-  return cut;
-}
-
 // An answer from the table: one AI's, or one combined from several. Every answer speaks as the table; whose AI wrote
 // it, what it read and the back-room views are behind the one line over it.
 export function Answer({ m, members, views, again, follows = false, pages = [], onOpenPage, files = null, repo = null, onRun, fresh = false, task, onKeep, onApprove, supabase }: {
@@ -59,7 +34,7 @@ export function Answer({ m, members, views, again, follows = false, pages = [], 
   onApprove?: (id: string) => void;
   supabase?: ReturnType<typeof browserClient>;
 }) {
-  const shownText = useFlowing(m.body, fresh && m.kind !== "intro", m.meta?.job ? drafted.get(m.meta.job) ?? 0 : 0);
+  const shownText = useReveal(m.body, fresh && m.kind !== "intro", { from: m.meta?.job ? drafted.get(m.meta.job) ?? 0 : 0 });
   // Its steps, read when the line over the answer is opened: every AI's on the request, in order.
   const [steps, setSteps] = useState<{ who: string; steps: Step[]; todos: Todo[] }[] | null>(null);
   async function readSteps() {

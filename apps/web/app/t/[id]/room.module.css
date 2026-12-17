@@ -929,8 +929,6 @@
 
 /* The answer forming while it is written: its own type, with a soft caret after the last word. */
 .brDraft { margin-top: 2px; }
-.brDraft > :last-child::after { content: ""; display: inline-block; width: 7px; height: 1em; margin-left: 2px; vertical-align: -0.15em; border-radius: 2px; background: var(--muted); animation: lt-caret 1s steps(2, start) infinite; }
-@keyframes lt-caret { to { visibility: hidden; } }
 
 /* Search here or in every chat: two quiet tabs over the box. */
 .searchWhere { display: flex; gap: 4px; margin-bottom: 8px; }
