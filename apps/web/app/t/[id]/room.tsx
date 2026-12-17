@@ -1066,6 +1066,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
     try {
       const files = await attach.upload();
       if (!files) return putBack();
+      wakeMine();
       const { data, error } = ask
         ? await supabase.rpc("ask_table", { c: chat.id, body, files })
         : await supabase.rpc("send_with_files", { c: chat.id, body, files });
@@ -1108,6 +1109,9 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
     supabase.rpc("mark_pasted", { m, ranges }).then(({ error }: { error: { code?: string } | null }) => { if (error) console.warn("[pasted] could not be marked:", error.code); });
   };
 
+  // My own computer looks for the work the moment I send, instead of at its next look at the table (up to a second).
+  // Nothing rides on it: without the bridge, or if it does not answer, the connection finds the work as before.
+  function wakeMine() { if (local) bridge(local, table.id, "/wake", {}).catch(() => {}); }
   async function send() {
     if (attach.pending.length) return sendFiles();
     const body = draft.trim();
@@ -1117,6 +1121,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
     if (body.startsWith("/") && doSlash(body)) { setDraft(""); requestAnimationFrame(grow); return; }
     if (body.startsWith("!") && bang(body)) return;
     renewLinks();
+    wakeMine();
     setDraft("");
     requestAnimationFrame(grow);
     atBottom.current = true;
@@ -1150,6 +1155,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
     if (body.startsWith("!") && bang(body)) return;
     // Asked outright, an AI may pick it up at once: the chat's files are made reachable first (quick when none ran out).
     await renewLinks();
+    wakeMine();
     setDraft("");
     setNotice("");
     requestAnimationFrame(grow);

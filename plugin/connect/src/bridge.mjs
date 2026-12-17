@@ -11,7 +11,7 @@ process.on("message", async (m) => {
   if (m?.start) {
     seats = m.start.seats;
     try {
-      bridge = await startBridge({ app: m.start.app, seats, home: m.start.home, log, port: m.start.port });
+      bridge = await startBridge({ app: m.start.app, seats, home: m.start.home, log, port: m.start.port, onWake: () => process.send({ wake: true }) });
       process.send({ port: bridge.port });
     } catch (e) {
       process.send({ error: e.message });

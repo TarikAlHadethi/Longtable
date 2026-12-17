@@ -2624,7 +2624,7 @@ begin
   if not msg.no_ai and public.final_seat_now(msg.table_id) is not null
      and exists (select 1 from public.chats ch where ch.id = msg.chat_id and ch.set_up and ch.answers not in ('silent', 'off')) then
     insert into public.listens (chat_id, table_id, since, due_at)
-      values (msg.chat_id, msg.table_id, msg.created_at, now() + interval '1.5 seconds')
+      values (msg.chat_id, msg.table_id, msg.created_at, now() + interval '0.7 seconds')
       on conflict (chat_id) do update set due_at = excluded.due_at, since = least(public.listens.since, excluded.since);
   end if;
   return jsonb_build_object('status', 'edited');
@@ -3070,7 +3070,7 @@ begin
     return null;
   end if;
   insert into public.listens (chat_id, table_id, since, due_at)
-    values (new.chat_id, new.table_id, new.created_at, now() + interval '1.5 seconds')
+    values (new.chat_id, new.table_id, new.created_at, now() + interval '0.7 seconds')
     on conflict (chat_id) do update set due_at = excluded.due_at, since = least(public.listens.since, excluded.since);
   return null;
 end;

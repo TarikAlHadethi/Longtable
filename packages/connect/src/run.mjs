@@ -1078,7 +1078,7 @@ async function openBridge(rpc, config, seats) {
   };
   // A bridge that stops is started again, a few times (its terminals are gone with it; the page opens new ones).
   const open = async () => {
-    try { bridge = await forkBridge({ app: config.app, seats: mine, home: homedir(), port: lastPort }); lastPort = bridge.port; }
+    try { bridge = await forkBridge({ app: config.app, seats: mine, home: homedir(), port: lastPort, onWake: wake }); lastPort = bridge.port; }
     catch (e) { bridge = null; return log(`the terminal bridge did not open: ${e.message}`); }
     bridge.child.on("exit", (code) => {
       bridge = null;
@@ -1299,7 +1299,21 @@ export async function runLoop({ pollMs = 1000, backup = false } = {}) {
       // tripwire and the lane goes on to the next.
       try { await work(rpc, s, engines, job); } catch (e) { log(`tripwire: job ${job.job_id} broke the lane: ${e.message}`); } finally { busy--; }
     }
-    await new Promise((r) => setTimeout(r, worked ? 100 : pollMs));
+    await nap(worked ? 100 : Date.now() < quickUntil ? QUICK_MS : pollMs);
   }
   }
+}
+
+// The lanes look at the table every second. When their person presses Send on this computer, the page wakes them at
+// once, and for a little while after they look every 150 ms, so the listener and the answer it starts are taken the
+// moment the table has them, not up to a second later each.
+const QUICK_MS = 150;
+let quickUntil = 0;
+const napping = new Set();
+function nap(ms) {
+  return new Promise((r) => { const t = setTimeout(done, ms); function done() { clearTimeout(t); napping.delete(done); r(); } napping.add(done); });
+}
+function wake() {
+  quickUntil = Date.now() + 20000;
+  for (const done of [...napping]) done();
 }

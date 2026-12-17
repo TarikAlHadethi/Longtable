@@ -53,11 +53,13 @@ export const keyOk = (auth, key) => !!key && same(String(auth || "").replace(/^B
 // listing processes) ever holds up what the person types. It is told each table's key at start and whether this
 // computer may serve that table after; it ends with the connection. A bridge started again asks for the port it had, so
 // a page already open keeps reaching it. Resolves to { port, child, allow(table, on), close }.
-export function forkBridge({ app, seats, home, port = 0 }) {
+export function forkBridge({ app, seats, home, port = 0, onWake = () => {} }) {
   return new Promise((ok, fail) => {
     const child = fork(fileURLToPath(new URL("./bridge.mjs", import.meta.url)), [], { stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true });
     child.once("error", fail);
     child.once("exit", (code) => fail(new Error(`the bridge stopped as it started (${code})`)));
+    // The page saying its person just sent something: the connection looks for the work at once.
+    child.on("message", (m) => { if (m?.wake) onWake(); });
     child.once("message", (m) => {
       if (!m?.port) return fail(new Error(m?.error || "the bridge did not say where it listens"));
       ok({
@@ -72,7 +74,7 @@ export function forkBridge({ app, seats, home, port = 0 }) {
   });
 }
 
-export function startBridge({ app, seats, home, log, port = 0 }) {
+export function startBridge({ app, seats, home, log, port = 0, onWake = () => {} }) {
   const origin = new URL(app).origin;
   // Each table's terminals, as many as the person opens (tabs on their page), by a name the page gives each.
   const terms = new Map(); // "<table>:<terminal>" -> { term, listeners, id }
@@ -140,6 +142,8 @@ export function startBridge({ app, seats, home, log, port = 0 }) {
           (w) => t.listeners.delete(w));
       }
       if (req.method !== "POST") return send(res, 404, { error: "nothing here" });
+      // Sent the moment its person presses Send: no waiting for the next look at the table.
+      if (path === "/wake") { onWake(); return send(res, 200, { ok: true }); }
       // Talking into the message box: a short recording in, its words out, heard on this computer.
       if (path === "/hear") {
         const audio = await raw(req, 12 * 1024 * 1024);

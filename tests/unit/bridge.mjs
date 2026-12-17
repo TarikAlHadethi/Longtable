@@ -44,7 +44,8 @@ const seats = [
   { table_id: "22222222-2222-2222-2222-222222222222", local: { key: bridgeKey(), allowed: false }, terminalFolder: folder },
 ];
 const [mine, notAllowed] = seats;
-const bridge = await startBridge({ app: APP, seats, home: scratch, log: () => {} });
+let woken = 0;
+const bridge = await startBridge({ app: APP, seats, home: scratch, log: () => {}, onWake: () => { woken++; } });
 const raw = (path, { method = "GET", host = `127.0.0.1:${bridge.port}`, origin = APP, key, body } = {}) => new Promise((done) => {
   const req = request({ host: "127.0.0.1", port: bridge.port, path, method, headers: { Host: host, ...(origin ? { Origin: origin } : {}), ...(key ? { Authorization: `Bearer ${key}` } : {}), "Content-Type": "application/json" } }, (res) => {
     let s = "";
@@ -64,6 +65,9 @@ check("a name made to point here is turned away", (await raw(`/term${t(mine)}`, 
 check("no key, no terminal", (await raw(`/term${t(mine)}`, { method: "POST", body: { line: "echo no" } })).status === 401);
 check("another table's key does not open this one", (await raw(`/term${t(mine)}`, { method: "POST", key: notAllowed.local.key, body: { line: "echo no" } })).status === 401);
 check("a table Longtable did not allow is closed, even with its key", (await raw(`/term${t(notAllowed)}`, { method: "POST", key: notAllowed.local.key, body: { line: "echo no" } })).status === 401);
+// Pressing Send wakes the connection at once; only its own page, with its key, can.
+check("Send on its own page wakes the connection", (await post("/wake", mine, {})).ok === true && woken === 1, woken);
+check("no key, no waking", (await raw(`/wake${t(mine)}`, { method: "POST", body: {} })).status === 401 && (await raw(`/wake${t(mine)}`, { method: "POST", origin: "https://evil.example", key: mine.local.key, body: {} })).status === 403 && woken === 1, woken);
 check("no key, no listening to what was said", (await raw(`/hear${t(mine)}`, { method: "POST", body: { x: 1 } })).status === 401);
 check("another site cannot send a recording to be heard", (await raw(`/hear${t(mine)}`, { method: "POST", origin: "https://evil.example", key: mine.local.key, body: { x: 1 } })).status === 403);
 const pre = await raw(`/term${t(mine)}`, { method: "OPTIONS" });
