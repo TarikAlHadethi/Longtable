@@ -178,6 +178,55 @@ export const EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
 // A part of a command line that only sets things up is passed over whole; these words before a program are skipped.
 const SETUP = new Set(["cd", "export", "set", "for", "while", "until", "if", "sleep", "echo", "local", "source", ".", "done", "fi", "true", "false"]);
 const BEFORE = new Set(["do", "then", "else", "time", "env", "sudo", "exec", "!"]);
+// What a finished step showed, for the room to open: a command's output or a search's results as text, an edit's lines
+// marked - and +. Nothing for a file it only read (the file is the project's own). Cut to size here; the table cuts
+// again and hides keys.
+export function stepDetail(t, result) {
+  const text = (Array.isArray(result?.content) ? result.content.filter((c) => c?.type === "text").map((c) => c.text).join("\n") : String(result?.content ?? "")).replace(/\r/g, "");
+  if (t.name === "Edit" || t.name === "MultiEdit" || t.name === "Write") {
+    if (result?.is_error) return { kind: "output", text: text.slice(0, 1500) };
+    const edits = t.name === "MultiEdit" ? (t.input.edits || []) : t.name === "Write" ? [{ old_string: "", new_string: t.input.content || "" }] : [t.input];
+    const lines = [];
+    let more = 0;
+    const add = (t, l) => { if (lines.length < 80) lines.push({ t, s: l.slice(0, 240) }); else more++; };
+    for (const e of edits) {
+      // Only what changed, with the line before it for its place: the lines both sides share are left out.
+      const o = e.old_string ? String(e.old_string).split("\n") : [];
+      const n = e.new_string ? String(e.new_string).split("\n") : [];
+      let a = 0;
+      while (a < o.length && a < n.length && o[a] === n[a]) a++;
+      let b = 0;
+      while (b < o.length - a && b < n.length - a && o[o.length - 1 - b] === n[n.length - 1 - b]) b++;
+      if (a > 0) add(" ", o[a - 1]);
+      for (const l of o.slice(a, o.length - b)) add("-", l);
+      for (const l of n.slice(a, n.length - b)) add("+", l);
+    }
+    return lines.length ? { kind: "diff", file: t.file || "", lines, more } : null;
+  }
+  if (t.name === "Read") return null;
+  const out = text.trim();
+  return out ? { kind: "output", text: out.length > 1500 ? `${out.slice(0, 1500)}\n…` : out } : null;
+}
+
+// The "answer" of a structured reply still being written, read from its JSON so far: the words up to where it has got,
+// a half-written escape left out.
+export function answerSoFar(json) {
+  const m = /"answer"\s*:\s*"/.exec(json);
+  if (!m) return "";
+  let out = "";
+  for (let i = m.index + m[0].length; i < json.length; i++) {
+    const c = json[i];
+    if (c === "\"") return out;
+    if (c !== "\\") { out += c; continue; }
+    const n = json[i + 1];
+    if (n === undefined) return out;
+    if (n === "u") { const hex = json.slice(i + 2, i + 6); if (!/^[0-9a-fA-F]{4}$/.test(hex)) return out; out += String.fromCharCode(parseInt(hex, 16)); i += 5; continue; }
+    out += { n: "\n", t: "\t", r: "", b: "", f: "", "\"": "\"", "\\": "\\", "/": "/" }[n] ?? n;
+    i++;
+  }
+  return out;
+}
+
 export function commandNote(input = {}) {
   const said = String(input.description || "").replace(/\s+/g, " ").trim();
   if (said) return said.length > 80 ? `${said.slice(0, 79)}…` : said;
@@ -234,10 +283,10 @@ export function ask(opts) {
   });
 }
 
-function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, schema, model, tools = "Read,Grep,Glob", edit = false, long = false, onNote, onSaid, control, apiKey, timeoutMs = 4 * 60 * 1000, addDirs = [], effort = null, fast = false, full = null, session = null, files = null }) {
+function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, schema, model, tools = "Read,Grep,Glob", edit = false, long = false, onNote, onSaid, onStep, onTodos, onDraft, control, apiKey, timeoutMs = 4 * 60 * 1000, addDirs = [], effort = null, fast = false, full = null, session = null, files = null }) {
   // Work a person asked for takes as long as it takes: no time limit, and steps to match. It ends when it is done,
   // when someone presses Stop, or when the connection itself goes away.
-  if (edit) { tools = "Read,Grep,Glob,Edit,Write"; timeoutMs = long ? 0 : 10 * 60 * 1000; }
+  if (edit) { tools = "Read,Grep,Glob,Edit,Write,TodoWrite"; timeoutMs = long ? 0 : 10 * 60 * 1000; }
   // Their own full Claude Code takes as long as it takes, a question as much as work, as at home: no time limit and
   // steps to match. It ends when it is done, when they press Stop, or when the connection goes away.
   if (full) timeoutMs = 0;
@@ -284,6 +333,8 @@ function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, sc
   }
   if (system) args.push("--append-system-prompt", system);
   if (schema) args.push("--json-schema", JSON.stringify(schema));
+  // The answer as it is written, piece by piece, for the room to show forming (only where the room shows an answer).
+  if (schema && onDraft) args.push("--include-partial-messages");
   if (model) args.push("--model", model);
   // How hard it thinks, and fast mode: the person's own choices for their AI ("/effort", "/fast" at the table).
   if (EFFORTS.has(effort)) args.push("--effort", effort);
@@ -300,7 +351,9 @@ function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, sc
   for (const d of addDirs) args.push("--add-dir", d);
   return new Promise((resolve, reject) => {
     const started = Date.now();
-    const child = spawn(claude, args, { cwd, env: withPoppler(full ? fullEnv(token, full.folder ? { hooksOff: false, pushTo: full.pushTo === undefined ? [] : full.pushTo } : {}) : { ...childEnv(token, apiKey), ...(remembers ? { CLAUDE_CONFIG_DIR: remembers } : {}) }), windowsHide: true,
+    // Streaming the answer as it is written: the answer field arrives piece by piece, not in one burst at the end.
+    const streamed = schema && onDraft ? { CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING: "1" } : {};
+    const child = spawn(claude, args, { cwd, env: withPoppler({ ...(full ? fullEnv(token, full.folder ? { hooksOff: false, pushTo: full.pushTo === undefined ? [] : full.pushTo } : {}) : { ...childEnv(token, apiKey), ...(remembers ? { CLAUDE_CONFIG_DIR: remembers } : {}) }), ...streamed }), windowsHide: true,
       // On Mac and Linux a full run leads its own process group, so what it starts can still be found after it is gone.
       detached: !!full && process.platform !== "win32" });
     keepTrack(child);
@@ -326,7 +379,23 @@ function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, sc
     // Only a command can leave a program running: a run that never used one is not listed (a listing takes 0.6 to 2 s).
     let shelled = false;
     const look = () => { if (full && shelled) looks.push(below(child.pid, started).then((list) => { for (const p of list) seen.set(`${p.pid}|${p.start}`, p); }).catch(() => {})); };
+    // Tool calls waiting for their result, by id: what the step was called, and what it was asked.
+    const open = new Map();
+    // The structured answer being written: its block, and the JSON so far.
+    let drafting = -1;
+    let draftJson = "";
+    let drafted = "";
     const lines = lineReader((e) => {
+      if (e.type === "stream_event") {
+        const ev = e.event || {};
+        if (ev.type === "content_block_start" && ev.content_block?.type === "tool_use" && ev.content_block.name === "StructuredOutput") { drafting = ev.index; draftJson = ""; }
+        else if (onDraft && ev.type === "content_block_delta" && ev.index === drafting && ev.delta?.type === "input_json_delta") {
+          draftJson += ev.delta.partial_json || "";
+          const now = answerSoFar(draftJson);
+          if (now && now !== drafted) { drafted = now; try { onDraft(now); } catch {} }
+        }
+        return;
+      }
       if (full && e.type === "assistant") {
         for (const part of e.message?.content || []) {
           if (part.type === "tool_use" && (part.name === "Bash" || part.name === "PowerShell")) shelled = true;
@@ -352,6 +421,16 @@ function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, sc
       // What this Claude Code has built in, and whether fast mode can serve: the table's "/" list and the AI's window.
       else if (e.type === "system" && e.subtype === "init" && (initAt = initAt || Date.now()) && (logServers(e.mcp_servers), true)) init = { commands: Array.isArray(e.slash_commands) ? e.slash_commands : [], fast: e.fast_mode_state || null, fastWhy: e.fast_mode_disabled_reason || null };
       else if (e.type === "rate_limit_event") rate = e.rate_limit_info;
+      // A step finished: what it showed (a command's output, a search's results, the lines an edit changed), so the
+      // room can open it, as Claude Code opens its own.
+      else if (onStep && e.type === "user") {
+        for (const part of e.message?.content || []) {
+          if (part.type !== "tool_result" || !open.has(part.tool_use_id)) continue;
+          const t = open.get(part.tool_use_id);
+          open.delete(part.tool_use_id);
+          try { onStep(t.note, stepDetail(t, part)); } catch {}
+        }
+      }
       else if (onNote && e.type === "assistant") {
         // A tool call says what the AI is doing right now, and what it writes between steps ("Rebuilt, running the
         // checks again") is shown as it says it, as in Claude Code: its first sentence, marked with a quote mark.
@@ -366,15 +445,19 @@ function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, sc
             continue;
           }
           if (part.type !== "tool_use") continue;
+          // Its own to-do list, as it changes: shown ticking off while it works, never as a step.
+          if (part.name === "TodoWrite") { if (onTodos && Array.isArray(part.input?.todos)) onTodos(part.input.todos); continue; }
           const where = String(part.input?.file_path || part.input?.path || "");
           // The path inside the project when it is in it (src/booking/StaffPicker.tsx), else the file's name alone.
           const inside = where && where.toLowerCase().startsWith(String(cwd).toLowerCase()) ? where.slice(String(cwd).length).replace(/^[/\\]+/, "").replace(/\\/g, "/") : "";
           const file = inside && inside.length <= 80 ? inside : where.split(/[/\\]/).pop();
-          if (/[/\\]\.longtable-yours([/\\]|$)/.test(where) || /^\.longtable-yours([/\\]|$)/.test(where)) onNote("reading what it knows");
-          // A command is named by its program only: the rest of a command line can hold a secret.
-          else if (part.name === "Bash" || part.name === "PowerShell") onNote(commandNote(part.input));
-          else onNote(part.name === "Edit" || part.name === "Write" ? `editing ${file}` : part.name === "Read" ? `reading ${file}`
-            : (part.name === "Grep" || part.name === "Glob") && part.input?.pattern ? `searching for ${String(part.input.pattern).replace(/\s+/g, " ").slice(0, 40)}` : "searching the code");
+          const note = /[/\\]\.longtable-yours([/\\]|$)/.test(where) || /^\.longtable-yours([/\\]|$)/.test(where) ? "reading what it knows"
+            // A command is named by its program only: the rest of a command line can hold a secret.
+            : part.name === "Bash" || part.name === "PowerShell" ? commandNote(part.input)
+            : part.name === "Edit" || part.name === "Write" || part.name === "MultiEdit" ? `editing ${file}` : part.name === "Read" ? `reading ${file}`
+            : (part.name === "Grep" || part.name === "Glob") && part.input?.pattern ? `searching for ${String(part.input.pattern).replace(/\s+/g, " ").slice(0, 40)}` : "searching the code";
+          onNote(note);
+          if (onStep && part.id && note !== "reading what it knows") open.set(part.id, { note, name: part.name, input: part.input || {}, file });
         }
       }
     });

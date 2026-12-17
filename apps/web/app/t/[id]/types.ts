@@ -40,6 +40,8 @@ export type Message = {
     ok?: boolean | null;
     changed?: boolean | null;
     job?: string | null;
+    // Written in plan mode: its asker can approve it.
+    plan?: boolean | null;
     // The task an answer finished, when it did work.
     task?: string | null;
   };
@@ -61,7 +63,11 @@ export type Job = {
   // What a person's own Claude wrote between steps while it works, newest last.
   said?: { at: string; text: string }[];
   // Each step it took, as its heartbeat told them ("editing src/app.tsx"), oldest first.
-  steps?: { at: string; text: string }[];
+  steps?: Step[];
+  // Its own to-do list (Claude Code's TodoWrite), as it last changed.
+  todos?: Todo[];
+  // The answer as it is being written, while it runs.
+  draft?: string | null;
   task_id?: string | null;
   started_at?: string | null;
   round: string | null;
@@ -137,7 +143,7 @@ export type ClientUpdate = {
 };
 
 export const MESSAGE_COLUMNS = "id, chat_id, member_id, body, created_at, by_ai, kind, meta";
-export const JOB_COLUMNS = "id, chat_id, member_id, kind, round, status, error, created_at, stage, progress, said, steps, started_at, task_id, change_id, subject, early";
+export const JOB_COLUMNS = "id, chat_id, member_id, kind, round, status, error, created_at, stage, progress, said, steps, todos, draft, started_at, task_id, change_id, subject, early";
 // One change a client made in their own sandbox, as the team sees it.
 export type SandboxChange = {
   id: string; member_id: string; words: string; status: "working" | "ready" | "nothing" | "passed" | "failed" | "stopped";
@@ -182,3 +188,9 @@ export const APPROVAL_COLUMNS = "id, job_id, tool, summary, why, kind, options, 
 // A person's AI is on while its connection keeps reporting: it does so every minute, so one late report is not "off".
 export const isOnline = (c: Pick<Connection, "last_seen" | "revoked_at">, now = Date.now()) =>
   !c.revoked_at && !!c.last_seen && now - new Date(c.last_seen).getTime() < 90000;
+
+// A step an AI took, and what it showed when there is something to open: a command's output or a search's results, or
+// the lines an edit changed (" " for the line before, for its place).
+export type StepDetail = { kind: "output"; text: string } | { kind: "diff"; file: string; lines: { t: "-" | "+" | " "; s: string }[]; more: number };
+export type Step = { at: string; text: string; detail?: StepDetail };
+export type Todo = { content: string; status: "pending" | "in_progress" | "completed"; active: string };

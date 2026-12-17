@@ -822,6 +822,13 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
     const ds = decisions.filter((d) => d.chat_id === chat?.id).map((d) => ({ kind: "decision" as const, created_at: d.created_at, d }));
     return [...ms, ...ds].sort(byTime);
   }, [messages, decisions, chat?.id]);
+  // The newest answer, when it is a plan this person asked for and nothing has been said since: it offers Approve.
+  const planToApprove = useMemo(() => {
+    const last = items.at(-1);
+    if (!last || last.kind === "decision" || !last.m.by_ai || !last.m.meta?.plan) return undefined;
+    const asked = [...items].reverse().find((o) => o.kind !== "decision" && !o.m.by_ai);
+    return asked && asked.kind !== "decision" && asked.m.member_id === me.id ? last.m.id : undefined;
+  }, [items, me.id]);
   // Like texting: one person's messages one after another, within a few minutes, sit under each other with their
   // name and picture said once. `follows` drops them from a message; `held` keeps the time for the last of the run.
   const runs = useMemo(() => {
@@ -911,6 +918,8 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
   useEffect(() => { setSearching(false); }, [chat?.id, view]);
   async function showFound(m: Message) {
     setSearching(false);
+    // Found in another chat: that chat opens first, then the message is brought into view there.
+    if (m.chat_id !== chatId) { openChat(m.chat_id); await new Promise((r) => setTimeout(r, 400)); }
     if (!messages.some((x) => x.id === m.id)) {
       const oldest = messages.filter((x) => x.chat_id === m.chat_id).map((x) => x.created_at).sort()[0] ?? new Date().toISOString();
       const { data, error } = await supabase.from("messages").select(MESSAGE_COLUMNS).eq("chat_id", m.chat_id)
@@ -1257,6 +1266,13 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
       didNotTake("The model was not changed. Try again.");
     }
   }
+  // Approving a plan: their AI goes back to its mode before plan mode, and "Go ahead with the plan." goes out as them.
+  function approvePlan(id: string) {
+    supabase.rpc("approve_plan", { m: id }).then(({ error }: { error: { message?: string } | null }) => {
+      if (error) didNotTake("The plan was not approved. Try again.");
+      catchUp(true);
+    });
+  }
   // Stopping work says so when it did not stop.
   function keepTask(id: string) {
     setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, kept: "keeping", kept_note: null } : t)));
@@ -1359,7 +1375,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
         {view === "chat" && chat && (
           <div className={styles.searchAt}>
             <button type="button" className={styles.searchButton} onClick={() => setSearching((v) => !v)} aria-label={`Search #${chat.name}`} title="Search (Ctrl+F)" data-testid="search-button"><SearchIcon size={18} /></button>
-            {searching && <ChatSearch supabase={supabase} chatId={chat.id} chatName={chat.name} members={members} onPick={showFound} onClose={() => setSearching(false)} />}
+            {searching && <ChatSearch supabase={supabase} tableId={table.id} chatId={chat.id} chatName={chat.name} chats={chats} members={members} onPick={showFound} onClose={() => setSearching(false)} />}
           </div>
         )}
         {(clients.length > 0 || self.role === "owner") && <button className={`btn btn-quiet ${styles.clientSide}`} onClick={() => go("client", `${base}?side=client`)} data-testid="client-portal">Client side</button>}
@@ -1557,6 +1573,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
                 const m = it.m;
                 return <Fragment key={m.local_key ?? m.id}>{day}<MessageRow m={m} who={byId.get(m.member_id)} mine={m.member_id === me.id} follows={follows} held={held} supabase={supabase} members={byId}
                   fresh={isFresh(m)} task={m.by_ai && m.meta?.task ? taskById.get(m.meta.task) : undefined} onKeep={keepTask}
+                  onApprove={m.id === planToApprove ? approvePlan : undefined}
                   views={m.meta?.round ? viewsByRound.get(m.meta.round) ?? NONE : NONE} pages={m.meta?.job ? pagesByJob.get(m.meta.job) ?? NONE : NONE}
                   onOpenPage={setOpenPage} repo={tableRepo ?? null} onRun={local && m.by_ai && m.member_id === me.id ? runLine : undefined}
                   changeable={m.member_id === me.id && !m.by_ai && (m.kind ?? "chat") === "chat" && !m.state && m.created_at > aiFrom} onEdit={editMessage} onTakeBack={takeBack}

@@ -483,6 +483,34 @@ begin
 end;
 $$;
 
+--
+-- Name: approve_plan(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.approve_plan(m uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  a public.messages;
+  asker uuid;
+  me uuid;
+begin
+  select * into a from public.messages where id = m;
+  if not found or not a.by_ai or a.kind <> 'answer' or coalesce((a.meta ->> 'plan')::boolean, false) is false or not public.can_see_chat(a.chat_id) then
+    raise exception 'that is not a plan';
+  end if;
+  me := public.my_member_id(a.table_id);
+  select q.member_id into asker from public.jobs j join public.messages q on q.id = j.question_id where j.id = (a.meta ->> 'job')::uuid;
+  if me is null or asker is distinct from me then
+    raise exception 'only the one who asked approves their plan';
+  end if;
+  update public.connections set mode = coalesce(nullif(mode_before_plan, 'plan'), 'auto')
+   where member_id = me and revoked_at is null and kind = 'claude' and mode = 'plan';
+  return public.ask_table(a.chat_id, 'Go ahead with the plan.');
+end;
+$$;
+
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
@@ -521,6 +549,7 @@ CREATE TABLE public.connections (
     env_name text,
     token_pending boolean DEFAULT false NOT NULL,
     install_changes jsonb DEFAULT '{}'::jsonb NOT NULL,
+    mode_before_plan text,
     CONSTRAINT connections_effort_check CHECK ((effort = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text, 'xhigh'::text, 'max'::text]))),
     CONSTRAINT connections_kind_check CHECK ((kind = ANY (ARRAY['claude'::text, 'codex'::text]))),
     CONSTRAINT connections_label_check CHECK ((char_length(label) <= 80)),
@@ -1170,6 +1199,9 @@ CREATE TABLE public.jobs (
     early boolean DEFAULT false NOT NULL,
     said jsonb DEFAULT '[]'::jsonb NOT NULL,
     steps jsonb DEFAULT '[]'::jsonb NOT NULL,
+    todos jsonb DEFAULT '[]'::jsonb NOT NULL,
+    draft text,
+    planned boolean DEFAULT false NOT NULL,
     CONSTRAINT jobs_client_shape CHECK (((kind = 'client'::text) = ((line_id IS NOT NULL) AND (chat_id IS NULL)))),
     CONSTRAINT jobs_kind_check CHECK ((kind = ANY (ARRAY['answer'::text, 'view'::text, 'combine'::text, 'intro'::text, 'client'::text, 'work'::text, 'review'::text, 'listen'::text, 'look'::text, 'plan'::text, 'sandbox'::text, 'notes'::text, 'keep'::text])))
 );
@@ -3560,6 +3592,23 @@ end;
 $_$;
 
 --
+-- Name: mark_plan_answer(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mark_plan_answer() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $_$
+begin
+  if new.by_ai and new.kind = 'answer' and (new.meta ->> 'job') ~ '^[0-9a-f-]{36}$'
+     and exists (select 1 from public.jobs j where j.id = (new.meta ->> 'job')::uuid and j.planned) then
+    new.meta := coalesce(new.meta, '{}'::jsonb) || jsonb_build_object('plan', true);
+  end if;
+  return new;
+end;
+$_$;
+
+--
 -- Name: may(uuid, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -4919,6 +4968,23 @@ end;
 $_$;
 
 --
+-- Name: runner_draft(text, uuid, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.runner_draft(token text, job uuid, words text) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  c public.connections := public.connection_for(token);
+begin
+  update public.jobs set draft = left(public.hide_secrets(left(coalesce(words, ''), 24000)), 20000)
+   where id = job and member_id = c.member_id and status = 'running';
+  return found;
+end;
+$$;
+
+--
 -- Name: runner_fail(text, uuid, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -5620,6 +5686,22 @@ end;
 $_$;
 
 --
+-- Name: runner_planned(text, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.runner_planned(token text, job uuid) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  c public.connections := public.connection_for(token);
+begin
+  update public.jobs set planned = true where id = job and member_id = c.member_id and status = 'running';
+  return found;
+end;
+$$;
+
+--
 -- Name: runner_release(text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -5774,6 +5856,70 @@ begin
     n := n + 1;
   end loop;
   return n;
+end;
+$$;
+
+--
+-- Name: runner_step(text, uuid, text, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.runner_step(token text, job uuid, note text, detail jsonb DEFAULT NULL::jsonb) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  c public.connections := public.connection_for(token);
+  clean text := nullif(left(public.hide_secrets(coalesce(note, '')), 120), '');
+  d jsonb := case when detail is null then null else public.step_detail(detail) end;
+  s jsonb;
+  n int;
+  hit int := null;
+begin
+  if clean is null or left(clean, 1) = '"' then return false; end if;
+  select steps into s from public.jobs where id = job and member_id = c.member_id and status = 'running' for update;
+  if not found then return false; end if;
+  n := jsonb_array_length(s);
+  for i in reverse n - 1 .. greatest(0, n - 6) loop
+    if s -> i ->> 'text' = clean and not (s -> i ? 'detail') then hit := i; exit; end if;
+  end loop;
+  if hit is not null then
+    if d is not null then s := jsonb_set(s, array[hit::text], (s -> hit) || jsonb_build_object('detail', d)); end if;
+  elsif n < 80 then
+    s := s || jsonb_build_array(jsonb_build_object('at', now(), 'text', clean) || case when d is null then '{}'::jsonb else jsonb_build_object('detail', d) end);
+  end if;
+  -- Only the newest 30 steps keep what they showed, so a long run's job stays small.
+  n := jsonb_array_length(s);
+  if n > 30 then
+    for i in 0 .. n - 31 loop
+      if s -> i ? 'detail' then s := jsonb_set(s, array[i::text], (s -> i) - 'detail'); end if;
+    end loop;
+  end if;
+  update public.jobs set steps = s where id = job;
+  return true;
+end;
+$$;
+
+--
+-- Name: runner_todos(text, uuid, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.runner_todos(token text, job uuid, todos jsonb) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  c public.connections := public.connection_for(token);
+  clean jsonb;
+begin
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'content', left(public.hide_secrets(coalesce(t ->> 'content', '')), 200),
+           'status', case when t ->> 'status' in ('pending', 'in_progress', 'completed') then t ->> 'status' else 'pending' end,
+           'active', left(public.hide_secrets(coalesce(nullif(t ->> 'activeForm', ''), t ->> 'content', '')), 200))), '[]'::jsonb)
+    into clean
+    from (select t from jsonb_array_elements(case when jsonb_typeof(todos) = 'array' then todos else '[]'::jsonb end) t
+           where jsonb_typeof(t) = 'object' and coalesce(t ->> 'content', '') <> '' limit 30) picked;
+  update public.jobs set todos = clean where id = job and member_id = c.member_id and status = 'running';
+  return found;
 end;
 $$;
 
@@ -5996,7 +6142,10 @@ begin
   if set_ai_mode.mode not in ('manual', 'acceptEdits', 'auto', 'plan', 'bypass') then
     raise exception 'mode is manual, acceptEdits, auto, plan or bypass';
   end if;
-  update public.connections set mode = set_ai_mode.mode where id = conn;
+  update public.connections
+     set mode = set_ai_mode.mode,
+         mode_before_plan = case when set_ai_mode.mode = 'plan' and c.mode <> 'plan' then c.mode else mode_before_plan end
+   where id = conn;
 end;
 $$;
 
@@ -6831,6 +6980,25 @@ begin
   return t;
 end;
 $$;
+
+--
+-- Name: step_detail(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.step_detail(detail jsonb) RETURNS jsonb
+    LANGUAGE sql STABLE
+    SET search_path TO ''
+    AS $_$
+  select case
+    when detail ->> 'kind' = 'output' and coalesce(detail ->> 'text', '') <> '' then
+      jsonb_build_object('kind', 'output', 'text', left(public.hide_secrets(left(detail ->> 'text', 4000)), 1500))
+    when detail ->> 'kind' = 'diff' and jsonb_typeof(detail -> 'lines') = 'array' then
+      jsonb_build_object('kind', 'diff', 'file', left(public.hide_secrets(coalesce(detail ->> 'file', '')), 160),
+        'lines', coalesce((select jsonb_agg(jsonb_build_object('t', case when l ->> 't' in ('-', ' ') then l ->> 't' else '+' end, 's', left(public.hide_secrets(coalesce(l ->> 's', '')), 240)))
+                             from (select l from jsonb_array_elements(detail -> 'lines') l where jsonb_typeof(l) = 'object' limit 80) x), '[]'::jsonb),
+        'more', case when (detail ->> 'more') ~ '^[0-9]{1,6}$' then (detail ->> 'more')::int else 0 end)
+    end;
+$_$;
 
 --
 -- Name: stop_job(uuid); Type: FUNCTION; Schema: public; Owner: -
@@ -8936,6 +9104,12 @@ CREATE TRIGGER messages_gone_broadcast AFTER DELETE ON public.messages FOR EACH 
 CREATE TRIGGER messages_heard AFTER INSERT ON public.messages FOR EACH ROW EXECUTE FUNCTION public.hear_message();
 
 --
+-- Name: messages messages_mark_plan; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER messages_mark_plan BEFORE INSERT ON public.messages FOR EACH ROW EXECUTE FUNCTION public.mark_plan_answer();
+
+--
 -- Name: messages messages_no_ai; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -10516,6 +10690,14 @@ REVOKE ALL ON FUNCTION public.answer_waiting_clients() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.answer_waiting_clients() TO service_role;
 
 --
+-- Name: FUNCTION approve_plan(m uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.approve_plan(m uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.approve_plan(m uuid) TO authenticated;
+GRANT ALL ON FUNCTION public.approve_plan(m uuid) TO service_role;
+
+--
 -- Name: TABLE connections; Type: ACL; Schema: public; Owner: -
 --
 
@@ -11607,6 +11789,14 @@ GRANT ALL ON FUNCTION public.mark_pasted(m uuid, ranges jsonb) TO authenticated;
 GRANT ALL ON FUNCTION public.mark_pasted(m uuid, ranges jsonb) TO service_role;
 
 --
+-- Name: FUNCTION mark_plan_answer(); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.mark_plan_answer() TO anon;
+GRANT ALL ON FUNCTION public.mark_plan_answer() TO authenticated;
+GRANT ALL ON FUNCTION public.mark_plan_answer() TO service_role;
+
+--
 -- Name: FUNCTION may(t uuid, what text); Type: ACL; Schema: public; Owner: -
 --
 
@@ -11993,6 +12183,15 @@ GRANT ALL ON FUNCTION public.runner_commands(token text, list jsonb) TO authenti
 GRANT ALL ON FUNCTION public.runner_commands(token text, list jsonb) TO service_role;
 
 --
+-- Name: FUNCTION runner_draft(token text, job uuid, words text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.runner_draft(token text, job uuid, words text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.runner_draft(token text, job uuid, words text) TO anon;
+GRANT ALL ON FUNCTION public.runner_draft(token text, job uuid, words text) TO authenticated;
+GRANT ALL ON FUNCTION public.runner_draft(token text, job uuid, words text) TO service_role;
+
+--
 -- Name: FUNCTION runner_fail(token text, job uuid, reason text); Type: ACL; Schema: public; Owner: -
 --
 
@@ -12108,6 +12307,15 @@ GRANT ALL ON FUNCTION public.runner_page(token text, job uuid, page jsonb) TO au
 GRANT ALL ON FUNCTION public.runner_page(token text, job uuid, page jsonb) TO service_role;
 
 --
+-- Name: FUNCTION runner_planned(token text, job uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.runner_planned(token text, job uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.runner_planned(token text, job uuid) TO anon;
+GRANT ALL ON FUNCTION public.runner_planned(token text, job uuid) TO authenticated;
+GRANT ALL ON FUNCTION public.runner_planned(token text, job uuid) TO service_role;
+
+--
 -- Name: FUNCTION runner_release(token text); Type: ACL; Schema: public; Owner: -
 --
 
@@ -12142,6 +12350,24 @@ REVOKE ALL ON FUNCTION public.runner_share(token text, job uuid, files jsonb) FR
 GRANT ALL ON FUNCTION public.runner_share(token text, job uuid, files jsonb) TO anon;
 GRANT ALL ON FUNCTION public.runner_share(token text, job uuid, files jsonb) TO authenticated;
 GRANT ALL ON FUNCTION public.runner_share(token text, job uuid, files jsonb) TO service_role;
+
+--
+-- Name: FUNCTION runner_step(token text, job uuid, note text, detail jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.runner_step(token text, job uuid, note text, detail jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.runner_step(token text, job uuid, note text, detail jsonb) TO anon;
+GRANT ALL ON FUNCTION public.runner_step(token text, job uuid, note text, detail jsonb) TO authenticated;
+GRANT ALL ON FUNCTION public.runner_step(token text, job uuid, note text, detail jsonb) TO service_role;
+
+--
+-- Name: FUNCTION runner_todos(token text, job uuid, todos jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.runner_todos(token text, job uuid, todos jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.runner_todos(token text, job uuid, todos jsonb) TO anon;
+GRANT ALL ON FUNCTION public.runner_todos(token text, job uuid, todos jsonb) TO authenticated;
+GRANT ALL ON FUNCTION public.runner_todos(token text, job uuid, todos jsonb) TO service_role;
 
 --
 -- Name: FUNCTION runner_upload_slot(key text); Type: ACL; Schema: public; Owner: -
@@ -12440,6 +12666,14 @@ GRANT ALL ON FUNCTION public.start_round(t uuid, c uuid, q uuid, me uuid, task u
 REVOKE ALL ON FUNCTION public.start_table(table_name text, my_name text) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.start_table(table_name text, my_name text) TO authenticated;
 GRANT ALL ON FUNCTION public.start_table(table_name text, my_name text) TO service_role;
+
+--
+-- Name: FUNCTION step_detail(detail jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.step_detail(detail jsonb) TO anon;
+GRANT ALL ON FUNCTION public.step_detail(detail jsonb) TO authenticated;
+GRANT ALL ON FUNCTION public.step_detail(detail jsonb) TO service_role;
 
 --
 -- Name: FUNCTION stop_job(job uuid); Type: ACL; Schema: public; Owner: -

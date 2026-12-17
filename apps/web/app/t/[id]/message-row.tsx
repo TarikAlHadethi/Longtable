@@ -19,12 +19,12 @@ export const NONE: never[] = [];
 // The first names a message can ping with @: the team's people, never a client.
 const pingNames = (members: Map<string, Member>) => [...[...members.values()].filter((p) => p.role !== "client" && !p.test).map((p) => firstName(p.display_name)), "Claude", "ChatGPT"];
 
-export const MessageRow = memo(function MessageRow({ m, who, mine, follows, held, supabase, members, views, pages, onOpenPage, repo, again, onRun, fresh = false, task, onKeep, changeable = false, onEdit, onTakeBack }: {
+export const MessageRow = memo(function MessageRow({ m, who, mine, follows, held, supabase, members, views, pages, onOpenPage, repo, again, onRun, fresh = false, task, onKeep, onApprove, changeable = false, onEdit, onTakeBack }: {
   m: Message; who: Member | undefined; mine: boolean; follows: boolean; held: boolean; supabase: ReturnType<typeof browserClient>;
   members: Map<string, Member>; views: Message[]; pages: Page[]; onOpenPage: (id: string) => void; repo: string | null; again: boolean; onRun?: (line: string) => void;
   // Arrived while the chat is open (only these move in; what was there when it opened is simply there).
   fresh?: boolean;
-  task?: Task; onKeep?: (taskId: string) => void;
+  task?: Task; onKeep?: (taskId: string) => void; onApprove?: (id: string) => void;
   // One's own message that no AI has started on yet can have its words changed, or be taken back.
   changeable?: boolean; onEdit?: (m: Message, words: string) => Promise<boolean>; onTakeBack?: (m: Message) => void;
 }) {
@@ -57,7 +57,7 @@ export const MessageRow = memo(function MessageRow({ m, who, mine, follows, held
   if (m.by_ai) {
     return <Answer m={m} members={members} views={views} follows={follows} pages={pages} onOpenPage={onOpenPage}
       files={m.meta?.files?.length ? <div className={styles.sayFiles}><Files supabase={supabase} files={m.meta.files} /></div> : null}
-      repo={repo} again={again} onRun={onRun} fresh={fresh} task={task} onKeep={onKeep} supabase={supabase} />;
+      repo={repo} again={again} onRun={onRun} fresh={fresh} task={task} onKeep={onKeep} onApprove={onApprove} supabase={supabase} />;
   }
   return (
     <div className={`${styles.say} ${mine ? styles.sayMine : ""} ${m.state === "sending" ? styles.pending : ""} ${follows ? styles.follow : ""} ${held ? styles.held : ""} ${arrive}`} data-mid={m.id} data-follows={follows || undefined}>

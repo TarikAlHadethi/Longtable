@@ -51,6 +51,22 @@ try {
   check("a word nobody said says so", await page.getByText("Nothing in #General says that.").waitFor({ timeout: 10000 }).then(() => true).catch(() => false), await page.locator("[data-testid=chat-search]").innerText().catch(() => ""));
   await page.keyboard.press("Escape");
   check("Escape closes it", (await page.locator("[data-testid=chat-search]").count()) === 0);
+
+  // ---- every chat at the table (checklist 11)
+  const secret = sql(`insert into public.chats (table_id, name, created_by, set_up, private) values ('${T}', 'Hidden', '${me}', true, true) returning id`);
+  sql(`delete from public.chat_people where chat_id = '${secret}'`);
+  sql(`insert into public.messages (table_id, chat_id, member_id, body) values ('${T}', '${secret}', '${me}', 'purple elephant in a room I left')`);
+  sql(`update public.chats set created_by = null where id = '${secret}'`);
+  await page.keyboard.press("Control+f");
+  await page.click("[data-testid=search-all]");
+  await page.keyboard.type("purple elephant");
+  await page.waitForFunction(() => document.querySelectorAll("[data-testid=search-hit]").length >= 2, null, { timeout: 10000 }).catch(() => {});
+  const all = await page.locator("[data-testid=search-hit]").allInnerTexts();
+  check("All chats finds it in every chat this person sees, naming the chat", all.length === 2 && all.some((h) => /in #Design/.test(h)) && all.some((h) => /in #General/.test(h)), all);
+  check("never in a private chat they are not in", !all.some((h) => /room I left/.test(h)), all);
+  await page.locator("[data-testid=search-hit]", { hasText: "another chat" }).click();
+  await page.waitForFunction(() => /another purple elephant/.test(document.querySelector("[data-found]")?.textContent || ""), null, { timeout: 10000 }).catch(() => {});
+  check("picking one in another chat opens that chat and lights it", await page.locator("[data-found]", { hasText: "another purple elephant" }).count() === 1);
 } finally {
   await browser.close();
 }

@@ -675,6 +675,7 @@ async function work(rpc, seat, engines, raw) {
     const soon = () => { if (!pending) pending = setTimeout(() => { pending = null; tell(); }, Math.max(0, 1000 - (Date.now() - told))); };
     // What it writes between steps goes to the room in order, one at a time, so the running list reads as it was said.
     let saying = Promise.resolve();
+    const draft = { text: "", timer: null, sent: 0 };
     const sayBetween = (words) => { saying = saying.then(() => rpc("runner_said", { token: seat.token, job: job.job_id, words })).catch((e) => log(`job ${job.job_id}: could not show what it said: ${e.message}`)); };
     // A look beats often: an early start the listener turned out not to need is stopped within a few seconds.
     beat = setInterval(tell, job.kind === "look" ? 4000 : 20000);
@@ -774,6 +775,19 @@ async function work(rpc, seat, engines, raw) {
       long: doing,
       onNote: (n) => { if (n !== note) { note = n; soon(); } },
       onSaid: sayBetween,
+      // Each finished step with what it showed, and its to-do list as it changes, in order, one call at a time.
+      onStep: (n, detail) => { saying = saying.then(() => rpc("runner_step", { token: seat.token, job: job.job_id, note: n, detail })).catch((e) => log(`job ${job.job_id}: could not show a step: ${e.message}`)); },
+      // The answer as it is written, for the room to show forming: the newest words at most every 600 ms.
+      onDraft: ["look", "answer", "combine"].includes(job.kind) ? (text) => {
+        draft.text = text;
+        if (draft.timer) return;
+        const send = () => { draft.sent = Date.now(); const t = draft.text; saying = saying.then(() => rpc("runner_draft", { token: seat.token, job: job.job_id, words: t })).catch((e) => log(`job ${job.job_id}: could not show the answer forming: ${e.message}`)); };
+        // The first words at once, then the newest at most every 600 ms.
+        const wait = 600 - (Date.now() - (draft.sent || 0));
+        if (wait <= 0) send();
+        else draft.timer = setTimeout(() => { draft.timer = null; send(); }, wait);
+      } : undefined,
+      onTodos: (todos) => { saying = saying.then(() => rpc("runner_todos", { token: seat.token, job: job.job_id, todos })).catch((e) => log(`job ${job.job_id}: could not show its to-do list: ${e.message}`)); },
       control,
       prompt: yours(job) + (cmd ? commandPrompt(job.me, cmd) : "") + (doing ? `${buildPrompt(job)}\n\n${folder ? FOLDER_DOING : full ? FULL_DOING(branch) : DOING(branch)}` : buildPrompt(job) + (folder ? `\n\n${FOLDER_READING}` : full ? `\n\n${FULL_READING}` : "") + (planning && ["work", "answer"].includes(job.kind) ? `\n\n${PLANNING}` : "")) + fromSandbox(seat, job)
         + materialsPrompt(job.materials) + attachedPrompt(attached, dir) + (PAGE_KINDS.has(job.kind) ? pagesPrompt(job, handoutPlace(seat, folder, handed, dir)) : "")
@@ -836,6 +850,8 @@ async function work(rpc, seat, engines, raw) {
 (Another Claude Code session of yours was at work in this folder at the same time, so both may have changed files. Look before building on either.)`
       : landed?.apart ? `${text}\n\nMy part touched the same lines as another AI's part, so it is on its own branch, ${landed.branch}, beside ${branch}. Someone needs to put the two together.` : text;
     const n = landed ? landed.files.length : 0;
+    // Written in plan mode: marked as a plan, so its asker can approve it and have it done.
+    if (planning && ["work", "answer"].includes(job.kind)) await rpc("runner_planned", { token: seat.token, job: job.job_id }).catch((e) => log(`job ${job.job_id}: could not mark its plan: ${e.message}`));
     await rpc("runner_finish", {
       token: seat.token,
       job: job.job_id,

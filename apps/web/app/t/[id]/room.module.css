@@ -881,6 +881,28 @@
 .brSteps summary svg { transition: transform 0.2s var(--ease-out); }
 .brSteps[open] summary svg { transform: rotate(90deg); }
 .brSteps .stepList { margin: 6px 0 2px; }
+/* A step that showed something opens: its output, or the lines an edit changed. */
+.stepOpen > summary { display: flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; border-radius: 6px; }
+.stepOpen > summary::-webkit-details-marker { display: none; }
+.stepOpen > summary:hover { color: var(--ink); }
+.stepOpen > summary svg { flex-shrink: 0; transition: transform 0.2s var(--ease-out); }
+.stepOpen[open] > summary svg { transform: rotate(90deg); }
+.stepOut, .stepDiff { margin: 4px 0 8px; padding: 8px 10px; border-radius: 9px; background: var(--paper); border: 1px solid var(--line); font-family: var(--font-ui); font-size: 12.5px; line-height: 1.5; color: var(--ink-2); max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.stepDiff { padding: 6px 0; white-space: normal; }
+.stepDiff > div { padding: 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.stepDiff > div > span { display: inline-block; width: 14px; color: var(--muted); user-select: none; }
+.diffIn { background: color-mix(in oklch, var(--sage) 14%, transparent); }
+.diffOut { background: color-mix(in oklch, var(--danger) 11%, transparent); }
+.diffSame { color: var(--muted); }
+.diffCount { display: inline-flex; gap: 5px; font-size: 12px; }
+.diffCount i { font-style: normal; padding: 0 4px; border-radius: 4px; }
+/* Its to-do list while it works. */
+.todos { list-style: none; margin: 6px 0 2px; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 13.5px; line-height: 1.45; color: var(--muted); }
+.todos li { display: flex; align-items: flex-start; gap: 8px; }
+.todoBox { flex-shrink: 0; width: 13px; height: 13px; margin-top: 3px; border: 1.5px solid currentColor; border-radius: 4px; display: grid; place-items: center; font-size: 9px; line-height: 1; }
+.todoDone { text-decoration: line-through; opacity: 0.7; }
+.todoDone .todoBox { background: var(--sage); border-color: var(--sage); color: var(--card); text-decoration: none; }
+.todoNow { color: var(--ink); font-weight: 520; }
 .brStop { border: 0; background: none; font: inherit; font-size: 12.5px; color: var(--muted); padding: 1px 7px; border-radius: 6px; cursor: pointer; transition: background-color 0.12s ease, color 0.12s ease; }
 .brStop:hover { background: var(--hover); color: var(--ink); }
 
@@ -902,3 +924,14 @@
 .metaCopy { display: inline-flex; opacity: 0; transition: opacity 0.15s ease; margin-left: -4px; }
 .metaCopy :global(.icon-tool) { width: 24px; height: 18px; }
 .aiMessage:hover .metaCopy, .aiMessage:focus-within .metaCopy { opacity: 1; }
+
+/* The answer forming while it is written: its own type, with a soft caret after the last word. */
+.brDraft { margin-top: 2px; }
+.brDraft > :last-child::after { content: ""; display: inline-block; width: 7px; height: 1em; margin-left: 2px; vertical-align: -0.15em; border-radius: 2px; background: var(--muted); animation: lt-caret 1s steps(2, start) infinite; }
+@keyframes lt-caret { to { visibility: hidden; } }
+
+/* Search here or in every chat: two quiet tabs over the box. */
+.searchWhere { display: flex; gap: 4px; margin-bottom: 8px; }
+.searchWhere button { font: inherit; font-size: 12.5px; color: var(--muted); background: none; border: 0; padding: 3px 9px; border-radius: 7px; cursor: pointer; }
+.searchWhere button:hover { color: var(--ink); }
+.searchWhere button.searchOn { color: var(--ink); background: var(--chip); }

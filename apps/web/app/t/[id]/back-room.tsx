@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AiLogo } from "@/components/ai-logo";
 import { Chevron } from "@/components/icons";
 import { WorkingMark } from "@/components/mark";
-import { isOnline, type Chat, type Connection, type Job, type Member, type Message } from "./types";
+import { Prose } from "@/lib/inline";
+import { isOnline, type Chat, type Connection, type Job, type Member, type Message, type Step, type StepDetail, type Todo } from "./types";
 import styles from "./room.module.css";
 
 const byTime = <T extends { created_at: string }>(a: T, b: T) => a.created_at.localeCompare(b.created_at);
@@ -12,6 +13,9 @@ const byTime = <T extends { created_at: string }>(a: T, b: T) => a.created_at.lo
 // description ("Wait for the push to finish"), reads as written.
 const CHIPPED = new Set(["reading", "editing", "searching", "running", "writing"]);
 const SHOWN = 4;
+// How much of each answer was already seen forming, by job: the answer, once it lands, carries on from there rather
+// than flowing in again from its first word.
+export const drafted = new Map<string, number>();
 
 // How long something has been going, in words: 47 min, 3 h 12 min.
 export const elapsed = (mins: number) => (mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)} h${mins % 60 ? ` ${mins % 60} min` : ""}`);
@@ -19,15 +23,46 @@ export const elapsed = (mins: number) => (mins < 60 ? `${mins} min` : `${Math.fl
 // A step as its heartbeat says it ("editing src/app.tsx"), said as Claude says its own: "Editing" while it is on it,
 // "Edited" once it is done, with the file in a chip.
 const PAST: Record<string, string> = { reading: "Read", editing: "Edited", searching: "Searched", running: "Ran", writing: "Wrote", looking: "Looked at", opening: "Opened", checking: "Checked", fetching: "Fetched", watching: "Watched", making: "Made", thinking: "Thought" };
-export function StepLine({ note, done = false }: { note: string; done?: boolean }) {
+export function StepLine({ note, done = false, detail }: { note: string; done?: boolean; detail?: StepDetail }) {
   const [verb, ...rest] = note.split(" ");
   const on = rest.join(" ");
   const lower = verb.toLowerCase();
   const word = done ? PAST[lower] ?? verb[0].toUpperCase() + verb.slice(1) : verb[0].toUpperCase() + verb.slice(1);
+  const label = CHIPPED.has(lower) && on ? <>{word} <code>{on}</code></> : done ? note[0].toUpperCase() + note.slice(1) : <>{word} {on}</>;
+  // A step that showed something opens, as Claude Code opens its own: the output, or the lines the edit changed.
+  if (!detail) return <div className={styles.stepLine} data-testid="step">{label}</div>;
   return (
-    <div className={styles.stepLine} data-testid="step">
-      {CHIPPED.has(lower) && on ? <>{word} <code>{on}</code></> : done ? note[0].toUpperCase() + note.slice(1) : <>{word} {on}</>}
-    </div>
+    <details className={styles.stepOpen} data-testid="step">
+      <summary className={styles.stepLine}>{label}{detail.kind === "diff" && <DiffCount lines={detail.lines} />}<Chevron size={11} /></summary>
+      {detail.kind === "output"
+        ? <pre className={styles.stepOut} data-testid="step-output">{detail.text}</pre>
+        : (
+          <div className={styles.stepDiff} data-testid="step-diff">
+            {detail.lines.map((l, i) => <div key={i} className={l.t === "-" ? styles.diffOut : l.t === "+" ? styles.diffIn : styles.diffSame}><span aria-hidden>{l.t}</span>{l.s || " "}</div>)}
+            {detail.more > 0 && <div className={styles.diffSame}>{detail.more} more {detail.more === 1 ? "line" : "lines"}</div>}
+          </div>
+        )}
+    </details>
+  );
+}
+function DiffCount({ lines }: { lines: { t: string }[] }) {
+  const added = lines.filter((l) => l.t === "+").length;
+  const gone = lines.filter((l) => l.t === "-").length;
+  return <span className={styles.diffCount}>{added > 0 && <i className={styles.diffIn}>+{added}</i>}{gone > 0 && <i className={styles.diffOut}>-{gone}</i>}</span>;
+}
+
+// Its own to-do list while it works, as Claude Code shows it: done ones ticked and struck, the one it is on in its
+// "doing" words, the rest waiting.
+export function TodoList({ todos }: { todos: Todo[] }) {
+  if (!todos.length) return null;
+  return (
+    <ul className={styles.todos} data-testid="todos">
+      {todos.map((t, i) => (
+        <li key={i} data-status={t.status} className={t.status === "completed" ? styles.todoDone : t.status === "in_progress" ? styles.todoNow : undefined}>
+          <span className={styles.todoBox} aria-hidden>{t.status === "completed" ? "✓" : ""}</span>{t.status === "in_progress" ? t.active : t.content}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -130,8 +165,13 @@ export function BackRoom({ entries: backRoom, byId, connections, aiWord, onStop:
               </div>
               {/* The steps it has taken so far, one press away, as Claude folds its own. */}
               {!done && j.status === "running" && (j.steps?.length ?? 0) > 1 && <StepsSoFar steps={j.steps!.slice(0, -1)} />}
+              {!done && j.status === "running" && (j.todos?.length ?? 0) > 0 && <TodoList todos={j.todos!} />}
               {done ? (said && <div className={styles.brText}>{said}</div>)
                 : j.status === "failed" ? <div className={`${styles.brText} ${styles.workingFailed}`}>Couldn&apos;t finish: {j.error ?? "it gave up"}</div>
+                : j.status === "running" && j.draft ? (
+                  // The answer as it is being written, in the answer's own type, as Claude's own answers form.
+                  <div className={`${styles.aiText} ${styles.brDraft}`} data-testid="draft" ref={() => { drafted.set(j.id, j.draft!.length); }}><Prose text={j.draft} /></div>
+                )
                 : j.status === "running" ? (
                   <>
                     {/* Everything it has written between steps, as in Claude Code: the latest few, the rest a press away. */}
@@ -155,11 +195,11 @@ export function BackRoom({ entries: backRoom, byId, connections, aiWord, onStop:
 }
 
 // The steps already taken on a request that is still under way, folded: "4 steps" opens them.
-function StepsSoFar({ steps }: { steps: { at: string; text: string }[] }) {
+function StepsSoFar({ steps }: { steps: Step[] }) {
   return (
     <details className={styles.brSteps} data-testid="steps-so-far">
       <summary>{steps.length} {steps.length === 1 ? "step" : "steps"}<Chevron size={12} /></summary>
-      <div className={styles.stepList}>{steps.map((st, i) => <StepLine key={i} note={st.text} done />)}</div>
+      <div className={styles.stepList}>{steps.map((st, i) => <StepLine key={i} note={st.text} detail={st.detail} done />)}</div>
     </details>
   );
 }

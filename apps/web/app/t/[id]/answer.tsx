@@ -7,23 +7,24 @@ import { Inline, Prose } from "@/lib/inline";
 import { Time } from "@/components/time";
 import { AI_NAME, AiLogo } from "@/components/ai-logo";
 import { kindOfModel } from "./table-view";
-import type { Member, Message, Page } from "./types";
+import type { Member, Message, Page, Step, Todo } from "./types";
 import { PageCard } from "./page-window";
 import { fileLink, githubBase, landedBranch, onlyLocal } from "@/lib/file-links.mjs";
 import type { browserClient } from "@/lib/supabase/browser";
 import { useEffect, useState } from "react";
-import { StepLine } from "./back-room";
+import { drafted, StepLine, TodoList } from "./back-room";
 import type { Task } from "./types";
 import styles from "./room.module.css";
 
-type Step = { at: string; text: string };
 
 // An answer that arrives while the chat is open flows in, a few words at a time, as Claude's own answers do; one read
 // from before is simply there. The words come out by whole words, and never stop inside a code box, which would show
 // half a box.
-function useFlowing(text: string, on: boolean) {
+function useFlowing(text: string, on: boolean, from = 0) {
   const words = text.split(/(?<=\s)/);
-  const [n, setN] = useState(on ? 0 : words.length);
+  // Seen forming already: it goes on from the words that were shown.
+  const start = from ? words.reduce((acc, w) => (acc.chars + w.length <= from ? { n: acc.n + 1, chars: acc.chars + w.length } : acc), { n: 0, chars: 0 }).n : 0;
+  const [n, setN] = useState(on ? start : words.length);
   useEffect(() => {
     if (!on) return;
     const total = words.length;
@@ -31,7 +32,7 @@ function useFlowing(text: string, on: boolean) {
     // a long answer comes in bigger steps.
     const per = Math.max(1, Math.ceil(total / 90));
     const each = Math.min(2000 / Math.max(1, total / per), (1000 / 45) * per);
-    let shown = 0;
+    let shown = start;
     const t = setInterval(() => { shown = Math.min(total, shown + per); setN(shown); if (shown >= total) clearInterval(t); }, each);
     return () => clearInterval(t);
   // Only when it first arrives.
@@ -47,26 +48,28 @@ function useFlowing(text: string, on: boolean) {
 
 // An answer from the table: one AI's, or one combined from several. Every answer speaks as the table; whose AI wrote
 // it, what it read and the back-room views are behind the one line over it.
-export function Answer({ m, members, views, again, follows = false, pages = [], onOpenPage, files = null, repo = null, onRun, fresh = false, task, onKeep, supabase }: {
+export function Answer({ m, members, views, again, follows = false, pages = [], onOpenPage, files = null, repo = null, onRun, fresh = false, task, onKeep, onApprove, supabase }: {
   m: Message; members: Map<string, Member>; views: Message[]; again?: boolean; follows?: boolean; pages?: Page[]; onOpenPage?: (id: string) => void;
   files?: React.ReactNode; repo?: string | null; onRun?: (line: string) => void;
   // Arrived while the chat is open: its words flow in.
   fresh?: boolean;
   // The piece of work this answer finished, for its branch and Keep it.
   task?: Task; onKeep?: (taskId: string) => void;
+  // A plan its asker can approve: their AI then does it.
+  onApprove?: (id: string) => void;
   supabase?: ReturnType<typeof browserClient>;
 }) {
-  const shownText = useFlowing(m.body, fresh && m.kind !== "intro");
+  const shownText = useFlowing(m.body, fresh && m.kind !== "intro", m.meta?.job ? drafted.get(m.meta.job) ?? 0 : 0);
   // Its steps, read when the line over the answer is opened: every AI's on the request, in order.
-  const [steps, setSteps] = useState<{ who: string; steps: Step[] }[] | null>(null);
+  const [steps, setSteps] = useState<{ who: string; steps: Step[]; todos: Todo[] }[] | null>(null);
   async function readSteps() {
     if (steps || !supabase || (!m.meta?.job && !m.meta?.round)) return;
-    const q = supabase.from("jobs").select("member_id, kind, steps, created_at");
+    const q = supabase.from("jobs").select("member_id, kind, steps, todos, created_at");
     const { data, error } = await (m.meta?.round ? q.eq("round", m.meta.round) : q.eq("id", m.meta!.job!)).order("created_at");
     if (error) { console.warn("[steps] could not be read:", error.code); return; }
-    setSteps(((data ?? []) as { member_id: string; kind: string; steps: Step[] | null }[])
-      .filter((j) => (j.steps ?? []).length > 0)
-      .map((j) => ({ who: `${members.get(j.member_id)?.display_name ?? "Someone"}'s ${AI_NAME[kindOfModel(m.meta?.model)]}`, steps: j.steps ?? [] })));
+    setSteps(((data ?? []) as { member_id: string; kind: string; steps: Step[] | null; todos: Todo[] | null }[])
+      .filter((j) => (j.steps ?? []).length > 0 || (j.todos ?? []).length > 0)
+      .map((j) => ({ who: `${members.get(j.member_id)?.display_name ?? "Someone"}'s ${AI_NAME[kindOfModel(m.meta?.model)]}`, steps: j.steps ?? [], todos: j.todos ?? [] })));
   }
   const who = members.get(m.member_id);
   const name = who?.display_name ?? "Someone";
@@ -127,7 +130,8 @@ export function Answer({ m, members, views, again, follows = false, pages = [], 
                   {steps.map((x, i) => (
                     <div key={i} className={styles.stepGroup}>
                       {steps.length > 1 && <div className={styles.stepWho}>{x.who}</div>}
-                      {x.steps.map((st, k) => <StepLine key={k} note={st.text} done />)}
+                      {x.todos.length > 0 && <TodoList todos={x.todos} />}
+                      {x.steps.map((st, k) => <StepLine key={k} note={st.text} detail={st.detail} done />)}
                     </div>
                   ))}
                 </div>
@@ -164,12 +168,30 @@ export function Answer({ m, members, views, again, follows = false, pages = [], 
         <div className={`${styles.messageText} ${styles.aiText}`}><Prose text={shownText} link={repo ? fileLink(repo, m.meta?.read, m.meta?.sources) : undefined} onRun={onRun} /></div>
         {/* What the work changed, kept in sight under the answer as Claude shows its changed files, with Keep it. */}
         {task && changed && shownText === m.body && <WorkCard task={task} read={read} repo={repo} onKeep={onKeep} />}
+        {/* A plan, as Claude Code offers its own: approve it and it is done, or say what to change instead. */}
+        {onApprove && shownText === m.body && <ApprovePlan onApprove={() => onApprove(m.id)} />}
         {/* Files and pictures its AI put on the answer, shown like anything attached in the chat. */}
         {files}
         {pages.map((p) => <PageCard key={p.id} page={p} onOpen={() => onOpenPage?.(p.id)} />)}
         {/* Copy and the time, there when you point at the answer. They sit in the gap under it and keep no room of their own. */}
         {follows && <div className={styles.aiFoot}><CopyButton text={m.body} /></div>}
       </div>
+    </div>
+  );
+}
+
+function ApprovePlan({ onApprove }: { onApprove: () => void }) {
+  const [sent, setSent] = useState(false);
+  return (
+    <div className={styles.workCard} data-testid="plan-card">
+      <div className={styles.workHead}>
+        <span className={styles.workTitle}>Ready to do this?</span>
+        <span className={styles.workKeep}>
+          {sent ? <span className={styles.workKeeping}>Starting</span>
+            : <button type="button" className={styles.workKeepIt} data-testid="approve-plan" onClick={() => { setSent(true); onApprove(); }}>Approve and start</button>}
+        </span>
+      </div>
+      <div className={styles.workWhere}>Or say what to change and it plans again.</div>
     </div>
   );
 }
