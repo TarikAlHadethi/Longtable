@@ -67,6 +67,7 @@ try {
   await page.click("[data-testid=steps-so-far] summary");
   const test = page.locator("[data-testid=step]", { hasText: "npm test" });
   await test.locator("summary").click();
+  await page.waitForFunction(() => /3 passed/.test(document.querySelector("[data-testid=step-output]")?.innerText || ""), null, { timeout: 5000 }).catch(() => {});
   check("a command's step opens to its output", /3 passed/.test(await test.locator("[data-testid=step-output]").innerText()), await test.innerText());
   const edit = page.locator("[data-testid=step]", { hasText: "StaffPicker.tsx" });
   check("an edit's step says how many lines came and went", /\+1\s*-1/.test(await edit.locator("summary").innerText()), await edit.locator("summary").innerText());
@@ -110,6 +111,13 @@ try {
   const approve = page.locator("[data-testid=approve-plan]");
   check("its asker gets Approve and start under it", await approve.waitFor({ timeout: 15000 }).then(() => true).catch(() => false));
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT.replace(".png", "-plan.png") });
+  check("beside it, Deny", (await page.locator("[data-testid=deny-plan]").count()) === 1);
+  await page.click("[data-testid=deny-plan]");
+  check("Deny hides the card and puts the cursor in the box", (await page.locator("[data-testid=plan-card]").count()) === 0
+    && await page.evaluate(() => document.activeElement?.getAttribute("aria-label") === "Message the table"));
+  await page.evaluate(() => { for (const k of Object.keys(sessionStorage)) if (k.startsWith("lt-plan-denied-")) sessionStorage.removeItem(k); });
+  await page.reload();
+  await approve.waitFor({ timeout: 15000 });
   await approve.click();
   await page.waitForFunction(() => [...document.querySelectorAll("[data-mid]")].some((e) => /Go ahead with the plan\./.test(e.textContent || "")), null, { timeout: 15000 }).catch(() => {});
   check("approving says go ahead in the chat as them", Number(sql(`select count(*) from public.messages where chat_id = '${general}' and member_id = '${maya}' and not by_ai and body = 'Go ahead with the plan.'`)) === 1);

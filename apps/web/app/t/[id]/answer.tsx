@@ -169,7 +169,7 @@ export function Answer({ m, members, views, again, follows = false, pages = [], 
         {/* What the work changed, kept in sight under the answer as Claude shows its changed files, with Keep it. */}
         {task && changed && shownText === m.body && <WorkCard task={task} read={read} repo={repo} onKeep={onKeep} />}
         {/* A plan, as Claude Code offers its own: approve it and it is done, or say what to change instead. */}
-        {onApprove && shownText === m.body && <ApprovePlan onApprove={() => onApprove(m.id)} />}
+        {onApprove && shownText === m.body && <ApprovePlan id={m.id} onApprove={() => onApprove(m.id)} />}
         {/* Files and pictures its AI put on the answer, shown like anything attached in the chat. */}
         {files}
         {pages.map((p) => <PageCard key={p.id} page={p} onOpen={() => onOpenPage?.(p.id)} />)}
@@ -180,18 +180,24 @@ export function Answer({ m, members, views, again, follows = false, pages = [], 
   );
 }
 
-function ApprovePlan({ onApprove }: { onApprove: () => void }) {
-  const [sent, setSent] = useState(false);
+// Deny keeps it in plan mode: the card goes, and the box is ready for what to change (it plans again from that).
+function ApprovePlan({ id, onApprove }: { id: string; onApprove: () => void }) {
+  const key = `lt-plan-denied-${id}`;
+  const [state, setState] = useState<"ask" | "sent" | "denied">(() => (typeof window !== "undefined" && sessionStorage.getItem(key) ? "denied" : "ask"));
+  if (state === "denied") return null;
   return (
-    <div className={styles.workCard} data-testid="plan-card">
-      <div className={styles.workHead}>
-        <span className={styles.workTitle}>Ready to do this?</span>
-        <span className={styles.workKeep}>
-          {sent ? <span className={styles.workKeeping}>Starting</span>
-            : <button type="button" className={styles.workKeepIt} data-testid="approve-plan" onClick={() => { setSent(true); onApprove(); }}>Approve and start</button>}
-        </span>
-      </div>
-      <div className={styles.workWhere}>Or say what to change and it plans again.</div>
+    <div className={`${styles.workCard} ${styles.planCard}`} data-testid="plan-card">
+      <span className={styles.workTitle}>Ready to do this?</span>
+      <span className={styles.planActions}>
+        {state === "sent" ? <span className={styles.workKeeping}>Starting</span> : <>
+          <button type="button" className={styles.workKeepIt} data-testid="deny-plan" onClick={() => {
+            sessionStorage.setItem(key, "1");
+            setState("denied");
+            document.querySelector<HTMLTextAreaElement>("textarea[aria-label='Message the table']")?.focus();
+          }}>Deny</button>
+          <button type="button" className={`${styles.workKeepIt} ${styles.planApprove}`} data-testid="approve-plan" onClick={() => { setState("sent"); onApprove(); }}>Approve</button>
+        </>}
+      </span>
     </div>
   );
 }

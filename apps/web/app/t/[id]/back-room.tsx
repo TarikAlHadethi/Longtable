@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AiLogo } from "@/components/ai-logo";
-import { Chevron } from "@/components/icons";
+import { Check, Chevron } from "@/components/icons";
 import { WorkingMark } from "@/components/mark";
 import { Prose } from "@/lib/inline";
 import { isOnline, type Chat, type Connection, type Job, type Member, type Message, type Step, type StepDetail, type Todo } from "./types";
@@ -59,7 +59,7 @@ export function TodoList({ todos }: { todos: Todo[] }) {
     <ul className={styles.todos} data-testid="todos">
       {todos.map((t, i) => (
         <li key={i} data-status={t.status} className={t.status === "completed" ? styles.todoDone : t.status === "in_progress" ? styles.todoNow : undefined}>
-          <span className={styles.todoBox} aria-hidden>{t.status === "completed" ? "✓" : ""}</span>{t.status === "in_progress" ? t.active : t.content}
+          <span className={styles.todoBox} aria-hidden>{t.status === "completed" && <Check size={10} />}</span><span className={styles.todoWords}>{t.status === "in_progress" ? t.active : t.content}</span>
         </li>
       ))}
     </ul>
