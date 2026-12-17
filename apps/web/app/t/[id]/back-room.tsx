@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AiLogo } from "@/components/ai-logo";
-import { Check, Chevron } from "@/components/icons";
+import { Chevron } from "@/components/icons";
 import { WorkingMark } from "@/components/mark";
 import { Prose } from "@/lib/inline";
 import { isOnline, type Chat, type Connection, type Job, type Member, type Message, type Step, type StepDetail, type Todo } from "./types";
@@ -51,6 +51,41 @@ function DiffCount({ lines }: { lines: { t: string }[] }) {
   return <span className={styles.diffCount}>{added > 0 && <i className={styles.diffIn}>+{added}</i>}{gone > 0 && <i className={styles.diffOut}>-{gone}</i>}</span>;
 }
 
+// The answer as it is written, revealed letter by letter at a steady pace: what has arrived comes in chunks, and
+// the page catches up smoothly in about the time the next chunk takes, never faster than reading and never jumping.
+// A bold or code span cut open is closed for the moment, so no stray marks show.
+function DraftText({ id, text }: { id: string; text: string }) {
+  const [shown, setShown] = useState(() => drafted.get(id) ?? 0);
+  const target = useRef(text);
+  target.current = text;
+  useEffect(() => {
+    let raf = 0;
+    let last = performance.now();
+    let at = shown;
+    const step = (now: number) => {
+      const dt = Math.min(64, now - last);
+      last = now;
+      const left = target.current.length - at;
+      if (left > 0) {
+        // Catch up over about 0.7 s, never slower than 40 letters a second.
+        at = Math.min(target.current.length, at + Math.max(40, left / 0.7) * dt / 1000);
+        const whole = Math.floor(at);
+        drafted.set(id, whole);
+        setShown(whole);
+      }
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  // Runs once; the text is read through the ref.
+  }, [id]);
+  let cut = text.slice(0, shown);
+  if ((cut.match(/```/g)?.length ?? 0) % 2 === 1) cut = cut.slice(0, cut.lastIndexOf("```"));
+  if ((cut.match(/\*\*/g)?.length ?? 0) % 2 === 1) cut += "**";
+  if (((cut.replace(/```/g, "").match(/`/g)?.length) ?? 0) % 2 === 1) cut += "`";
+  return <div className={`${styles.aiText} ${styles.brDraft}`} data-testid="draft"><Prose text={cut} /></div>;
+}
+
 // Its own to-do list while it works, as Claude Code shows it: done ones ticked and struck, the one it is on in its
 // "doing" words, the rest waiting.
 export function TodoList({ todos }: { todos: Todo[] }) {
@@ -59,7 +94,7 @@ export function TodoList({ todos }: { todos: Todo[] }) {
     <ul className={styles.todos} data-testid="todos">
       {todos.map((t, i) => (
         <li key={i} data-status={t.status} className={t.status === "completed" ? styles.todoDone : t.status === "in_progress" ? styles.todoNow : undefined}>
-          <span className={styles.todoBox} aria-hidden>{t.status === "completed" && <Check size={10} />}</span><span className={styles.todoWords}>{t.status === "in_progress" ? t.active : t.content}</span>
+          <span className={styles.todoBox} aria-hidden /><span className={styles.todoWords}>{t.status === "in_progress" ? t.active : t.content}</span>
         </li>
       ))}
     </ul>
@@ -170,7 +205,7 @@ export function BackRoom({ entries: backRoom, byId, connections, aiWord, onStop:
                 : j.status === "failed" ? <div className={`${styles.brText} ${styles.workingFailed}`}>Couldn&apos;t finish: {j.error ?? "it gave up"}</div>
                 : j.status === "running" && j.draft ? (
                   // The answer as it is being written, in the answer's own type, as Claude's own answers form.
-                  <div className={`${styles.aiText} ${styles.brDraft}`} data-testid="draft" ref={() => { drafted.set(j.id, j.draft!.length); }}><Prose text={j.draft} /></div>
+                  <DraftText id={j.id} text={j.draft} />
                 )
                 : j.status === "running" ? (
                   <>

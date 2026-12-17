@@ -62,6 +62,8 @@ try {
   await page.waitForSelector("[data-testid=todos]", { timeout: 20000 });
   const items = await page.locator("[data-testid=todos] li").allTextContents();
   check("the back room shows the list: done, the one it is on in its doing words, and what is next", items.length === 3 && /Measure the page/.test(items[0]) && /Caching the staff list/.test(items[1]) && /Run the tests/.test(items[2]), items);
+  const ticks = await page.locator("[data-testid=todos] li[data-status=completed] span").first().evaluate((e) => { const c = getComputedStyle(e); return { w: e.getBoundingClientRect().width, h: e.getBoundingClientRect().height, pos: c.backgroundPosition, img: c.backgroundImage.includes("svg") }; });
+  check("a done tick is one centred picture in a square box", ticks.img && Math.abs(ticks.w - ticks.h) < 0.5 && /50% 50%/.test(ticks.pos), ticks);
   check("done ones ticked", (await page.locator("[data-testid=todos] li[data-status=completed]").count()) === 1);
 
   await page.click("[data-testid=steps-so-far] summary");
@@ -83,6 +85,20 @@ try {
   await anon("runner_draft", { token: device, job: look, words: "The page waits on the staff list. **Caching it** cuts the" });
   const forming = page.locator("[data-testid=draft]");
   await forming.waitFor({ timeout: 15000 });
+  // It is revealed letter by letter, in many small steps, never a chunk at once.
+  const lengths = await page.evaluate(() => new Promise((done) => {
+    const seen = [];
+    const t0 = performance.now();
+    const look = () => {
+      seen.push((document.querySelector("[data-testid=draft]")?.textContent || "").length);
+      if (performance.now() - t0 < 1500) requestAnimationFrame(look); else done(seen);
+    };
+    look();
+  }));
+  const distinct = new Set(lengths).size;
+  const jumps = lengths.slice(1).map((n, i) => n - lengths[i]);
+  check("it is revealed in small steps, letter by letter", distinct >= 15 && Math.max(...jumps) <= 6, { distinct, biggest: Math.max(...jumps) });
+  await page.waitForFunction(() => /Caching it/.test(document.querySelector("[data-testid=draft]")?.textContent || ""), null, { timeout: 5000 }).catch(() => {});
   check("the answer shows forming as it is written", /Caching it/.test(await forming.innerText()) && (await forming.locator("strong, b").count()) === 1, await forming.innerText());
   await anon("runner_draft", { token: device, job: look, words: "The page waits on the staff list. **Caching it** cuts the wait to a third." });
   await page.waitForFunction(() => /a third/.test(document.querySelector("[data-testid=draft]")?.textContent || ""), null, { timeout: 15000 }).catch(() => {});
