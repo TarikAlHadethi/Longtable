@@ -39,6 +39,7 @@ import {
 } from "./types";
 import { ApprovalCards } from "./approvals";
 import { RewindWindow } from "./rewind-window";
+import { ScheduleWindow } from "./schedule-window";
 import { ReconnectWindow } from "./reconnect-window";
 import { ModePick } from "./mode-pick";
 import { usePages } from "./use-pages";
@@ -460,6 +461,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
     .filter((x) => x.chat_id === m.chat_id && x.created_at >= m.created_at && x.by_ai && x.member_id === me.id && x.meta?.job && /^changed \d+ files? in /.test(x.meta?.read ?? ""))
     .map((x) => x.meta!.job as string), [messages, me.id]);
   const [rewindAsk, setRewindAsk] = useState<Message | null>(null);
+  const [scheduling, setScheduling] = useState<string | null>(null);
   const rewind = useCallback(async (m: Message, undo = false) => {
     let said = "";
     if (undo && local) {
@@ -1181,6 +1183,10 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
       if (e.where === "ai") setAiOf(me.id);
       else if (e.where === "usage") window.location.assign(`/t/${table.id}/usage`);
       else if (e.where === "profile") openPerson(me.id, true);
+      else if (e.where === "schedule") {
+        if (!chat || chat.answers === "off") setNotice("No AI hears this chat, so nothing can be scheduled here.");
+        else setScheduling(args);
+      }
       else if (e.where === "new-chat") { setNewName(args.slice(0, 60)); setSetupFor("new"); }
       else if (e.where === "rename-chat") {
         if (!chat || chat.is_general) setNotice("General keeps its name. Open another chat to rename it.");
@@ -1746,6 +1752,10 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
         );
       })()}
       {failed && <div className={styles.toast} role="alert" data-testid="did-not-take">{failed}</div>}
+      {scheduling !== null && chat && (
+        <ScheduleWindow supabase={supabase} table={table.id} chat={chat.id} chatName={chat.name} said={scheduling}
+          onClose={() => setScheduling(null)} onNotice={setNotice} />
+      )}
       {rewindAsk && (
         <RewindWindow m={rewindAsk} chat={chat?.name ?? "this chat"} undoable={!!local && changedAfter(rewindAsk).length > 0}
           onRewind={rewind} onClose={() => setRewindAsk(null)} />

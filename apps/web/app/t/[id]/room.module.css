@@ -547,6 +547,21 @@
 .say:hover .sayTools { pointer-events: auto; }
 .sayTools :global(.icon-tool) { width: 24px; height: 18px; }
 .edited { margin-right: 4px; }
+/* A scheduled request: a small quiet line over its bubble. */
+.scheduledTag { display: inline-flex; align-items: center; gap: 4px; align-self: inherit; font-size: 12px; color: var(--muted); margin: 0 4px 3px; }
+.sayMine .scheduledTag { align-self: flex-end; }
+/* The schedule window: what, when, then one's own list. */
+.scheduleWindow { width: min(560px, calc(100vw - 32px)); }
+.scheduleWindow textarea { width: 100%; resize: vertical; }
+.scheduleWhen { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.scheduleWhen > .field, .scheduleWhen input { width: auto; }
+.scheduleMinute { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 14px; }
+.scheduleMinute input { width: 72px; }
+.scheduleList { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.scheduleRow { display: flex; align-items: center; gap: 8px; }
+.scheduleRow[data-paused] .scheduleWords { color: var(--muted); }
+.scheduleText { flex: 1; min-width: 0; }
+.scheduleWords { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The message a rewind goes back before, quoted in its window. */
 .rewindQuote { margin: 14px 0 12px; padding: 10px 14px; border-radius: 12px; background: var(--bubble); color: var(--ink); white-space: pre-wrap; max-height: 160px; overflow: auto; }
 /* Changing one's own message in place: the box where the bubble was, Save and Cancel under it. */

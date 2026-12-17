@@ -2,7 +2,7 @@
 
 import { memo, useState } from "react";
 import { CopyButton } from "@/components/copy-button";
-import { Pencil, Rewind, Trash } from "@/components/icons";
+import { Clock as ClockIcon, Pencil, Rewind, Trash } from "@/components/icons";
 import { Face } from "@/components/face";
 import { Time } from "@/components/time";
 import { Said, type OpenFile } from "@/lib/inline";
@@ -67,6 +67,8 @@ export const MessageRow = memo(function MessageRow({ m, who, mine, follows, held
       )}
       <div className={styles.sayCol}>
         {!mine && !follows && <div className={styles.sayName} style={{ color: who?.name_color || undefined }}>{name} <span className={styles.metaWhen}><Time iso={m.created_at} /></span></div>}
+        {/* A request asked at the time its person scheduled, said so; and when their computer was off then, that it ran late. */}
+        {m.meta?.scheduled && <div className={styles.scheduledTag} data-testid="scheduled"><ClockIcon size={12} />Scheduled{m.meta.late ? ", ran late" : ""}</div>}
         {/* Only your own words wear your colour; everyone else's sit on the same quiet grey, their colour in their picture. */}
         {editing !== null ? (
           // Changing the words in place, as in Claude: Enter keeps them, Escape leaves them as they were.

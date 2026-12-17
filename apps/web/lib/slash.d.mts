@@ -1,7 +1,7 @@
 // Types for slash.mjs, which stays plain JavaScript so its check runs with no build.
 export type SlashAct =
   | { act: "run" }
-  | { act: "open"; where: "ai" | "usage" | "new-chat" | "rename-chat" | "profile" }
+  | { act: "open"; where: "ai" | "usage" | "new-chat" | "rename-chat" | "profile" | "schedule" }
   | { act: "effort" }
   | { act: "fast" }
   | { act: "say"; words: string };

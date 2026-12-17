@@ -29,6 +29,9 @@ export type Message = {
     // When its writer last changed its words.
     edited?: string;
     thought?: boolean;
+    scheduled?: string;
+    late?: boolean;
+    repeat?: string;
     read?: string;
     model?: string;
     hidden?: boolean;

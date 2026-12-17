@@ -170,6 +170,52 @@ CREATE FUNCTION public.add_request_event(req uuid, words text) RETURNS void
 $$;
 
 --
+-- Name: add_schedule(uuid, text, text, timestamp with time zone, text, integer, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.add_schedule(c uuid, words text, rep text, at timestamp with time zone DEFAULT NULL::timestamp with time zone, at_time text DEFAULT NULL::text, weekday integer DEFAULT NULL::integer, tz text DEFAULT 'UTC'::text) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  t uuid;
+  me uuid;
+  w text := btrim(coalesce(words, ''));
+  zone text := coalesce(nullif(btrim(tz), ''), 'UTC');
+  hm time;
+  first timestamptz;
+  new_id uuid;
+begin
+  select ch.table_id into t from public.chats ch where ch.id = c;
+  if t is null or not public.can_see_chat(c) or not (select ch.set_up from public.chats ch where ch.id = c) then
+    raise exception 'only the team can schedule in a chat they are in';
+  end if;
+  if (select ch.answers from public.chats ch where ch.id = c) = 'off' then raise exception 'no AI hears this chat'; end if;
+  me := public.my_member_id(t);
+  if (select role from public.members where id = me) not in ('owner', 'developer') then raise exception 'only the team can schedule'; end if;
+  if w = '' then raise exception 'say what to do'; end if;
+  if char_length(w) > 2000 then raise exception 'keep it to 2,000 characters'; end if;
+  if rep not in ('once', 'hourly', 'daily', 'weekdays', 'weekly') then raise exception 'pick when it runs'; end if;
+  if not exists (select 1 from pg_catalog.pg_timezone_names where name = zone) then zone := 'UTC'; end if;
+  if (select count(*) from public.schedules s where s.member_id = me) >= 20 then raise exception 'twenty scheduled requests is the most at a table'; end if;
+  if rep = 'once' then
+    if at is null or at < now() - interval '1 minute' then raise exception 'pick a time that has not passed'; end if;
+    if at > now() + interval '1 year' then raise exception 'pick a time within a year'; end if;
+    first := at;
+  else
+    begin hm := coalesce(at_time, '09:00')::time; exception when others then raise exception 'pick a time of day'; end;
+    if rep = 'weekly' and (weekday is null or weekday not between 0 and 6) then raise exception 'pick a day of the week'; end if;
+    first := public.next_run(rep, hm, weekday, zone, now());
+  end if;
+  insert into public.schedules (table_id, chat_id, member_id, words, repeat, at_time, weekday, tz, next_at)
+    values (t, c, me, w, rep, case when rep = 'once' then null else hm end, case when rep = 'weekly' then weekday end, zone, first)
+    returning schedules.id into new_id;
+  perform public.log_activity(t, me, 'schedule.added', c, jsonb_build_object('repeat', rep));
+  return new_id;
+end;
+$$;
+
+--
 -- Name: add_test_client(uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2241,6 +2287,23 @@ end;
 $$;
 
 --
+-- Name: delete_schedule(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.delete_schedule(s uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  row_ public.schedules;
+begin
+  select * into row_ from public.schedules where id = s for update;
+  if row_.id is null or row_.member_id is distinct from public.my_member_id(row_.table_id) then raise exception 'not yours'; end if;
+  delete from public.schedules where id = s;
+end;
+$$;
+
+--
 -- Name: delete_table(uuid, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2689,6 +2752,52 @@ CREATE FUNCTION public.final_seat_now(t uuid) RETURNS uuid
    where cn.table_id = t and cn.revoked_at is null and cn.last_seen > now() - interval '60 seconds'
    order by (cn.member_id = coalesce(tb.final_seat, tb.main_owner)) desc, cn.created_at
    limit 1;
+$$;
+
+--
+-- Name: fire_schedules(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.fire_schedules() RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  s public.schedules;
+  q uuid;
+  fired int := 0;
+  late boolean;
+begin
+  for s in select * from public.schedules where not paused and next_at <= now() order by next_at limit 20 for update skip locked loop
+    -- Someone taken off the table, or a chat they can no longer see or that no AI hears: it goes.
+    if exists (select 1 from public.members m where m.id = s.member_id and m.removed_at is not null)
+       or not public.member_sees_chat(s.chat_id, s.member_id)
+       or (select ch.answers from public.chats ch where ch.id = s.chat_id) = 'off' then
+      delete from public.schedules where id = s.id;
+      continue;
+    end if;
+    -- Their own Claude is off: wait for it, as a request they sent would.
+    if not exists (select 1 from public.connections cn where cn.member_id = s.member_id and cn.revoked_at is null
+                    and cn.kind = 'claude' and cn.last_seen > now() - interval '90 seconds') then
+      continue;
+    end if;
+    late := now() - s.next_at > interval '2 minutes';
+    perform set_config('longtable.asked', '1', true);
+    insert into public.messages (table_id, chat_id, member_id, body, meta)
+      values (s.table_id, s.chat_id, s.member_id, s.words,
+              jsonb_build_object('scheduled', s.id, 'repeat', s.repeat, 'due', s.next_at) || case when late then jsonb_build_object('late', true) else '{}'::jsonb end)
+      returning id into q;
+    perform public.start_round(s.table_id, s.chat_id, q, s.member_id);
+    if s.repeat = 'once' then
+      delete from public.schedules where id = s.id;
+    else
+      update public.schedules set last_at = now(), runs = runs + 1,
+        next_at = public.next_run(s.repeat, s.at_time, s.weekday, s.tz, now()) where id = s.id;
+    end if;
+    fired := fired + 1;
+  end loop;
+  return fired;
+end;
 $$;
 
 --
@@ -3778,6 +3887,21 @@ CREATE FUNCTION public.my_member_id(t uuid) RETURNS uuid
 $$;
 
 --
+-- Name: my_schedules(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.my_schedules(t uuid) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'chat_id', s.chat_id, 'chat', ch.name, 'words', s.words,
+           'repeat', s.repeat, 'at_time', to_char(s.at_time, 'HH24:MI'), 'weekday', s.weekday, 'tz', s.tz,
+           'next_at', s.next_at, 'paused', s.paused, 'last_at', s.last_at, 'runs', s.runs) order by s.paused, s.next_at), '[]'::jsonb)
+    from public.schedules s join public.chats ch on ch.id = s.chat_id
+   where s.table_id = t and s.member_id = public.my_member_id(t) and public.can_see_chat(s.chat_id);
+$$;
+
+--
 -- Name: my_thinking(uuid[]); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -3859,6 +3983,40 @@ CREATE FUNCTION public.next_color(t uuid) RETURNS text
   select (array['oklch(0.62 0.09 30)', 'oklch(0.62 0.09 250)', 'oklch(0.62 0.09 310)',
                 'oklch(0.62 0.09 120)', 'oklch(0.62 0.09 70)', 'oklch(0.62 0.09 200)'])
          [1 + ((select count(*) from public.members m where m.table_id = t)::int % 6)];
+$$;
+
+--
+-- Name: next_run(text, time without time zone, integer, text, timestamp with time zone); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.next_run(rep text, at_time time without time zone, weekday integer, tz text, after timestamp with time zone) RETURNS timestamp with time zone
+    LANGUAGE plpgsql STABLE
+    SET search_path TO ''
+    AS $$
+declare
+  local timestamp := after at time zone tz;
+  d date := local::date;
+  cand timestamptz;
+  i int;
+begin
+  if rep = 'hourly' then
+    cand := (date_trunc('hour', local) + make_interval(mins => extract(minute from coalesce(at_time, '00:00'::time))::int)) at time zone tz;
+    if cand <= after then cand := cand + interval '1 hour'; end if;
+    return cand;
+  end if;
+  if rep in ('daily', 'weekdays', 'weekly') then
+    for i in 0..8 loop
+      cand := ((d + i) + at_time) at time zone tz;
+      if cand > after
+         and (rep = 'daily'
+              or (rep = 'weekdays' and extract(isodow from d + i) between 1 and 5)
+              or (rep = 'weekly' and extract(dow from d + i)::int = weekday)) then
+        return cand;
+      end if;
+    end loop;
+  end if;
+  return null;
+end;
 $$;
 
 --
@@ -6681,6 +6839,26 @@ end;
 $_$;
 
 --
+-- Name: set_schedule_paused(uuid, boolean); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.set_schedule_paused(s uuid, paused boolean) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  row_ public.schedules;
+begin
+  select * into row_ from public.schedules where id = s for update;
+  if row_.id is null or row_.member_id is distinct from public.my_member_id(row_.table_id) then raise exception 'not yours'; end if;
+  update public.schedules set paused = set_schedule_paused.paused,
+    -- Back on: the next time from now, never the times it missed while paused.
+    next_at = case when not set_schedule_paused.paused and row_.repeat <> 'once' then public.next_run(row_.repeat, row_.at_time, row_.weekday, row_.tz, now()) else row_.next_at end
+   where id = s;
+end;
+$$;
+
+--
 -- Name: set_table_locked(uuid, boolean); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -7353,6 +7531,7 @@ begin
   end if;
   if s % 5 = 0 then
     begin perform public.client_job_timeouts(); exception when others then raise warning 'tripwire: client_job_timeouts %', sqlerrm; end;
+    begin perform public.fire_schedules(); exception when others then raise warning 'tripwire: fire_schedules %', sqlerrm; end;
   end if;
   if s % 10 = 0 then
     begin perform public.close_sandbox(); exception when others then raise warning 'tripwire: close_sandbox %', sqlerrm; end;
@@ -8235,6 +8414,30 @@ CREATE TABLE public.sandboxes (
 );
 
 --
+-- Name: schedules; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.schedules (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    table_id uuid NOT NULL,
+    chat_id uuid NOT NULL,
+    member_id uuid NOT NULL,
+    words text NOT NULL,
+    repeat text NOT NULL,
+    at_time time without time zone,
+    weekday integer,
+    tz text DEFAULT 'UTC'::text NOT NULL,
+    next_at timestamp with time zone,
+    paused boolean DEFAULT false NOT NULL,
+    last_at timestamp with time zone,
+    runs integer DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT schedules_repeat_check CHECK ((repeat = ANY (ARRAY['once'::text, 'hourly'::text, 'daily'::text, 'weekdays'::text, 'weekly'::text]))),
+    CONSTRAINT schedules_weekday_check CHECK (((weekday >= 0) AND (weekday <= 6))),
+    CONSTRAINT schedules_words_check CHECK (((char_length(words) >= 1) AND (char_length(words) <= 2000)))
+);
+
+--
 -- Name: table_ai; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -8720,6 +8923,13 @@ ALTER TABLE ONLY public.sandboxes
     ADD CONSTRAINT sandboxes_pkey PRIMARY KEY (member_id);
 
 --
+-- Name: schedules schedules_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.schedules
+    ADD CONSTRAINT schedules_pkey PRIMARY KEY (id);
+
+--
 -- Name: table_ai table_ai_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -9032,6 +9242,18 @@ CREATE INDEX sandbox_changes_member_idx ON public.sandbox_changes USING btree (m
 --
 
 CREATE INDEX sandbox_changes_working_idx ON public.sandbox_changes USING btree (created_at) WHERE (status = 'working'::text);
+
+--
+-- Name: schedules_due_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX schedules_due_idx ON public.schedules USING btree (next_at) WHERE (NOT paused);
+
+--
+-- Name: schedules_member_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX schedules_member_idx ON public.schedules USING btree (member_id);
 
 --
 -- Name: tasks_table_idx; Type: INDEX; Schema: public; Owner: -
@@ -10099,6 +10321,27 @@ ALTER TABLE ONLY public.sandboxes
     ADD CONSTRAINT sandboxes_ticked_by_fkey FOREIGN KEY (ticked_by) REFERENCES public.members(id) ON DELETE SET NULL;
 
 --
+-- Name: schedules schedules_chat_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.schedules
+    ADD CONSTRAINT schedules_chat_id_fkey FOREIGN KEY (chat_id) REFERENCES public.chats(id) ON DELETE CASCADE;
+
+--
+-- Name: schedules schedules_member_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.schedules
+    ADD CONSTRAINT schedules_member_id_fkey FOREIGN KEY (member_id) REFERENCES public.members(id) ON DELETE CASCADE;
+
+--
+-- Name: schedules schedules_table_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.schedules
+    ADD CONSTRAINT schedules_table_id_fkey FOREIGN KEY (table_id) REFERENCES public.tables(id) ON DELETE CASCADE;
+
+--
 -- Name: table_ai table_ai_table_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10512,6 +10755,12 @@ ALTER TABLE public.sandbox_changes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.sandboxes ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: schedules; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.schedules ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: table_ai; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -10766,6 +11015,14 @@ GRANT ALL ON FUNCTION public.activity_chat() TO service_role;
 
 REVOKE ALL ON FUNCTION public.add_request_event(req uuid, words text) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.add_request_event(req uuid, words text) TO service_role;
+
+--
+-- Name: FUNCTION add_schedule(c uuid, words text, rep text, at timestamp with time zone, at_time text, weekday integer, tz text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.add_schedule(c uuid, words text, rep text, at timestamp with time zone, at_time text, weekday integer, tz text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.add_schedule(c uuid, words text, rep text, at timestamp with time zone, at_time text, weekday integer, tz text) TO authenticated;
+GRANT ALL ON FUNCTION public.add_schedule(c uuid, words text, rep text, at timestamp with time zone, at_time text, weekday integer, tz text) TO service_role;
 
 --
 -- Name: FUNCTION add_test_client(t uuid); Type: ACL; Schema: public; Owner: -
@@ -11465,6 +11722,14 @@ GRANT ALL ON FUNCTION public.delete_page_comment(cm uuid) TO authenticated;
 GRANT ALL ON FUNCTION public.delete_page_comment(cm uuid) TO service_role;
 
 --
+-- Name: FUNCTION delete_schedule(s uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.delete_schedule(s uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.delete_schedule(s uuid) TO authenticated;
+GRANT ALL ON FUNCTION public.delete_schedule(s uuid) TO service_role;
+
+--
 -- Name: FUNCTION delete_table(t uuid, confirm_name text); Type: ACL; Schema: public; Owner: -
 --
 
@@ -11608,6 +11873,13 @@ GRANT ALL ON FUNCTION public.file_in_hidden_room(path text) TO service_role;
 
 REVOKE ALL ON FUNCTION public.final_seat_now(t uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.final_seat_now(t uuid) TO service_role;
+
+--
+-- Name: FUNCTION fire_schedules(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.fire_schedules() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.fire_schedules() TO service_role;
 
 --
 -- Name: FUNCTION forget_client_told(); Type: ACL; Schema: public; Owner: -
@@ -12019,6 +12291,14 @@ GRANT ALL ON FUNCTION public.my_member_id(t uuid) TO authenticated;
 GRANT ALL ON FUNCTION public.my_member_id(t uuid) TO service_role;
 
 --
+-- Name: FUNCTION my_schedules(t uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.my_schedules(t uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.my_schedules(t uuid) TO authenticated;
+GRANT ALL ON FUNCTION public.my_schedules(t uuid) TO service_role;
+
+--
 -- Name: FUNCTION my_thinking(jobs uuid[]); Type: ACL; Schema: public; Owner: -
 --
 
@@ -12055,6 +12335,13 @@ GRANT ALL ON FUNCTION public.new_join_code(t uuid) TO service_role;
 
 REVOKE ALL ON FUNCTION public.next_color(t uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.next_color(t uuid) TO service_role;
+
+--
+-- Name: FUNCTION next_run(rep text, at_time time without time zone, weekday integer, tz text, after timestamp with time zone); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.next_run(rep text, at_time time without time zone, weekday integer, tz text, after timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.next_run(rep text, at_time time without time zone, weekday integer, tz text, after timestamp with time zone) TO service_role;
 
 --
 -- Name: FUNCTION note_sandbox_open(m uuid, ok boolean); Type: ACL; Schema: public; Owner: -
@@ -12744,6 +13031,14 @@ GRANT ALL ON FUNCTION public.set_sandbox_links(t uuid, ours text, cap integer, m
 GRANT ALL ON FUNCTION public.set_sandbox_links(t uuid, ours text, cap integer, m uuid, theirs text, folders text) TO service_role;
 
 --
+-- Name: FUNCTION set_schedule_paused(s uuid, paused boolean); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.set_schedule_paused(s uuid, paused boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.set_schedule_paused(s uuid, paused boolean) TO authenticated;
+GRANT ALL ON FUNCTION public.set_schedule_paused(s uuid, paused boolean) TO service_role;
+
+--
 -- Name: FUNCTION set_table_locked(t uuid, on_ boolean); Type: ACL; Schema: public; Owner: -
 --
 
@@ -13324,6 +13619,12 @@ GRANT ALL ON TABLE public.round_materials TO service_role;
 
 GRANT ALL ON TABLE public.sandboxes TO service_role;
 GRANT SELECT ON TABLE public.sandboxes TO authenticated;
+
+--
+-- Name: TABLE schedules; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.schedules TO service_role;
 
 --
 -- Name: TABLE table_ai; Type: ACL; Schema: public; Owner: -

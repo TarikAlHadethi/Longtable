@@ -109,7 +109,7 @@ export function Composer({ draft, setDraft, inputRef, grow, attach, myConnection
     setSlashAt(0);
     const e = slashEntry(name, runnable(name));
     // Ones that need nothing more are done at once when they are the whole message; the rest wait for what comes after.
-    if (slashAlone && (e.act === "say" || (e.act === "open" && ["ai", "usage", "profile"].includes(e.where)))) { setDraft(""); doSlash(`/${name}`); return; }
+    if (slashAlone && (e.act === "say" || (e.act === "open" && ["ai", "usage", "profile", "schedule"].includes(e.where)))) { setDraft(""); doSlash(`/${name}`); return; }
     putWord(/\/[A-Za-z0-9:_-]*$/, `/${name} `);
   }
 
