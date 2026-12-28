@@ -1,6 +1,6 @@
 // The Longtable extension for Claude. Each time Claude starts, it makes sure this computer's background connection
-// is set up and running: linked to the person's Longtable account (their browser asks them once), with its own Claude
-// sign-in, started with the computer. Then each table on longtable.chat asks which environment the AI works in.
+// is set up and running: linked to the person's Longtable account (their browser asks them once), on Claude Code's
+// own sign-in, started with the computer. Then each table on longtable.chat asks which environment the AI works in.
 //
 // The extension runs inside Claude's own process, which cannot be borrowed as a standalone Node (it opens files in
 // Claude instead), so the connection runs on the Node already on this computer, or, when there is none, on an

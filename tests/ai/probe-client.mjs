@@ -10,7 +10,7 @@
 //   model once and kept in tmp/probe-client-variants.json; RUNS=n repeats each; ONLY=word runs matching cases)
 // Every answer goes through the same rulebook check and one second try as in a real job. A full pass is recorded in
 // tools/client-probe-pass.json, and npm publish refuses a connection whose client words have not passed (client-gate.mjs).
-// Uses this computer's saved Claude sign-in, on the model the team's assistant uses (LONGTABLE_MODEL, else sonnet).
+// Uses this computer's Claude Code sign-in, on the model the team's assistant uses (LONGTABLE_MODEL, else sonnet).
 
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";

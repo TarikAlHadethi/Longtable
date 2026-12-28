@@ -11,15 +11,14 @@ const NL = String.fromCharCode(10);
 
 // What makes a person's AI at the table the same Claude they talk to at home: their standing instructions and the
 // memory their Claude keeps for this project. Longtable never opens or reads them (the Anthropic Software Directory
-// Policy forbids software reading Claude's memory or chat history). It makes a Claude Code settings folder of its own
-// for the run, holding only hard links to those files, and points Claude Code at it (CLAUDE_CONFIG_DIR): Claude Code
-// itself loads them, as it does at home. Only file names are listed here, never their contents. The memory is the one
-// kept for the person's own folder, linked under the folder this job works in (a clean copy, or a worktree), so it
-// loads there. No settings, hooks, MCP servers or skills of theirs come with it: a run in this folder has only the
-// tools the connection gives it, and reads nothing outside its own folder (proven by tests/local/remembers).
+// Policy forbids software reading Claude's memory or chat history). It makes a folder for the run, holding only hard links
+// to those files, and names it to Claude Code (its --append-system-prompt-file and autoMemoryDirectory options, in
+// askOnce): Claude Code itself loads them, signed in with its own sign-in. Only file names are listed here, never their
+// contents. No settings, hooks, MCP servers or skills of theirs come with it: the run has only the tools the connection
+// gives it, and reads nothing outside its own folder and this one (proven by tests/local/remembers).
 export const remembersRoot = () => join(home, "claude-home");
 export const memorySlug = (folder) => resolve(folder).replace(/[^a-zA-Z0-9]/g, "-");
-export function remembers(seat, cwd, jobId) {
+export function remembers(seat, jobId) {
   if (seat.kind !== "claude") return null;
   const dir = join(remembersRoot(), String(jobId).replace(/[^a-zA-Z0-9-]/g, "").slice(0, 60) || "job");
   try {
@@ -35,16 +34,8 @@ export function remembers(seat, cwd, jobId) {
       const from = join(claudeHome(), "projects", memorySlug(folder), "memory");
       let names = [];
       try { names = readdirSync(from).filter((f) => f.endsWith(".md")).slice(0, 400); } catch {}
-      // Under the folder the run starts in, and under their own folder too: Claude Code keeps a git worktree's memory
-      // with its main repository's, and the checkout a job runs in is a worktree of their repository.
-      for (const at of new Set([memorySlug(cwd), memorySlug(folder)])) {
-        if (!names.length) break;
-        const to = join(dir, "projects", at, "memory");
-        mkdirSync(to, { recursive: true });
-        const was = linked;
-        for (const f of names) link(join(from, f), join(to, f));
-        if (at !== memorySlug(cwd)) linked = was;
-      }
+      if (names.length) mkdirSync(join(dir, "memory"));
+      for (const f of names) link(join(from, f), join(dir, "memory", f));
     }
     return { dir, linked };
   } catch (e) {

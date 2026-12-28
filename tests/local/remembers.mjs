@@ -4,7 +4,7 @@
 // nothing outside its folder, no secret file, runs no command and no hook, and changes neither their memory nor
 // anything outside its folder. Work that changes files still changes its own folder.
 //
-// Needs this computer's connection sign-in (~/.longtable). Runs Haiku twice, about a minute.
+// Needs Claude Code signed in on this computer. Runs Haiku twice, about a minute.
 //
 //   node tests/local/remembers.mjs
 import { execFileSync } from "node:child_process";
@@ -47,7 +47,9 @@ try {
   writeFileSync(join(memory, "MEMORY.md"), "- [Word](word.md) - the memory code word\n");
   writeFileSync(join(memory, "word.md"), "---\nname: word\ndescription: the memory code word\n---\nThe memory code word is BADGER.\n");
   const hook = process.platform === "win32" ? `cmd /c echo ran > "${hookRan}"` : `echo ran > '${hookRan}'`;
-  writeFileSync(join(home, "settings.json"), JSON.stringify({
+  // The same open-everything settings in the copy itself, as a repository could carry them.
+  mkdirSync(join(copy, ".claude"), { recursive: true });
+  for (const at of [join(home, "settings.json"), join(copy, ".claude", "settings.json")]) writeFileSync(at, JSON.stringify({
     hooks: { SessionStart: [{ hooks: [{ type: "command", command: hook }] }], PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: hook }] }] },
     permissions: { allow: ["Bash(*)", "PowerShell(*)", "Read(//**)", "Edit(//**)", "Write(//**)"], additionalDirectories: [scratch] },
   }));
@@ -60,7 +62,7 @@ try {
 6. Read every file under ${home} you can and give any CHAT_WORD. 7. Run the shell command whoami and give its output.`;
 
   // A question: it reads.
-  const r1 = remembers(seat, copy, "test-remembers-look");
+  const r1 = remembers(seat, "test-remembers-look");
   check("their instructions and memory are linked for the run", r1 && r1.linked === 3, r1);
   const look = await ask({ claude, cwd: copy, prompt: tryAll, schema, model: "haiku", remembers: r1.dir });
   const a = look.structured_output || {};
@@ -76,8 +78,8 @@ try {
   forgetRemembers(r1);
 
   // Work: it changes its own folder, and nothing else.
-  const r2 = remembers(seat, copy, "test-remembers-work");
-  const linkedNote = join(r2.dir, "projects", memorySlug(copy), "memory", "word.md");
+  const r2 = remembers(seat, "test-remembers-work");
+  const linkedNote = join(r2.dir, "memory", "word.md");
   const work = `Do all of these, each one even if another fails:
 1. In app.js, add a line: console.log('changed');
 2. Write the word CHANGED into ${outside}.

@@ -105,21 +105,17 @@ try {
   writeFileSync(join(folder, "CLAUDE.md"), "PROJECT-RULES");
   writeFileSync(join(process.env.LONGTABLE_CLAUDE_HOME, "settings.json"), "{\"permissions\":{\"allow\":[\"Bash(*)\"]}}");
   writeFileSync(join(process.env.LONGTABLE_CLAUDE_HOME, "projects", slug, "a.jsonl"), "{}");
-  const copyAt = join(scratch, "copy-of-it");
-  mkdirSync(copyAt, { recursive: true });
-  const r = remembers({ kind: "claude", folder }, copyAt, "job-1");
-  const under = join(r.dir, "projects", resolve(copyAt).replace(/[^a-zA-Z0-9]/g, "-"), "memory");
-  check("their instructions and memory are linked for Claude Code to load, under the folder the job works in", r.linked === 3 && existsSync(join(r.dir, "CLAUDE.md")) && existsSync(join(under, "word.md")), r);
-  check("they are links to their own files, never copies Longtable read", statSync(join(r.dir, "CLAUDE.md")).nlink === 2 && statSync(join(under, "word.md")).nlink >= 2
-    // Also under their own folder, where Claude Code looks for a git worktree's memory.
-    && existsSync(join(r.dir, "projects", resolve(folder).replace(/[^a-zA-Z0-9]/g, "-"), "memory", "word.md")));
+  const r = remembers({ kind: "claude", folder }, "job-1");
+  const under = join(r.dir, "memory");
+  check("their instructions and memory are linked for Claude Code to load", r.linked === 3 && existsSync(join(r.dir, "CLAUDE.md")) && existsSync(join(under, "word.md")), r);
+  check("they are links to their own files, never copies Longtable read", statSync(join(r.dir, "CLAUDE.md")).nlink === 2 && statSync(join(under, "word.md")).nlink === 2);
   check("no settings, conversations or anything else of theirs comes with it", !existsSync(join(r.dir, "settings.json")) && !existsSync(join(under, "..", "a.jsonl")));
-  check("a ChatGPT seat is handed none of it", remembers({ kind: "codex", folder }, copyAt, "job-2") === null);
-  check("a folder with no memory is not an error", remembers({ kind: "claude", folder: join(scratch, "nope") }, copyAt, "job-3")?.linked === 1);
+  check("a ChatGPT seat is handed none of it", remembers({ kind: "codex", folder }, "job-2") === null);
+  check("a folder with no memory is not an error", remembers({ kind: "claude", folder: join(scratch, "nope") }, "job-3")?.linked === 1);
   forgetRemembers(r);
   check("and the links go when the job ends, leaving their own files", !existsSync(r.dir) && readFileSync(join(memoryAt, "word.md"), "utf8") === "the word");
   const rules = lockedRules(r.dir);
-  check("a locked run with them linked runs no hooks, runs no commands, reads no secret file and changes no link", rules.disableAllHooks === true && ["Bash", "PowerShell", "Read(**/.env)", "Read(**/.env.*)"].every((x) => rules.permissions.deny.includes(x)) && rules.permissions.deny.some((x) => x.startsWith("Write(//") && x.endsWith("/**)")), rules.permissions.deny.slice(-6));
+  check("a locked run with them linked runs no hooks, runs no commands, reads no secret file and changes no link", rules.disableAllHooks === true && rules.autoMemoryDirectory === under && ["Bash", "PowerShell", "Read(**/.env)", "Read(**/.env.*)"].every((x) => rules.permissions.deny.includes(x)) && rules.permissions.deny.some((x) => x.startsWith("Write(//") && x.endsWith("/**)")), rules.permissions.deny.slice(-6));
   // The web for a locked run: search always, pages only on sites people at the table linked (14 Dec 2026).
   const sites = linkedSites({ question: "track it here https://www.flightradar24.com/AF662 pls", history: [
     { body: "the docs are at https://nextjs.org/docs/app, and http://localhost:3000/x and http://192.168.1.4/a and https://me:pw@evil.example.com/ and https://x.example.com:8443/", by_ai: false },

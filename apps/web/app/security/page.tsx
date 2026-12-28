@@ -76,7 +76,7 @@ export default function Security() {
       <Section title="Keys and sign-ins">
         <p style={p}>
           There are no passwords: you sign in with a code sent to your email. Your AI&apos;s sign-in stays on your computer and is never sent to
-          Longtable. The Claude sign-in is encrypted for your user on Windows, and kept in a file only your user can read on Mac and Linux.
+          Longtable. For Claude, Claude Code signs in by itself, with its own sign-in: Longtable never reads or keeps it.
           Each computer and each connection proves itself with its own token, of which the server keeps only a fingerprint, and
           disconnecting ends a connection at once. Anything that looks like a common kind of key is hidden before an answer, a shared file or
           a handout is saved. That catches most keys, not every one, so keep secrets out of your repository.

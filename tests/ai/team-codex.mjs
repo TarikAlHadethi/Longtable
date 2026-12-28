@@ -8,7 +8,7 @@
 //   node tests/ai/team-codex.mjs
 
 import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,11 +22,9 @@ const check = (name, ok, detail) => { results.checks[name] = ok ? "pass" : `FAIL
 
 const saved = join(homedir(), ".longtable");
 if (!existsSync(join(saved, "codex"))) throw new Error("No saved ChatGPT sign-in for Codex on this computer.");
-if (!existsSync(join(saved, "secrets", "claude-token.bin"))) throw new Error("No saved Claude sign-in on this computer.");
 const home = (name) => {
   const dir = mkdtempSync(join(tmpdir(), `longtable-${name}-`));
   mkdirSync(join(dir, "secrets"), { recursive: true });
-  copyFileSync(join(saved, "secrets", "claude-token.bin"), join(dir, "secrets", "claude-token.bin"));
   return { ...process.env, LONGTABLE_HOME: dir, LONGTABLE_CODEX_HOME: join(saved, "codex"), LONGTABLE_MODEL: "haiku" };
 };
 

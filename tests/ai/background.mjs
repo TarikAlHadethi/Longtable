@@ -2,13 +2,13 @@
 // running for the next, as in a Claude Code session at home, and is stopped once the chat's session goes quiet; one
 // started outside a session (with "Work in my folder" off) is stopped as soon as its run ends.
 //
-// The connection runs here on this computer's saved Claude sign-in, on Haiku; the project is a scratch repository.
+// The connection runs here on this computer's Claude Code sign-in, on Haiku; the project is a scratch repository.
 //
 //   node --experimental-websocket tests/ai/background.mjs
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { accessToken, launch, rest, rpc, startTable, tableRepo, olderWay } from "../lib.mjs";
@@ -18,8 +18,6 @@ const bin = join(repoRoot, "packages", "connect", "bin", "longtable.mjs");
 const run = Date.now().toString(36);
 const results = { checks: {} };
 const check = (name, ok, detail) => { results.checks[name] = ok ? "pass" : `FAIL ${typeof detail === "string" ? detail : JSON.stringify(detail ?? "")}`.trim().slice(0, 600); };
-const savedSignIn = join(homedir(), ".longtable", "secrets", "claude-token.bin");
-if (!existsSync(savedSignIn)) throw new Error("No saved Claude sign-in on this computer.");
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const answers = async (url) => { try { return await (await fetch(url, { signal: AbortSignal.timeout(2000) })).text(); } catch { return null; } };
@@ -38,7 +36,6 @@ git(project, "push", "-q", "origin", "HEAD:main");
 
 const home = mkdtempSync(join(tmpdir(), "longtable-home-"));
 mkdirSync(join(home, "secrets"), { recursive: true });
-copyFileSync(savedSignIn, join(home, "secrets", "claude-token.bin"));
 
 let runner = null;
 const browser = await launch();

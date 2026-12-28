@@ -6,8 +6,8 @@
 //   node --experimental-websocket tests/ai/copy-typecheck.mjs
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { accessToken, launch, rpc, startTable, tableRepo, sleep } from "../lib.mjs";
@@ -19,8 +19,6 @@ const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8",
 const win = process.platform === "win32";
 const results = {};
 const check = (name, ok, detail) => { results[name] = ok ? "pass" : `FAIL ${JSON.stringify(detail ?? "").slice(0, 400)}`; };
-const savedSignIn = join(homedir(), ".longtable", "secrets", "claude-token.bin");
-if (!existsSync(savedSignIn)) throw new Error("No saved Claude sign-in on this computer.");
 
 // The project, shaped like a real one: typed tabs the page uses, a server file that owns the booking rules, generated
 // types the code imports but git ignores, and installed packages.
@@ -48,7 +46,6 @@ git(project, "push", "-q", "origin", "HEAD:main");
 
 const home = mkdtempSync(join(tmpdir(), "longtable-copycheck-home-"));
 mkdirSync(join(home, "secrets"), { recursive: true });
-copyFileSync(savedSignIn, join(home, "secrets", "claude-token.bin"));
 const browser = await launch();
 let runner = null;
 try {

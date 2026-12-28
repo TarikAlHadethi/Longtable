@@ -5,8 +5,8 @@
 //   node tests/ai/start-to-answer.mjs
 
 import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { APP, accessToken, launch, rest, rpc, signIn, olderWay } from "../lib.mjs";
@@ -18,10 +18,7 @@ const results = { checks: {} };
 const check = (name, ok, detail) => { results.checks[name] = ok ? "pass" : `FAIL ${detail ?? ""}`.trim(); };
 
 const testHome = mkdtempSync(join(tmpdir(), "longtable-home-"));
-const saved = join(homedir(), ".longtable", "secrets", "claude-token.bin");
-if (!existsSync(saved)) throw new Error("No saved Claude sign-in on this computer.");
 mkdirSync(join(testHome, "secrets"), { recursive: true });
-copyFileSync(saved, join(testHome, "secrets", "claude-token.bin"));
 const env = { ...process.env, LONGTABLE_HOME: testHome, LONGTABLE_MODEL: "haiku" };
 
 const browser = await launch();

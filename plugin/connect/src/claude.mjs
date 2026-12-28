@@ -1,10 +1,10 @@
-// Claude Code on this computer: where it is, its own sign-in for the connection, and a locked-down answer.
+// Claude Code on this computer: where it is, whether it is signed in, and a locked-down answer.
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join, resolve, sep } from "node:path";
-import { home, loadSecret, log } from "./store.mjs";
+import { home, log } from "./store.mjs";
 import { withPoppler } from "./documents.mjs";
 import { below } from "./procs.mjs";
 
@@ -62,15 +62,14 @@ export function installClaude() {
   return findClaude();
 }
 
-// A clean environment: only what the operating system needs, plus the connection's own sign-in.
+// A clean environment: only what the operating system needs, so Claude Code finds its own sign-in.
 // Nothing from the parent process leaks in: no API keys, no settings from whatever started the connection.
-// apiKey is only for the evals in CI, on the owner's own key; a person's connection always uses their own sign-in.
-export function childEnv(token, apiKey) {
+// apiKey is only for the evals in CI, on the owner's own key; a person's Claude Code always uses its own sign-in.
+export function childEnv(apiKey = null) {
   const keep = ["PATH", "Path", "PATHEXT", "SYSTEMROOT", "SystemRoot", "WINDIR", "COMSPEC", "TEMP", "TMP",
     "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "HOME", "USER", "LANG", "SHELL"];
   const env = {};
   for (const k of keep) if (process.env[k] !== undefined) env[k] = process.env[k];
-  if (token) env.CLAUDE_CODE_OAUTH_TOKEN = token;
   if (apiKey) env.ANTHROPIC_API_KEY = apiKey;
   // Claude Code's own update checks and reports held every start back about three seconds (measured: 5.2 s to 2.0 s for
   // the same one-line answer). The table's own runs need none of it; a person's full Claude Code keeps theirs, as at home.
@@ -81,7 +80,7 @@ export function childEnv(token, apiKey) {
 }
 
 // A full Claude Code run gets the person's own environment, as their Claude Code at home would (their PATH, their git
-// and their tools), with the connection's own sign-in: never an API key or another account from whatever started it.
+// and their tools), and Claude Code's own sign-in: never an API key or another account from whatever started it.
 // Every character that can carry a repository address on past its end.
 // (The table's repository is only ever an https or ssh address, whose names use few of these; the rest are here so
 // an address on this computer, a path, is held to the same rule.)
@@ -89,17 +88,16 @@ const CONTINUES = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz01234
 
 // The environment a full run's commands see. `pushTo`: the only addresses git may push to (an empty list refuses
 // every push; null leaves pushing to the person, as at home). `hooksOff`: git hooks point at an empty folder.
-export function fullEnv(token, { hooksOff = true, pushTo = [] } = {}) {
+export function fullEnv({ hooksOff = true, pushTo = [] } = {}) {
   const env = { ...process.env };
   for (const k of Object.keys(env)) if (/^(ANTHROPIC_|CLAUDE_CODE_OAUTH_TOKEN$|CLAUDE_CODE_USE_|OPENAI_API_KEY$|LT_)/.test(k)) delete env[k];
-  if (token) env.CLAUDE_CODE_OAUTH_TOKEN = token;
   env.LONGTABLE_RUN = "1";
   // A permission request waits for its person as long as they take, as at home: Claude Code's own limit on a tool call
   // (the approval is one) is set to a week, unless they set their own.
   if (!env.MCP_TOOL_TIMEOUT) env.MCP_TOOL_TIMEOUT = String(7 * 24 * 3600 * 1000);
   // A server that never comes up held a run back for Claude Code's default 30 s before it read the prompt.
-  // Fifteen seconds leaves room for one that is slow to start (an npx server on its first run); their own setting wins. The claude.ai connectors cannot sign in with the
-  // connection's sign-in at all, so they are not tried.
+  // Fifteen seconds leaves room for one that is slow to start (an npx server on its first run); their own setting wins. The claude.ai connectors are
+  // left out: they are the person's own accounts, which nothing at a table was ever given.
   if (!env.MCP_TIMEOUT) env.MCP_TIMEOUT = "15000";
   if (!env.ENABLE_CLAUDEAI_MCP_SERVERS) env.ENABLE_CLAUDEAI_MCP_SERVERS = "false";
   const conf = [];
@@ -130,21 +128,18 @@ export function fullEnv(token, { hooksOff = true, pushTo = [] } = {}) {
   return env;
 }
 
-// A token only counts once a one-word request goes through with it.
-export function tokenWorks(claude, token) {
-  const r = spawnSync(claude, ["-p", "Reply with the word OK", "--output-format", "json", "--model", "haiku",
-    "--max-turns", "1", "--restricted", "--permission-mode", "dontAsk", "--tools", ""], {
-    env: childEnv(token), windowsHide: true, timeout: 120000,
-  });
-  try {
-    return JSON.parse(r.stdout.toString()).is_error === false;
-  } catch {
-    return false;
-  }
+// Whether Claude Code is signed in on this computer, as Claude Code itself says. Longtable never holds a Claude sign-in:
+// Claude Code signs itself in with its own, and nothing here reads, keeps or passes one on.
+export function signedIn(claude) {
+  const r = spawnSync(claude, ["auth", "status"], { env: childEnv(), windowsHide: true, timeout: 60000 });
+  try { return JSON.parse(r.stdout.toString()).loggedIn === true; } catch { return false; }
 }
+export const SIGNED_OUT = "Claude Code is signed out on this computer. Sign in there (in a terminal: claude auth login), then ask again.";
+// What Claude Code says when it has no sign-in, or one that ended.
+export const saysSignedOut = (words) => /not logged in|please run \/login|oauth (token|session) (has |is )?(been )?(expired|revoked|invalid)|invalid authentication credentials|failed to authenticate/i.test(String(words || ""));
 
 export function claudeVersion(claude) {
-  return execFileSync(claude, ["--version"], { windowsHide: true, env: childEnv(null) }).toString().trim();
+  return execFileSync(claude, ["--version"], { windowsHide: true, env: childEnv() }).toString().trim();
 }
 
 // Every Claude Code this connection has running. When the connection ends they end with it: before this, a
@@ -256,7 +251,7 @@ export function lockedRules(remembers, web = null) {
   // A checkout's git files are never the AI's to change: what it changes is committed by the connection itself.
   deny.push("Edit(**/.git)", "Write(**/.git)", "Edit(**/.git/**)", "Write(**/.git/**)");
   deny.push(`Edit(${asRule(remembers)})`, `Write(${asRule(remembers)})`, "Bash", "PowerShell", ...(web ? [] : ["WebFetch", "WebSearch"]));
-  return { disableAllHooks: true, permissions: { deny } };
+  return { disableAllHooks: true, autoMemoryDirectory: join(remembers, "memory"), permissions: { deny } };
 }
 
 // The web for a locked run (a teammate's request, or its person's own outside full mode): searching, always, and opening
@@ -292,8 +287,6 @@ function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, sc
   if (full) timeoutMs = 0;
   // A locked run with the web: searching, and opening pages on the sites people linked (webRules).
   if (web && !full && tools) tools += web.sites?.length ? ",WebSearch,WebFetch" : ",WebSearch";
-  const token = apiKey ? null : loadSecret("claude-token");
-  if (!token && !apiKey) return Promise.reject(new Error("This connection has no Claude sign-in yet. Run connect again."));
   // Streamed output carries the plan's usage limits (a rate_limit_event) as well as the result.
   const args = full
     ? ["-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
@@ -302,10 +295,10 @@ function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, sc
       "--permission-prompt-tool", "mcp__longtable__approve",
       "--mcp-config", full.mcp, "--max-turns", edit && !long ? "200" : "10000"]
     : ["-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
-      // Locked. With what their Claude knows linked in (remembers), Claude Code reads only that folder of links as the
-      // person's own settings place: their instructions and memory, and no settings, hooks, MCP servers or skills.
+      // Locked. With what their Claude knows linked in (remembers), Claude Code loads their instructions and memory from
+      // that folder of links, and no settings source at all: no settings, hooks, MCP servers or skills of anyone's.
       // The lock is then the fixed tool list and lockedRules below; without it, Claude Code's own restricted mode.
-      ...(remembers ? ["--setting-sources", "user"] : ["--restricted"]), "--permission-mode", edit ? "acceptEdits" : "dontAsk",
+      ...(remembers ? ["--setting-sources", ""] : ["--restricted"]), "--permission-mode", edit ? "acceptEdits" : "dontAsk",
       "--strict-mcp-config", "--max-turns", edit ? (long ? "10000" : "60") : tools ? "25" : "4", "--tools", tools,
       // A locked run's only extras: making a PDF of a page in its copy and putting a file on its answer (run.mjs lockedFiles).
       ...(files ? ["--mcp-config", files.mcp, "--allowedTools", "mcp__longtable__make_pdf", "mcp__longtable__share_file", "mcp__longtable__attach_file"] : [])];
@@ -351,11 +344,15 @@ function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, sc
   if (Object.keys(settings).length) args.push("--settings", JSON.stringify(settings));
   // Folders beside the working one that this job may read: only ever ones the connection chose.
   for (const d of addDirs) args.push("--add-dir", d);
+  if (remembers) {
+    args.push("--add-dir", remembers);
+    if (existsSync(join(remembers, "CLAUDE.md"))) args.push("--append-system-prompt-file", join(remembers, "CLAUDE.md"));
+  }
   return new Promise((resolve, reject) => {
     const started = Date.now();
     // Streaming the answer as it is written: the answer field arrives piece by piece, not in one burst at the end.
     const streamed = schema && onDraft ? { CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING: "1" } : {};
-    const child = spawn(claude, args, { cwd, env: withPoppler({ ...(full ? fullEnv(token, full.folder ? { hooksOff: false, pushTo: full.pushTo === undefined ? [] : full.pushTo } : {}) : { ...childEnv(token, apiKey), ...(remembers ? { CLAUDE_CONFIG_DIR: remembers } : {}) }), ...streamed }), windowsHide: true,
+    const child = spawn(claude, args, { cwd, env: withPoppler({ ...(full ? fullEnv(full.folder ? { hooksOff: false, pushTo: full.pushTo === undefined ? [] : full.pushTo } : {}) : childEnv(apiKey)), ...streamed }), windowsHide: true,
       // On Mac and Linux a full run leads its own process group, so what it starts can still be found after it is gone.
       detached: !!full && process.platform !== "win32" });
     keepTrack(child);
@@ -496,6 +493,7 @@ function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, sc
       if (session?.resume && (!result || result.is_error) && /no conversation found with session id/i.test(`${err} ${result?.result || ""}`)) {
         return reject(Object.assign(new Error("that session could not be picked up"), { noSession: true }));
       }
+      if ((!result && saysSignedOut(err)) || (result?.is_error && saysSignedOut(result.result))) return reject(Object.assign(new Error(SIGNED_OUT), { signedOut: true, procs }));
       if (!result) {
         log(`claude exited ${code} without a result: ${err.slice(0, 300)}`);
         return reject(new Error("Claude Code did not answer. See the runner log."));

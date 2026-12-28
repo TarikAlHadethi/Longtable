@@ -5,10 +5,10 @@
 //   CLIENT_AI=codex node --experimental-websocket tests/ai/client-ai.mjs     (or CLIENT_AI=claude)
 //
 // Codex needs the connection's own ChatGPT sign-in on this computer (~/.longtable/codex); Claude needs
-// the saved Claude sign-in. Neither is copied into the repo.
+// Claude Code's own sign-in. Neither is copied into the repo.
 
 import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,10 +28,7 @@ const savedHome = join(homedir(), ".longtable");
 const testHome = mkdtempSync(join(tmpdir(), "longtable-home-"));
 const env = { ...process.env, LONGTABLE_HOME: testHome, LONGTABLE_MODEL: "haiku" };
 if (AI === "claude") {
-  const token = join(savedHome, "secrets", "claude-token.bin");
-  if (!existsSync(token)) throw new Error("No saved Claude sign-in on this computer.");
   mkdirSync(join(testHome, "secrets"), { recursive: true });
-  copyFileSync(token, join(testHome, "secrets", "claude-token.bin"));
 } else {
   env.LONGTABLE_CODEX_HOME = join(savedHome, "codex");
   delete env.LONGTABLE_MODEL;

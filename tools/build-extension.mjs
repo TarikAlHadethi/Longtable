@@ -1,7 +1,7 @@
 // Builds the Longtable extension for Claude (a .mcpb: a zip with manifest.json at its root) into
 // apps/web/public/longtable.mcpb, where the "Add Longtable to Claude" button downloads it from. It carries the
-// connection's own code (packages/connect: bin, src, package.json) and the one pure-JS package its Claude sign-in
-// reads the screen with (@xterm/headless); everything native is fetched and checked on the person's computer.
+// connection's own code (packages/connect: bin, src, package.json); everything native is fetched and checked on the
+// person's computer.
 // Built the same way every time (fixed dates, fixed order), so --check can tell whether the file kept in the
 // repository is the one this code makes.
 //
@@ -41,10 +41,6 @@ add("server/index.js", readFileSync(join(root, "packages", "extension", "server"
 add("server/connect/package.json", readFileSync(join(connect, "package.json")));
 walk(join(connect, "bin"), "server/connect/bin");
 walk(join(connect, "src"), "server/connect/src");
-const xterm = join(root, "node_modules", "@xterm", "headless");
-if (!existsSync(xterm)) throw new Error("@xterm/headless is not installed: run npm install at the repository's root");
-add("server/connect/node_modules/@xterm/headless/package.json", readFileSync(join(xterm, "package.json")));
-add("server/connect/node_modules/@xterm/headless/lib-headless/xterm-headless.js", readFileSync(join(xterm, "lib-headless", "xterm-headless.js")));
 const icon = join(root, "packages", "extension", "icon.png");
 if (existsSync(icon)) add("icon.png", readFileSync(icon));
 

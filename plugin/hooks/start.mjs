@@ -5,7 +5,7 @@
 // This file starts Longtable's setup (connect/bin/longtable.mjs setup --plugin) in the background and returns at once,
 // printing nothing, so the session starts as fast as without it and nothing is added to the conversation. Setup does
 // nothing when everything is already in place (one runs at a time, so many sessions at once still start one); otherwise
-// it opens a page in the browser to link this computer, or to give the background AI its own Claude sign-in. It never
+// it opens a page in the browser to link this computer, or Claude Code's own sign-in when it is signed out. It never
 // reads the session. Nothing keeps running here: this process ends as soon as setup has been started.
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";

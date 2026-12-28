@@ -1,12 +1,12 @@
-// Everything behind "/" on the real model (Haiku, the saved sign-in): her effort and fast mode reach her Claude's runs
+// Everything behind "/" on the real model (Haiku): her effort and fast mode reach her Claude's runs
 // and it still answers, Claude Code's own list of commands reaches the table by name, and a command the table runs in
 // its own words (/recap) is done by her Claude.
 //
 //   node --experimental-websocket tests/ai/every-command.mjs
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { accessToken, launch, rpc, startTable, tableRepo, olderWay } from "../lib.mjs";
@@ -16,8 +16,6 @@ const bin = join(repoRoot, "packages", "connect", "bin", "longtable.mjs");
 const run = Date.now().toString(36);
 const results = { checks: {} };
 const check = (name, ok, detail) => { results.checks[name] = ok ? "pass" : `FAIL ${typeof detail === "string" ? detail : JSON.stringify(detail ?? "")}`.trim().slice(0, 500); };
-const savedSignIn = join(homedir(), ".longtable", "secrets", "claude-token.bin");
-if (!existsSync(savedSignIn)) throw new Error("No saved Claude sign-in on this computer.");
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const sql = (q) => execFileSync("docker", ["exec", "-i", process.env.DB_CONTAINER || "supabase_db_longtable", "psql", "-U", "postgres", "-d", "postgres", "-At", "-c", q], { encoding: "utf8" }).trim();
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -33,7 +31,6 @@ git(project, "-c", "user.name=Test", "-c", "user.email=test@example.test", "comm
 git(project, "push", "-q", "origin", "HEAD:main");
 const dir = mkdtempSync(join(tmpdir(), "longtable-home-"));
 mkdirSync(join(dir, "secrets"), { recursive: true });
-copyFileSync(savedSignIn, join(dir, "secrets", "claude-token.bin"));
 
 const browser = await launch();
 let runner = null;

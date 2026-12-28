@@ -2,13 +2,13 @@
 // one combined answer from the final-answer Claude, with the files it read and "How they got here".
 // Done when a deeper question returns one answer with sources and "How they got here".
 //
-// Both connections run here, each in its own settings folder, on this computer's saved Claude sign-in, on Haiku.
+// Both connections run here, each in its own settings folder, on this computer's Claude Code sign-in, on Haiku.
 //
 //   node tests/ai/combined-answer.mjs
 
 import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { accessToken, inviteLink, join as joinTable, launch, rest, startTable, olderWay } from "../lib.mjs";
@@ -18,13 +18,10 @@ const bin = join(repoRoot, "packages", "connect", "bin", "longtable.mjs");
 const run = Date.now().toString(36);
 const results = { checks: {} };
 const check = (name, ok, detail) => { results.checks[name] = ok ? "pass" : `FAIL ${detail ?? ""}`.trim(); };
-const savedSignIn = join(homedir(), ".longtable", "secrets", "claude-token.bin");
-if (!existsSync(savedSignIn)) throw new Error("No saved Claude sign-in on this computer.");
 
 function home() {
   const dir = mkdtempSync(join(tmpdir(), "longtable-home-"));
   mkdirSync(join(dir, "secrets"), { recursive: true });
-  copyFileSync(savedSignIn, join(dir, "secrets", "claude-token.bin"));
   return dir;
 }
 

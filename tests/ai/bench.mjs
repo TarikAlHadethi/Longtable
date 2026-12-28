@@ -5,8 +5,8 @@
 //   node --experimental-websocket tests/ai/bench.mjs            (writes tests/ai/bench.json too)
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { launch, startTable, tableRepo, olderWay } from "../lib.mjs";
@@ -16,8 +16,6 @@ const bin = join(repoRoot, "packages", "connect", "bin", "longtable.mjs");
 const sql = (q) => execFileSync("docker", ["exec", "-i", process.env.DB_CONTAINER || "supabase_db_longtable", "psql", "-U", "postgres", "-d", "postgres", "-At", "-F", "|", "-c", q], { encoding: "utf8" }).trim();
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const savedSignIn = join(homedir(), ".longtable", "secrets", "claude-token.bin");
-if (!existsSync(savedSignIn)) throw new Error("No saved Claude sign-in on this computer.");
 
 // A small project with a little in it to read.
 const scratch = mkdtempSync(join(tmpdir(), "longtable-bench-"));
@@ -33,7 +31,6 @@ git(project, "push", "-q", "origin", "HEAD:main");
 
 const home = mkdtempSync(join(tmpdir(), "longtable-bench-home-"));
 mkdirSync(join(home, "secrets"), { recursive: true });
-copyFileSync(savedSignIn, join(home, "secrets", "claude-token.bin"));
 
 const SAYS = [
   { kind: "question", body: "what does greet.js export?" },

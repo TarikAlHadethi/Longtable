@@ -6,8 +6,8 @@
 //
 //   node --experimental-websocket tests/ai/installs.mjs
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { accessToken, inviteLink, join as joinTable, launch, rest, startTable, olderWay } from "../lib.mjs";
@@ -18,8 +18,6 @@ const bin = join(repoRoot, "packages", "connect", "bin", "longtable.mjs");
 const run = Date.now().toString(36);
 const results = { checks: {} };
 const check = (name, ok, detail) => { results.checks[name] = ok ? "pass" : `FAIL ${JSON.stringify(detail ?? "").slice(0, 600)}`; };
-const savedSignIn = join(homedir(), ".longtable", "secrets", "claude-token.bin");
-if (!existsSync(savedSignIn)) throw new Error("No saved Claude sign-in on this computer.");
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const scratch = mkdtempSync(join(tmpdir(), "longtable-installs-"));
@@ -33,7 +31,6 @@ execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", join(s
 
 const dir = mkdtempSync(join(tmpdir(), "longtable-home-"));
 mkdirSync(join(dir, "secrets"), { recursive: true });
-copyFileSync(savedSignIn, join(dir, "secrets", "claude-token.bin"));
 // A computer with no ffmpeg or speech model of its own, where nothing may be fetched without a yes.
 const env = { ...process.env, LONGTABLE_HOME: dir, LONGTABLE_MODEL: "haiku", LONGTABLE_FULL: "on", LONGTABLE_FFMPEG: "fetch" };
 delete env.LONGTABLE_INSTALLS;

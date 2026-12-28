@@ -9,7 +9,7 @@
 //   longtable disconnect
 //
 // Nobody types these. The Longtable extension in Claude runs `setup` each time Claude starts: it links this computer
-// to the person's Longtable account once (their browser asks them), gives the connection its own Claude sign-in, and
+// to the person's Longtable account once (their browser asks them), has Claude Code sign in when it is signed out, and
 // keeps it running in the background; each table then asks which environment it works in. The older way, still
 // working: Longtable's Connect button hands `connect <code>` to the person's own Claude or Codex, which runs it after
 // the person presses Send. A client's AI gets no copy of the code.
@@ -20,7 +20,7 @@ import { basename, join } from "node:path";
 import { findEnvironments } from "../src/environments.mjs";
 import { fileURLToPath } from "node:url";
 import { client, fetchConfig } from "../src/api.mjs";
-import { claudeVersion, findClaude, installClaude, tokenWorks } from "../src/claude.mjs";
+import { claudeVersion, findClaude, installClaude, signedIn } from "../src/claude.mjs";
 import { codexSignIn, codexSignedIn, codexVersion, findCodex } from "../src/codex.mjs";
 import { disableAutostart, enableAutostart } from "../src/autostart.mjs";
 import { folderFor, forgetCopies, freshCopy, gitCanJoin, resolveSource } from "../src/repo.mjs";
@@ -118,10 +118,8 @@ async function connect() {
   }
 
   if (ai === "claude") {
-    const token = loadSecret("claude-token");
-    if (!token || !tokenWorks(claude, token)) {
-      say("A page is opening in your browser so this connection can have its own Claude sign-in. Approve it there.");
-      // Loaded only here: it needs packages that the copy kept for start-up does not carry.
+    if (!signedIn(claude)) {
+      say("Claude Code is signed out on this computer. Its own sign-in page is opening in your browser: approve it there.");
       const { signIn } = await import("../src/signin.mjs");
       if (!(await signIn(claude))) await leave("The Claude sign-in didn't finish. Press Connect again.");
     }
@@ -183,7 +181,6 @@ async function setupOnce() {
     claude = installClaude();
   }
   if (!claude) throw new Error("Claude Code couldn't be installed on this computer. Install it from claude.com/claude-code, then restart Claude.");
-  // Loaded only here: it needs a package the self-updating copy does not carry.
   const { openInBrowser, signIn } = await import("../src/signin.mjs");
   let justLinked = false;
   if (!isLinked()) {
@@ -202,15 +199,17 @@ async function setupOnce() {
     log("setup: this computer is linked");
     say(`Linked to ${linked.name || "your"} Longtable account.`);
   }
-  // Its own Claude sign-in, checked with a one-word request at most once a day.
-  const cfg = readConfig();
-  const token = loadSecret("claude-token");
-  if (!token || (Date.now() - (cfg.claudeCheckedAt || 0) > 24 * 3600 * 1000 && !tokenWorks(claude, token))) {
-    say("A page is opening in your browser so the background AI has its own Claude sign-in. Approve it there.");
-    log("setup: asking for the background AI's own Claude sign-in");
-    if (!(await signIn(claude))) throw new Error("The Claude sign-in didn't finish. Ask Claude to link Longtable to try again.");
+  // Claude Code signs in with its own sign-in. Signed out (someone who only uses the Claude app), its own page opens, by
+  // itself at most every six hours; the connection still starts, and says so when it is asked something.
+  if (!signedIn(claude)) {
+    const cfg = readConfig();
+    if (has("now") || justLinked || Date.now() - (cfg.signInAskedAt || 0) > 6 * 3600 * 1000) {
+      writeConfig({ ...cfg, signInAskedAt: Date.now() });
+      say("Claude Code is signed out on this computer. Its own sign-in page is opening in your browser: approve it there.");
+      log("setup: Claude Code is signed out; opening its own sign-in");
+      if (!(await signIn(claude))) say("Claude Code is still signed out. Run this in a terminal to sign in: claude auth login");
+    } else say("Claude Code is signed out on this computer. Run this in a terminal to sign in: claude auth login");
   }
-  writeConfig({ ...readConfig(), claudeCheckedAt: Date.now() });
   // Running in the background, from the newest copy on this computer, kept in ~/.longtable/app. A newer copy than the
   // one there (a plugin or extension update) is put in place and the running connection starts again on it, at once:
   // it holds no job across a restart that is not taken up again.
@@ -295,8 +294,7 @@ async function disconnect() {
     if (pid && pid !== process.pid) endConnection(pid);
   } catch {}
   rmSync(join(home, "runner.pid"), { force: true });
-  // The project copies and work folders it kept go too. The Claude sign-in stays: it is the person's own,
-  // and another table on this computer may still use it.
+  // The project copies and work folders it kept go too. Claude Code's own sign-in is never touched.
   forgetCopies((config.connections || []).map((c) => c.table_id), (config.connections || []).map((c) => c.folder).filter(Boolean));
   // Which chat had which session is forgotten too; the sessions themselves stay in their own Claude Code history.
   forgetTableSessions((config.connections || []).map((c) => c.table_id));

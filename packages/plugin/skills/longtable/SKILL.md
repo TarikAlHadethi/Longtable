@@ -49,7 +49,7 @@ node "<base>/../../connect/bin/longtable.mjs" setup --plugin --now
 ```
 
 A page opens in the browser, signed in to longtable.chat, asking "Link this computer?". The user presses Link there.
-If the background AI has no Claude sign-in yet, a second page asks them to approve one. Tell them to look at their
+If Claude Code is signed out, its own sign-in page opens too, for them to approve. Tell them to look at their
 browser. Never ask for or handle a password, code or token yourself.
 
 ## Which folders can it work in?

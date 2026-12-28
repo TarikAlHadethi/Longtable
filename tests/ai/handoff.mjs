@@ -5,14 +5,14 @@
 // Done when a request for a change puts a commit on longtable/general in the project's repository, a review job ran,
 // and the round stopped by itself.
 //
-// Both connections run here, each in its own settings folder, on this computer's saved Claude sign-in, on Haiku.
+// Both connections run here, each in its own settings folder, on this computer's Claude Code sign-in, on Haiku.
 // The project is a scratch repository made for this run.
 //
 //   node tests/ai/work.mjs
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { accessToken, inviteLink, join as joinTable, launch, rest, startTable, tableRepo, olderWay } from "../lib.mjs";
@@ -22,8 +22,6 @@ const bin = join(repoRoot, "packages", "connect", "bin", "longtable.mjs");
 const run = Date.now().toString(36);
 const results = { checks: {} };
 const check = (name, ok, detail) => { results.checks[name] = ok ? "pass" : `FAIL ${detail ?? ""}`.trim(); };
-const savedSignIn = join(homedir(), ".longtable", "secrets", "claude-token.bin");
-if (!existsSync(savedSignIn)) throw new Error("No saved Claude sign-in on this computer.");
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
 // The project: a bare repository standing in for GitHub, and a folder cloned from it.
@@ -41,7 +39,6 @@ git(project, "push", "-q", "origin", "HEAD:main");
 function home() {
   const dir = mkdtempSync(join(tmpdir(), "longtable-home-"));
   mkdirSync(join(dir, "secrets"), { recursive: true });
-  copyFileSync(savedSignIn, join(dir, "secrets", "claude-token.bin"));
   return dir;
 }
 

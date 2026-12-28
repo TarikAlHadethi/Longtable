@@ -5,8 +5,8 @@
 //
 //   node --experimental-websocket tests/ai/video.mjs
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { accessToken, inviteLink, join as joinTable, launch, rest, startTable, olderWay } from "../lib.mjs";
@@ -17,8 +17,6 @@ const bin = join(repoRoot, "packages", "connect", "bin", "longtable.mjs");
 const run = Date.now().toString(36);
 const results = { checks: {} };
 const check = (name, ok, detail) => { results.checks[name] = ok ? "pass" : `FAIL ${JSON.stringify(detail ?? "").slice(0, 600)}`; };
-const savedSignIn = join(homedir(), ".longtable", "secrets", "claude-token.bin");
-if (!existsSync(savedSignIn)) throw new Error("No saved Claude sign-in on this computer.");
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const scratch = mkdtempSync(join(tmpdir(), "longtable-video-"));
@@ -37,7 +35,6 @@ execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", join(s
 function home() {
   const dir = mkdtempSync(join(tmpdir(), "longtable-home-"));
   mkdirSync(join(dir, "secrets"), { recursive: true });
-  copyFileSync(savedSignIn, join(dir, "secrets", "claude-token.bin"));
   return dir;
 }
 async function connect(page, dir) {

@@ -61,26 +61,6 @@ export function loadPty() {
   return loading;
 }
 
-// What reads Claude Code's own sign-in screen as a terminal shows it (plain text with the colours taken out glues words
-// together): @xterm/headless, plain JavaScript, loaded the same way at the exact version the connection names, from the
-// package's own install when there is one, else fetched once from npm, checked and kept in ~/.longtable/xterm/<version>.
-const XTERM = "@xterm/headless";
-let loadingXterm = null;
-export function loadXterm() {
-  loadingXterm ??= (async () => {
-    try { return createRequire(import.meta.url)(XTERM); } catch {}
-    const version = JSON.parse(readFileSync(join(ownDir(), "package.json"), "utf8")).dependencies?.[XTERM];
-    if (!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(version || "")) throw new Error("the connection names no exact terminal reader");
-    const dir = join(home, "xterm", version);
-    if (!existsSync(join(dir, "package.json"))) {
-      log(`sign-in: fetching ${XTERM} ${version} for this computer`);
-      await installPty(version, dir, XTERM);
-    }
-    return createRequire(join(dir, "package.json"))(join(dir, "lib-headless", "xterm-headless.js"));
-  })().catch((e) => { loadingXterm = null; throw e; });
-  return loadingXterm;
-}
-
 // The terminal library comes with the package when it was installed from npm; otherwise it is fetched, with a yes.
 const bundled = () => { try { createRequire(import.meta.url).resolve(NAME); return true; } catch { return false; } };
 const keptPty = () => { const v = ptyVersion(); return v ? join(home, "pty", v, platformPackage().split("/")[1]) : null; };

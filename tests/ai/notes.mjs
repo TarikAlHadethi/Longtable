@@ -5,8 +5,8 @@
 //   node --experimental-websocket tests/ai/notes.mjs
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { accessToken, launch, rest, rpc, sleep, startTable } from "../lib.mjs";
@@ -17,8 +17,6 @@ const run = Date.now().toString(36);
 const results = {};
 const check = (name, ok, detail) => { results[name] = ok ? "pass" : `FAIL ${JSON.stringify(detail ?? "").slice(0, 400)}`; };
 const sql = (q) => execFileSync("docker", ["exec", "-i", process.env.DB_CONTAINER || "supabase_db_longtable", "psql", "-U", "postgres", "-d", "postgres", "-At", "-c", q], { encoding: "utf8" }).trim();
-const savedSignIn = join(homedir(), ".longtable", "secrets", "claude-token.bin");
-if (!existsSync(savedSignIn)) throw new Error("No saved Claude sign-in on this computer.");
 
 const scratch = mkdtempSync(join(tmpdir(), "longtable-notes-"));
 const project = join(scratch, "project");
@@ -28,7 +26,6 @@ execFileSync("git", ["init", "-q", "-b", "main"], { cwd: project });
 execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-q", "--allow-empty", "-m", "start"], { cwd: project });
 const dir = join(scratch, "home");
 mkdirSync(join(dir, "secrets"), { recursive: true });
-copyFileSync(savedSignIn, join(dir, "secrets", "claude-token.bin"));
 const env = { ...process.env, LONGTABLE_HOME: dir, LONGTABLE_MODEL: "haiku", LONGTABLE_NO_UPDATE: "1" };
 
 const browser = await launch();

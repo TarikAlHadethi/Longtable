@@ -2,13 +2,13 @@
 // and a planted "run this command" in it does nothing.
 //
 // The developer connects through the real Connect window, then their connection runs here, in its own settings
-// folder, using this computer's saved Claude sign-in. Answers run on Haiku to keep the test cheap.
+// folder, using this computer's Claude Code sign-in. Answers run on Haiku to keep the test cheap.
 //
 //   node tests/ai/first-answer.mjs
 
 import { spawn, spawnSync, execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { accessToken, inviteLink, join as joinTable, launch, rest, rpc, startTable, olderWay } from "../lib.mjs";
@@ -21,10 +21,7 @@ const check = (name, ok, detail) => { results.checks[name] = ok ? "pass" : `FAIL
 
 // The connection under test keeps its own settings, with a copy of this computer's Claude sign-in.
 const testHome = mkdtempSync(join(tmpdir(), "longtable-home-"));
-const savedSignIn = join(homedir(), ".longtable", "secrets", "claude-token.bin");
-if (!existsSync(savedSignIn)) throw new Error("No saved Claude sign-in on this computer. Run the connection's sign-in once first.");
 mkdirSync(join(testHome, "secrets"), { recursive: true });
-copyFileSync(savedSignIn, join(testHome, "secrets", "claude-token.bin"));
 const env = { ...process.env, LONGTABLE_HOME: testHome, LONGTABLE_MODEL: "haiku" };
 
 const answerContaining = (page, text, after) => page.waitForFunction(({ text, after }) => {

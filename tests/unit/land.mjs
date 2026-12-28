@@ -381,7 +381,7 @@ try {
     check("with no table repository nothing may be pushed, and anywhere means anywhere", pushPlan(mine, null, false).pushTo.length === 0 && pushPlan(mine, TEAM, true).pushTo === null);
     // For a real push, the team's remote is a local bare repository standing in for GitHub.
     git(mine, "remote", "set-url", "backup", teams);
-    const guarded = { ...fullEnv(null, { hooksOff: false, pushTo: pushPlan(mine, teams, false).pushTo }), GIT_TERMINAL_PROMPT: "0" };
+    const guarded = { ...fullEnv({ hooksOff: false, pushTo: pushPlan(mine, teams, false).pushTo }), GIT_TERMINAL_PROMPT: "0" };
     const push = (remote) => { try { execFileSync("git", ["push", "-q", remote, "HEAD:refs/heads/x"], { cwd: mine, env: guarded, stdio: ["ignore", "pipe", "pipe"] }); return true; } catch { return false; } };
     check("git itself pushes to the table's repository", push("backup") && git(scratch, "--git-dir", teams, "branch", "--list", "x").includes("x"));
     check("and refuses the folder's origin, by name or by address", !push("origin") && !push(theirs) && git(scratch, "--git-dir", theirs, "branch", "--list").trim() === "");

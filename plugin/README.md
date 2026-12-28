@@ -24,10 +24,9 @@ In Claude Code:
      into your home folder on Linux. Nothing is installed unless you say yes and approve the command.
 2. If this computer is not linked to your Longtable account yet, a page opens in your browser: **Link this computer?**
    Linking needs you, signed in to longtable.chat, to press Link.
-3. The background connection gets its own Claude sign-in, through Claude Code's own `claude setup-token` page in your
-   browser (you approve it there). It is kept on this computer only (encrypted for
-   your user on Windows; on macOS and Linux, in a file only your user can read), handed only to Claude Code itself, and
-   never sent to Longtable.
+3. Your AI runs as the Claude Code on this computer, signed in with Claude Code's own sign-in. Longtable never reads,
+   keeps or passes on a Claude sign-in. If Claude Code is signed out, setup starts `claude auth login`, Claude Code's own
+   page in your browser, and you approve it there.
 4. The connection starts with the computer from then on (Windows Task Scheduler, a macOS LaunchAgent, or a systemd
    user service), with no window.
 5. On longtable.chat, each table asks **Where should it work?** and lists your Claude Code environments. You pick one.
@@ -82,10 +81,6 @@ What a card may offer, each from its official source at a fixed version, checked
 - **Read long PDFs**, on Windows: Poppler's PDF tools (the `poppler-windows` GitHub release). About 100 MB.
 - **Terminal**: `@lydell/node-pty` (npm), when it did not come with Longtable.
 - **Open web pages**, only if you turn on "Let it open pages": Microsoft's Playwright MCP (npm).
-
-Setting up downloads two small helpers it needs to sign in to Claude (`@lydell/node-pty` and `@xterm/headless` from
-npm, about 14 MB, pinned and checked), unless they came with Longtable. They are part of connecting, so they are not
-asked about separately.
 
 When you connect from a terminal without Claude Code installed, it asks before running Anthropic's own installer
 (`claude.ai/install.ps1` or `install.sh`). Longtable updating itself is not asked about, as Claude Code updating

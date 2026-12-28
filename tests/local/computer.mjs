@@ -2,13 +2,12 @@
 // links the computer once through the /link page, then the background connection waits at no table; opening a
 // table, "Where should it work?" opens by itself, lists the environments found in a made-up Claude Code history,
 // and picking one brings the AI to the table within seconds, with no reconnecting. Unlinking lets it go.
-// Uses the saved Claude sign-in; asks the model nothing but the sign-in check and the AI's one introduction.
+// Uses Claude Code's own sign-in; asks the model nothing but the sign-in check and the AI's one introduction.
 //
 //   node --experimental-websocket tests/local/computer.mjs
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { APP, accessToken, launch, rpc, sleep, startTable } from "../lib.mjs";
@@ -28,9 +27,6 @@ const home = join(scratch, "longtable");
 const claudeHome = join(scratch, "claude");
 const project = join(scratch, "Projects", "Bakery");
 mkdirSync(join(home, "secrets"), { recursive: true });
-const savedSignIn = join(homedir(), ".longtable", "secrets", process.platform === "win32" ? "claude-token.bin" : "claude-token");
-if (!existsSync(savedSignIn)) { console.log("needs the saved Claude sign-in"); process.exit(1); }
-copyFileSync(savedSignIn, join(home, "secrets", process.platform === "win32" ? "claude-token.bin" : "claude-token"));
 mkdirSync(project, { recursive: true });
 execFileSync("git", ["init", "-q", project]);
 writeFileSync(join(project, "README.md"), "# Bakery\nA made-up shop.\n");

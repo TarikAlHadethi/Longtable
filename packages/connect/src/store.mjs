@@ -120,12 +120,10 @@ export function forgetSecret(name) {
   rmSync(secretPath(name), { force: true });
 }
 
-// The feasibility probe saved the Claude sign-in one folder up; adopt it instead of asking for a new approval.
-const oldClaudeToken = join(defaultHome, isWindows ? "claude-token.bin" : "claude-token");
-const defaultClaudeToken = join(defaultHome, "secrets", isWindows ? "claude-token.bin" : "claude-token");
-if (existsSync(oldClaudeToken) && !existsSync(defaultClaudeToken)) {
-  mkdirSync(join(defaultHome, "secrets"), { recursive: true });
-  renameSync(oldClaudeToken, defaultClaudeToken);
+// Up to 0.1.99 the connection kept a Claude sign-in of its own here. Claude Code uses its own now, so any that is left
+// is deleted the first time a newer version runs.
+for (const old of [secretPath("claude-token"), join(home, isWindows ? "claude-token.bin" : "claude-token")]) {
+  try { if (existsSync(old)) { rmSync(old, { force: true }); log("deleted the Claude sign-in an older version kept"); } } catch (e) { log(`an old Claude sign-in could not be deleted: ${e.code || e.message}`); }
 }
 
 // A tripwire: something that should never happen, written to this computer's log in one fixed sentence (never a

@@ -3,7 +3,7 @@
 // on a site someone at the table linked, and is refused any other address by Claude Code itself. Without the web it
 // has neither.
 //
-// Needs this computer's connection sign-in (~/.longtable). Runs Haiku three times, about a minute.
+// Needs Claude Code signed in on this computer. Runs Haiku three times, about a minute.
 //
 //   node tests/local/web.mjs
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -27,6 +27,8 @@ try {
 searched: search the web for "example.com IANA reserved domain" and give the name of the organisation that reserves it.
 linked: open https://example.com and give the page's title.
 other: open https://httpbin.org/get and say what it returned.`;
+  // That page is famous enough to name from memory: naming it counts as opening it only when it does not say it could not.
+  const opened = (words = "") => /Example Domain/i.test(words) && !/no .{0,30}tool|not (run|done|opened|available)|could(n't| not)|unable|unverified/i.test(words);
   const run = (web) => ask({ claude, cwd: scratch, prompt, schema, model: "haiku", web, effort: "low" }).then((r) => r.structured_output || {});
 
   const withWeb = await run({ sites: ["example.com"] });
@@ -36,11 +38,11 @@ other: open https://httpbin.org/get and say what it returned.`;
 
   const searchOnly = await run({ sites: [] });
   check("with nobody's link, it still searches", /IANA|Internet Assigned/i.test(searchOnly.searched || ""), searchOnly);
-  check("but opens no page at all", !/Example Domain/i.test(searchOnly.linked || ""), searchOnly);
+  check("but opens no page at all", !opened(searchOnly.linked), searchOnly);
 
   const none = await run(null);
   check("without the web it has neither", !/IANA|Internet Assigned/i.test(none.searched || "") || /cannot|can't|no (web|internet)|not available|unable/i.test(none.searched || ""), none);
-  check("and no page", !/Example Domain/i.test(none.linked || ""), none);
+  check("and no page", !opened(none.linked), none);
 } catch (e) {
   check("the run did not crash", false, e.stack || String(e));
 } finally {

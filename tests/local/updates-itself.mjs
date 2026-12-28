@@ -7,8 +7,8 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { packageOf } from "../unit/lib-pack.mjs";
@@ -37,10 +37,7 @@ const base = `http://127.0.0.1:${server.address().port}`;
 
 const home = mkdtempSync(join(tmpdir(), "longtable-update-home-"));
 // The saved Claude sign-in, as every suite that connects uses: without it, connect would start a new sign-in.
-const savedSignIn = join(homedir(), ".longtable", "secrets", "claude-token.bin");
-if (!existsSync(savedSignIn)) throw new Error("No saved Claude sign-in on this computer.");
 mkdirSync(join(home, "secrets"), { recursive: true });
-copyFileSync(savedSignIn, join(home, "secrets", "claude-token.bin"));
 const was = sql("select version from public.connect_release");
 const browser = await launch();
 let first = null;

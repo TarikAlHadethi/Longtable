@@ -90,7 +90,7 @@ the code as it is (last brought up to date 12 Dec 2026); update it with every ch
 | A live push is lost and someone acts on stale state | Pages re-read the database on reconnect, on returning to the tab, and on a timer | db/client-page (pushes dropped on purpose) |
 | An error report leaks a message, a name, an email, a file name or a key | Web app only, real site only; every report rebuilt from a short safe list in `apps/web/lib/report.mjs` | unit/report |
 | Someone gets their computer linked to another person's account (a link sent to them) | Linking needs the account's own yes on /link, which says to link only a computer you just added Longtable to; the token goes only to the program holding the link's secret, once; links last 15 minutes; the person sees and unlinks their computers. Known: a person who presses yes on a link someone else sent them links that someone's computer | db/computers |
-| A teammate's request, run on a person's computer, reads or changes their Claude memory, instructions or conversations, or anything outside its copy | It runs as Claude Code with only the person's user-level settings, inside a folder of links made for that one run: their `~/.claude/CLAUDE.md` and that project's memory files, hardlinked, never read by the connection; their conversations are never linked or read. Its rules deny every shell and hook, reading or writing secret files, and editing the links; the web is searching, plus opening pages only on public sites people at the table linked in that chat (no sign-in, port, IP or local name), enforced by Claude Code's own permission rules, so it cannot send what it read to an address of an attacker's choosing (a search query is the one way out, and it is told never to put the project or its person's notes in one); it reads and edits only its own clean copy; the folder of links is removed when the run ends and at every start | local/remembers, ai/same-claude, local/web, unit/prompts |
+| A teammate's request, run on a person's computer, reads or changes their Claude memory, instructions or conversations, or anything outside its copy | It runs as Claude Code with none of anyone's settings, given a folder of links made for that one run: their `~/.claude/CLAUDE.md` and that project's memory files, hardlinked, never read by the connection; their conversations are never linked or read. Its rules deny every shell and hook, reading or writing secret files, and editing the links; the web is searching, plus opening pages only on public sites people at the table linked in that chat (no sign-in, port, IP or local name), enforced by Claude Code's own permission rules, so it cannot send what it read to an address of an attacker's choosing (a search query is the one way out, and it is told never to put the project or its person's notes in one); it reads and edits only its own clean copy; the folder of links is removed when the run ends and at every start | local/remembers, ai/same-claude, local/web, unit/prompts |
 | An update reaches a plugin install without Anthropic's review | A copy installed as the Claude Code plugin never fetches the connection from npm: its updates come only with a newer plugin, which setup puts in place at the next Claude Code start | unit/update |
 | A key is committed to the repository | A pre-commit scan of everything staged; the whole history can be scanned | unit/scan |
 
@@ -111,15 +111,16 @@ Client messages (30 an hour, 60 with a copy), new tables (10 a day), connect cod
   committed by mistake. The key filters catch common key shapes, not all of them.
 - **The copy guard is a filter, not a wall.** It is why the owner confirms that previews hold no real data or keys.
 - **A handout can load scripts from three public code hosts**, and so could put words in such an address.
-- **A different Claude account on the same computer** reuses the connection's saved sign-in until it signs in again.
+- **The connection keeps no Claude sign-in.** Claude Code uses its own, so whichever account it is signed in to on that
+  computer is the one that runs; a sign-in an older version (up to 0.1.99) kept is deleted when a newer one first runs.
 - **Windows sign-in start.** The connection starts from Task Scheduler; a start at Windows sign-in has not been seen
   end to end.
 - **Full Claude Code mode is the person's own Claude Code**, so an allowed command runs as them, on their computer,
   with what they can reach. In their own folder, the default, Longtable adds no sandbox of its own: their rules, the
   mode they picked and their answers are the wall. With "Work in my folder" off it runs in Claude Code's sandbox on
-  Mac and Linux; Windows has none. A command they allow can read the job's own approval key and
-  the connection's Claude sign-in from its environment: the key only asks that person about that job, and the
-  sign-in only makes model requests on their own plan.
+  Mac and Linux; Windows has none. A command they allow can read the job's own approval key from
+  its environment, which only asks that person about that job, and whatever else that person can read, Claude Code's own
+  sign-in included, as at home.
 - **In full Claude Code mode, other people's words still reach a Claude that can run commands.** It is told that only
   its own person decides what it runs, and everything from others is fenced as information, but a teammate's message,
   a client's words in the history, another AI's view or a handout could still talk it into a command that the

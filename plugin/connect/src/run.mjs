@@ -697,7 +697,7 @@ async function work(rpc, seat, engines, raw) {
     }
     // A locked run (a view, a review, the table's answer, a teammate's request): Claude Code loads their standing
     // instructions and this project's memory through a settings folder of links, and Longtable never reads them.
-    if (own && !full && !folder) { known = remembers(seat, dir, job.job_id); if (known) { job = { ...job, remembers: true }; log(`${job.kind}: ${known.linked} of their instruction and memory files loaded for the run`); } }
+    if (own && !full && !folder) { known = remembers(seat, job.job_id); if (known) { job = { ...job, remembers: true }; log(`${job.kind}: ${known.linked} of their instruction and memory files loaded for the run`); } }
     // Places on this computer that the connection's own person pointed at in their own message.
     let laid = null;
     if (job.own_paths && seat.kind === "claude") {
