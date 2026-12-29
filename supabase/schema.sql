@@ -6015,10 +6015,13 @@ declare
   line text;
   n integer := 0;
 begin
-  select * into j from public.jobs where id = job and member_id = c.member_id and status = 'running';
-  if not found or j.kind not in ('look', 'answer', 'work', 'catchup') then
+  -- The listener's come just after its decision, which is never held back for them.
+  select * into j from public.jobs where id = job and member_id = c.member_id
+     and (status = 'running' or (kind = 'listen' and status = 'done' and finished_at > now() - interval '5 minutes'));
+  if not found or j.kind not in ('look', 'answer', 'work', 'catchup', 'listen') then
     return 0;
   end if;
+  if j.kind <> 'listen' then
   update public.jobs set notes_used = jsonb_build_object('talked', coalesce(talked, false), 'from',
       (select coalesce(jsonb_agg(m.id), '[]'::jsonb) from public.members m
         where m.id = any(used) and m.table_id = j.table_id and m.id <> c.member_id and m.share_notes))
@@ -6028,6 +6031,7 @@ begin
       on conflict (member_id, chat_id) do update set at = greatest(public.notes_checked.at, excluded.at);
   end if;
   delete from public.shared_notes where member_id = c.member_id and id = any(drop_);
+  end if;
   if not (select m.share_notes from public.members m where m.id = c.member_id)
      or exists (select 1 from public.chats ch where ch.id = j.chat_id and (ch.private or ch.answers = 'off')) then
     return 0;
@@ -6337,9 +6341,19 @@ declare
   c public.connections := public.connection_for(token);
   j public.jobs;
 begin
-  select * into j from public.jobs where id = job and member_id = c.member_id and status = 'running';
-  if not found or j.kind not in ('look', 'answer', 'work', 'catchup') then
+  -- What was heard is looked over just after the decision, which is never held back for it.
+  select * into j from public.jobs where id = job and member_id = c.member_id
+     and (status = 'running' or (kind = 'listen' and status = 'done' and finished_at > now() - interval '5 minutes'));
+  if not found or j.kind not in ('look', 'answer', 'work', 'catchup', 'listen') then
     return null;
+  end if;
+  -- Listening only picks out what is worth noting, so it is handed no one else's notes.
+  if j.kind = 'listen' then
+    return jsonb_build_object('others', '[]'::jsonb, 'away', '[]'::jsonb,
+      'keeps', (select m.share_notes from public.members m where m.id = c.member_id)
+               and not exists (select 1 from public.chats ch where ch.id = j.chat_id and (ch.private or ch.answers = 'off')),
+      'mine', (select coalesce(jsonb_agg(jsonb_build_object('id', n.id, 'at', n.created_at, 'body', n.body) order by n.created_at), '[]'::jsonb)
+                 from public.shared_notes n where n.member_id = c.member_id));
   end if;
   return jsonb_build_object(
     -- Whether what it learns here may become a note at all.
