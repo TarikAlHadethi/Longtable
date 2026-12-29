@@ -17,7 +17,7 @@ import { apply as applyInstalls, askFor, grantedNow, markFetched, register as re
 import { isPdf } from "./documents.mjs";
 import { attachedPrompt, commandPrompt, fetchAttachments, tidyFiles, fetchLinks, linkedSites, linksIn, loadCommand, materialsPrompt, scanCommands, shareable } from "./extras.mjs";
 // The kinds of team job that may search the web and open the pages people linked, when locked.
-import { NOTES_KINDS, cleanTeammates, notesOut } from "./shared-notes.mjs";
+import { HEARD_SCHEMA, NOTES_KINDS, cleanTeammates, heardPrompt, heardSystem, listOf, notesOut, readHeard, worthHearing } from "./shared-notes.mjs";
 const WEB_KINDS = new Set(["look", "answer", "work", "combine", "view", "review", "plan"]);
 import { execFile, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -27,7 +27,7 @@ import { client } from "./api.mjs";
 import { TALKING, ask, findClaude, stopAll } from "./claude.mjs";
 import { askCodex, codexLimits, findCodex } from "./codex.mjs";
 import { packCode } from "./pack.mjs";
-import { changedSoFar, closeTree, keepWork, fileFolder, folderChanges, folderState, freshCopy, isAddress, pushPlan, sourceFor, trustedRepo, landTree, landWork, neverCommit, openBranch, openTree, openWork, ownFolder, layTree, tidyTrees, patchOf, realRepo, refreshBranch, safeTable, treeChanges, undoCommit, workBranch } from "./repo.mjs";
+import { changedSoFar, closeTree, keepWork, fileFolder, folderChanges, knownRepo, folderState, freshCopy, isAddress, pushPlan, sourceFor, trustedRepo, landTree, landWork, neverCommit, openBranch, openTree, openWork, ownFolder, layTree, tidyTrees, patchOf, realRepo, refreshBranch, safeTable, treeChanges, undoCommit, workBranch } from "./repo.mjs";
 import { alwaysRules } from "./approve-server.mjs";
 import { bridgeKey, forkBridge } from "./local.mjs";
 import { fileURLToPath } from "node:url";
@@ -447,6 +447,30 @@ async function workListen(rpc, seat, engines, job) {
   // The plan's use moves with every message heard, not only with bigger jobs, so Usage stays current. The person's
   // own model is kept: the listener runs on its own small one.
   if (limits) await report(rpc, seat, { ai: "claude", ...limits, models: ["opus", "sonnet", "haiku"] }, null);
+  if (act === "silent" || act === "reply") await noteHeard(rpc, seat, engines, job);
+}
+
+// What a message between people says that their teammates' AIs should know, looked for once the decision is out. When an
+// AI answers, that AI writes the notes itself. It never fails the listening.
+async function noteHeard(rpc, seat, engines, job) {
+  try {
+    const teammates = cleanTeammates(await rpc("runner_teammates", { token: seat.token, job: job.job_id }));
+    if (!teammates) return;
+    const j = { ...job, teammates };
+    if (!worthHearing(j)) return;
+    let heard;
+    if (seat.kind === "codex") {
+      const r = await askCodex({ codex: engines.codex, prompt: `${heardSystem(j)}${NL}${NL}${heardPrompt(j)}`, schema: HEARD_SCHEMA });
+      heard = r.tools.length ? [] : listOf(r.structured_output?.notes, 3);
+    } else {
+      const r = await ask({ claude: engines.claude, cwd: join(home, "empty"), model: process.env.LONGTABLE_LISTEN_MODEL || "haiku", timeoutMs: 60 * 1000, prompt: heardPrompt(j), system: heardSystem(j), tools: "" });
+      if (r.is_error) throw new Error(r.result || "Claude Code reported an error");
+      heard = readHeard(r.result);
+    }
+    if (!heard.length) return;
+    const n = await rpc("runner_notes", { token: seat.token, job: job.job_id, add_: heard, drop_: [], used: [], talked: false });
+    if (n) log(`listen job ${job.job_id}: ${n} shared note(s) added`);
+  } catch (e) { log(`listen job ${job.job_id}: no shared notes from it: ${plain(e)}`); }
 }
 
 // Notes: the smallest model, no tools, nothing written in the chat. The handout is the notes.
@@ -808,7 +832,7 @@ async function work(rpc, seat, engines, raw) {
     const askOpts = {
       session: session ? { id: session.id, resume: session.resume } : null,
       full: fullRun ? { mcp: fullRun.mcp, allow: fullRun.allow, project: fullRun.project, mode: job.mode || null, folder: !!folder, hooks: inbox ? inbox.hooks : null,
-        ...(folder ? pushPlan(folder, trustedRepo(seat, job.repo, job.use_repo), job.push_anywhere === true) : {}) } : null,
+        ...(folder ? pushPlan(folder, trustedRepo(seat, job.repo, job.use_repo) || knownRepo(folder, job.repo), job.push_anywhere === true) : {}) } : null,
       files,
       web,
       remembers: known ? known.dir : null,

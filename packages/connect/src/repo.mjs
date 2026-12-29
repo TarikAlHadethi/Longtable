@@ -126,6 +126,13 @@ export function trustedRepo(seat, repo, agreed) {
   return null;
 }
 
+// The table's repository, when the person's own folder already has it as a remote. Enough for a push they asked for from
+// that folder: at home the same push would go through. Reading from it and landing branches there still need their yes.
+export function knownRepo(folder, repo) {
+  if (!folder || !repo || !isAddress(repo) || !addressKey(repo) || /^(https|ssh):\/\/[^/]*@/i.test(repo)) return null;
+  return remotesOf(folder).some((r) => r.urls.some((u) => sameAddress(u, repo))) ? repo : null;
+}
+
 // Where this job reads the team's code from and lands its branches: the trusted table repository, else what this
 // connection was connected with. Changing the table's repository takes effect without connecting again.
 export function sourceFor(seat, repo, agreed) {

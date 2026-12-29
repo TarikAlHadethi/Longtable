@@ -326,7 +326,7 @@ try {
   }
   // The table's repository and the person's own folder (section 1 of the parity work).
   {
-    const { addressKey, sameAddress, resolveSource, folderFor, sourceFor, pushPlan } = await import("../../packages/connect/src/repo.mjs");
+    const { addressKey, sameAddress, resolveSource, folderFor, sourceFor, pushPlan, knownRepo } = await import("../../packages/connect/src/repo.mjs");
     const { fullEnv } = await import("../../packages/connect/src/claude.mjs");
     check("one repository written as https, ssh or with .git is one", sameAddress("https://github.com/Team/App.git", "git@github.com:team/app")
       && sameAddress("ssh://git@github.com/team/app", "https://github.com/team/app/") && !sameAddress("https://github.com/team/app", "https://github.com/team/app-evil")
@@ -379,6 +379,8 @@ try {
     check("in their folder pushes go only to the table's repository", plan.noPush === false && plan.pushTo.includes(TEAM) && plan.pushTo.includes("https://github.com/team/app.git")
       && !plan.pushTo.some((u) => u.includes("client-repo")), plan);
     check("with no table repository nothing may be pushed, and anywhere means anywhere", pushPlan(mine, null, false).pushTo.length === 0 && pushPlan(mine, TEAM, true).pushTo === null);
+    check("a push needs no yes once their folder has the table's repository as a remote, and gets none otherwise",
+      knownRepo(mine, TEAM) === TEAM && knownRepo(mine, "https://github.com/team/other") === null && knownRepo(null, TEAM) === null && knownRepo(mine, null) === null);
     // For a real push, the team's remote is a local bare repository standing in for GitHub.
     git(mine, "remote", "set-url", "backup", teams);
     const guarded = { ...fullEnv({ hooksOff: false, pushTo: pushPlan(mine, teams, false).pushTo }), GIT_TERMINAL_PROMPT: "0" };

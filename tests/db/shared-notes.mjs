@@ -49,6 +49,18 @@ try {
   check("a key in a note is hidden", !notesOf(samId).includes("x".repeat(30)));
   await anon("runner_finish", { token: device.sam, job, answer: "Noted.", info: { read: "main" } });
 
+  // Said to a person, with no AI asked: Sam's own AI still notes it, once its listening is over.
+  job = runJob(samId, "maya the staff import is tested, it passed", "listen");
+  await anon("runner_finish", { token: device.sam, job, answer: "", info: { act: "silent" } });
+  const mineOnly = (await anon("runner_teammates", { token: device.sam, job })).body;
+  check("after listening, its own notes are handed over and nobody else's", mineOnly?.keeps === true && mineOnly.mine.length >= 1 && mineOnly.others.length === 0, mineOnly);
+  await anon("runner_notes", { token: device.sam, job, add_: ["Sam tested the staff import and it passed."] });
+  check("what people say to each other becomes a note", notesOf(samId).includes("staff import"), notesOf(samId));
+  check("another person's connection cannot note it", (await anon("runner_notes", { token: device.maya, job, add_: ["Not about Maya at all"] })).body === 0);
+  psql(`update public.jobs set finished_at = now() - interval '6 minutes' where id = '${job}'`);
+  check("nor can it later on", (await anon("runner_notes", { token: device.sam, job, add_: ["Much too late for this"] })).body === 0);
+  psql(`delete from public.shared_notes where member_id = '${samId}' and body like '%staff import%'`);
+
   // Maya asks while Sam is away: her own AI is handed his notes.
   job = runJob(maya, "should we switch the login to google only tonight?");
   const handed = (await anon("runner_teammates", { token: device.maya, job })).body;
