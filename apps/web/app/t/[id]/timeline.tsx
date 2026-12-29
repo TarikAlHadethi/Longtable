@@ -146,9 +146,19 @@ function Group({ steps, load, live, open }: { steps: Step[]; open?: boolean; loa
   );
 }
 
+// A question an AI asked its person, and what they answered, as their own message in the chat.
+export function Answered({ a, mine, bubble }: { a: Said; mine: boolean; bubble: string }) {
+  return (
+    <div className={styles.answered} data-testid="answered">
+      {a.asked && <div className={styles.answeredAsked}>{a.asked}</div>}
+      <div className={`${styles.bubble} ${mine ? styles.answeredMine : ""}`} data-bubble={mine ? bubble : "stone"}>{a.text}</div>
+    </div>
+  );
+}
+
 const SHOWN = 4;
 type Block = { said: Said } | { steps: Step[] };
-export function Timeline({ id, steps, said, load, done = false }: { id: string; steps: Step[]; said: Said[]; load?: LoadSteps; done?: boolean }) {
+export function Timeline({ id, steps, said, load, done = false, mine = false, bubble = "mint" }: { mine?: boolean; bubble?: string; id: string; steps: Step[]; said: Said[]; load?: LoadSteps; done?: boolean }) {
   const [all, setAll] = useState(false);
   const blocks = useMemo(() => {
     const out: Block[] = [];
@@ -171,7 +181,8 @@ export function Timeline({ id, steps, said, load, done = false }: { id: string; 
     <div className={styles.brLog} data-testid="timeline">
       {from > 0 && <button type="button" className={styles.toolLink} data-testid="said-earlier" onClick={() => setAll(true)}>{words.length - SHOWN} earlier</button>}
       {blocks.map((b, i) => (i < from ? null : "said" in b
-        ? <div key={`w${b.said.at}`} className={styles.brText} data-testid="said-line">{b.said.text}</div>
+        ? b.said.who === "person" ? <Answered key={`w${b.said.at}`} a={b.said} mine={mine} bubble={bubble} />
+        : <div key={`w${b.said.at}`} className={styles.brText} data-testid="said-line">{b.said.text}</div>
         : <Group key={`s${keyOf(b.steps[0])}`} steps={b.steps} live={!done} load={one} open={done && blocks.length === 1} />))}
     </div>
   );

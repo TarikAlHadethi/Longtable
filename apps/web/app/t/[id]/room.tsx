@@ -1562,8 +1562,15 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
             }}
             onReply={async (a, words) => {
               setApprovals((prev) => prev.filter((x) => x.id !== a.id));
+              // In the chat at once, with its AI thinking under it; the table's own copy replaces this one.
+              const at = new Date().toISOString();
+              const mineNow = (j: Job) => ({ ...j, progress: "\"Thinking", said: [...(j.said ?? []), { at, who: "person" as const, asked: a.summary, text: words }],
+                steps: (j.steps ?? []).map((s) => (s.kind === "ask" && s.state === "running" ? { ...s, state: "done" as const, end: at } : s)) });
+              setJobs((prev) => prev.map((j) => (j.id === a.job_id ? mineNow(j) : j)));
               const { error } = await supabase.rpc("answer_question", { a: a.id, words });
-              if (error) { didNotTake("That answer did not reach your Claude. Try again."); readApprovals(); }
+              if (error) {
+                setJobs((prev) => prev.map((j) => (j.id === a.job_id ? { ...j, said: (j.said ?? []).filter((x) => x.at !== at) } : j)));
+                didNotTake("That answer did not reach your Claude. Try again."); readApprovals(); }
             }} />
 
         {view === "table" && (
@@ -1668,7 +1675,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
                   </div>
                 </div>
               )}
-              {backRoom.length > 0 && <BackRoom entries={backRoom} byId={byId} connections={connections} aiWord={aiWord} onStop={stopJob} thoughts={thoughts} loadSteps={loadSteps} />}
+              {backRoom.length > 0 && <BackRoom entries={backRoom} byId={byId} connections={connections} aiWord={aiWord} onStop={stopJob} thoughts={thoughts} loadSteps={loadSteps} me={self} />}
             </div>
           </div>
 

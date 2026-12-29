@@ -39,9 +39,29 @@ try {
     await o.page.getByTestId("choice").last().scrollIntoViewIfNeeded();
     check(`${name}: the last choice can be reached`, await o.page.getByTestId("choice").last().isVisible());
   }
-  await o.page.getByTestId("choice").last().click();
-  await o.page.waitForSelector("[data-kind=question]", { state: "detached" });
-  check("choosing answers it", psql(`select answer from public.approvals where job_id = '${job}'`).startsWith("Way 4"));
+  // Answering shows in the chat at once, as their own message, with the AI thinking under it: never just a closed card.
+  await o.page.setViewportSize({ width: 1366, height: 900 });
+  psql(`update public.jobs set question_id = null, progress = 'waiting for an answer to its question', steps = jsonb_build_array(jsonb_build_object('at', now(), 'id', 'call_q', 'kind', 'ask', 'state', 'running', 'text', 'waiting for an answer to its question')) where id = '${job}'`);
+  await o.page.waitForFunction(() => /Waiting for an answer/i.test(document.querySelector("[data-testid=back-room]")?.textContent || ""), null, { timeout: 15000 }).catch(() => {});
+  const words = "Delete it, but keep old bookings as they are";
+  await o.page.getByTestId("answer-own").fill(words);
+  const t0 = Date.now();
+  await o.page.getByTestId("answer-own").press("Enter");
+  await o.page.waitForSelector("[data-testid=answered]", { timeout: 5000 }).catch(() => {});
+  const took = Date.now() - t0;
+  const room = () => o.page.locator("[data-testid=back-room]").innerText();
+  const now = await room();
+  check("what was typed shows in the chat at once, under the question", took < 1000 && /How should erasing[\s\S]*Delete it, but keep old bookings/.test(now), { took, now });
+  check("and its AI is thinking under it, not waiting", /Delete it, but keep[\s\S]*Thinking/.test(now) && !/Waiting for an answer/i.test(now), now);
+  await o.page.waitForTimeout(1500);
+  check("the table keeps it, once", psql(`select answer from public.approvals where job_id = '${job}'`) === words && (await o.page.locator("[data-testid=answered]").count()) === 1 && psql(`select jsonb_array_length(said) from public.jobs where id = '${job}'`) === "1", await room());
+  if (process.env.SHOTS) await o.page.screenshot({ path: `${process.env.SHOTS}/answered.png` });
+  psql(`update public.jobs set status = 'done', finished_at = now() where id = '${job}'`);
+  psql(`insert into public.messages (table_id, chat_id, member_id, kind, by_ai, body, meta) values ('${o.tableId}', '${chat}', '${maya}', 'answer', true, 'Built it.', jsonb_build_object('job', '${job}', 'read', 'main', 'model', 'claude-opus-5-6'))`);
+  await o.page.reload();
+  await o.page.waitForSelector("[data-ai=true]");
+  const kept = await o.page.locator("[data-ai=true]").last().innerText();
+  check("and it stays over the finished answer", /Delete it, but keep old bookings[\s\S]*Built it/.test(kept), kept);
 } finally { await browser.close(); }
 console.log(fail ? `${fail} failed` : "all passed");
 process.exit(fail ? 1 : 0);

@@ -493,6 +493,13 @@ begin
     raise exception 'an answer cannot be empty';
   end if;
   update public.approvals set status = 'allowed', answer = left(clean, 2000), decided_at = now() where id = a;
+  -- Shown in the chat at once, for everyone in it, under what was asked; and its AI is no longer waiting for it.
+  update public.jobs j
+     set said = j.said || jsonb_build_array(jsonb_build_object('at', clock_timestamp(), 'who', 'person', 'asked', left(public.kept_shell(r.summary, 1200), 600), 'text', left(public.kept_shell(clean, 2000), 2000))),
+         progress = '"Thinking',
+         steps = (select coalesce(jsonb_agg(case when s ->> 'kind' = 'ask' and s ->> 'state' = 'running' then s || jsonb_build_object('state', 'done', 'end', now()) else s end order by n), '[]'::jsonb)
+                    from jsonb_array_elements(j.steps) with ordinality e(s, n))
+   where j.id = r.job_id and j.status = 'running';
   perform realtime.send(jsonb_build_object('table', 'approvals', 'record', jsonb_build_object('id', a, 'member_id', r.member_id)),
     'UPDATE', 'team:' || r.table_id::text, true);
 end;
@@ -3781,6 +3788,26 @@ end;
 $$;
 
 --
+-- Name: mark_answers(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mark_answers() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  given jsonb;
+begin
+  if new.by_ai and new.kind = 'answer' and new.meta ? 'job' then
+    select jsonb_agg(v - 'who' order by n) into given
+      from public.jobs j, jsonb_array_elements(j.said) with ordinality e(v, n) where j.id::text = new.meta ->> 'job' and v ->> 'who' = 'person';
+    if given is not null then new.meta := new.meta || jsonb_build_object('answered', given); end if;
+  end if;
+  return new;
+end;
+$$;
+
+--
 -- Name: mark_notes_used(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -6602,7 +6629,7 @@ declare
   mins int := floor(extract(epoch from now() - coalesce(j.started_at, j.created_at)) / 60);
   took text;
   who text;
-  last text := j.said -> -1 ->> 'text';
+  last text := (select v ->> 'text' from jsonb_array_elements(j.said) with ordinality e(v, n) where not (v ? 'who') order by n desc limit 1);
   now_doing text := case when j.progress is not null and left(j.progress, 1) <> '"' then j.progress end;
 begin
   select display_name into who from public.members where id = j.member_id;
@@ -9750,6 +9777,12 @@ CREATE TRIGGER messages_gone_broadcast AFTER DELETE ON public.messages FOR EACH 
 CREATE TRIGGER messages_heard AFTER INSERT ON public.messages FOR EACH ROW EXECUTE FUNCTION public.hear_message();
 
 --
+-- Name: messages messages_mark_answers; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER messages_mark_answers BEFORE INSERT ON public.messages FOR EACH ROW EXECUTE FUNCTION public.mark_answers();
+
+--
 -- Name: messages messages_mark_notes; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -12611,6 +12644,13 @@ GRANT ALL ON FUNCTION public.main_owner_first() TO service_role;
 REVOKE ALL ON FUNCTION public.make_chat(t uuid, chat_name text, chat_about text, who text, people uuid[], take_notes boolean, ai_answers text) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.make_chat(t uuid, chat_name text, chat_about text, who text, people uuid[], take_notes boolean, ai_answers text) TO authenticated;
 GRANT ALL ON FUNCTION public.make_chat(t uuid, chat_name text, chat_about text, who text, people uuid[], take_notes boolean, ai_answers text) TO service_role;
+
+--
+-- Name: FUNCTION mark_answers(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mark_answers() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.mark_answers() TO service_role;
 
 --
 -- Name: FUNCTION mark_notes_used(); Type: ACL; Schema: public; Owner: -

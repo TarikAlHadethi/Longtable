@@ -14,7 +14,7 @@ import { fileLink, githubBase, landedBranch, onlyLocal } from "@/lib/file-links.
 import type { browserClient } from "@/lib/supabase/browser";
 import { useEffect, useState } from "react";
 import { drafted, TodoList } from "./back-room";
-import { Timeline } from "./timeline";
+import { Answered, Timeline } from "./timeline";
 import { useReveal } from "./reveal";
 import { Glide } from "./glide";
 import { readThinking, Thought } from "./thinking";
@@ -27,7 +27,8 @@ import styles from "./room.module.css";
 // half a box.
 // An answer from the table: one AI's, or one combined from several. Every answer speaks as the table; whose AI wrote
 // it, what it read and the back-room views are behind the one line over it.
-export function Answer({ m, members, views, again, follows = false, pages = [], onOpenPage, files = null, repo = null, onRun, onOpenFile, fresh = false, task, onKeep, onApprove, supabase }: {
+export function Answer({ m, members, views, again, follows = false, pages = [], onOpenPage, files = null, repo = null, onRun, onOpenFile, fresh = false, task, onKeep, onApprove, supabase, mine = false, bubble = "mint" }: {
+  mine?: boolean; bubble?: string;
   m: Message; members: Map<string, Member>; views: Message[]; again?: boolean; follows?: boolean; pages?: Page[]; onOpenPage?: (id: string) => void;
   files?: React.ReactNode; repo?: string | null; onRun?: (line: string) => void;
   // A file it names, pressed: opened in the reader's own editor, when their computer's connection is there.
@@ -120,7 +121,7 @@ export function Answer({ m, members, views, again, follows = false, pages = [], 
                       {steps.length > 1 && <div className={styles.stepWho}>{x.who}</div>}
                       {x.thought && <Thought text={x.thought} />}
                       {x.todos.length > 0 && <TodoList todos={x.todos} />}
-                      <Timeline id={x.id} steps={x.steps} said={x.said} done />
+                      <Timeline id={x.id} steps={x.steps} said={x.said.filter((w) => w.who !== "person")} done />
                     </div>
                   ))}
                 </div>
@@ -153,6 +154,8 @@ export function Answer({ m, members, views, again, follows = false, pages = [], 
             </div>
           </details>
         )}
+        {/* What its person answered on the way stays in the chat, over the answer it led to. */}
+        {(m.meta?.answered ?? []).map((a) => <Answered key={a.at} a={a} mine={mine} bubble={bubble} />)}
         {/* A file it names links to that file in the team's repository, at what it read. */}
         <Glide active={shownText !== m.body}><div className={`${styles.messageText} ${styles.aiText}`}><Prose text={shownText} link={repo ? fileLink(repo, m.meta?.read, m.meta?.sources) : undefined} onRun={onRun} open={onOpenFile} /></div></Glide>
         {/* What the work changed, kept in sight under the answer as Claude shows its changed files, with Keep it. */}

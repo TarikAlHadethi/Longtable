@@ -59,7 +59,7 @@ export const MessageRow = memo(function MessageRow({ m, who, mine, follows, held
     );
   }
   if (m.by_ai) {
-    return <Answer m={m} members={members} views={views} follows={follows} pages={pages} onOpenPage={onOpenPage}
+    return <Answer m={m} mine={mine} bubble={who?.bubble ?? "mint"} members={members} views={views} follows={follows} pages={pages} onOpenPage={onOpenPage}
       files={m.meta?.files?.length ? <div className={styles.sayFiles}><Files supabase={supabase} files={m.meta.files} /></div> : null}
       repo={repo} again={again} onRun={onRun} onOpenFile={onOpenFile} fresh={fresh} task={task} onKeep={onKeep} onApprove={onApprove} supabase={supabase} />;
   }

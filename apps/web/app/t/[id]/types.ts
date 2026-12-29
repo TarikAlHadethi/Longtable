@@ -29,6 +29,8 @@ export type Message = {
     // When its writer last changed its words.
     edited?: string;
     thought?: boolean;
+    // What its person answered the questions it asked on the way.
+    answered?: Said[];
     // The teammates whose shared notes this answer relied on, and whether their side was argued before it was written.
     notes_from?: string[];
     talked?: boolean;
@@ -68,7 +70,7 @@ export type Job = {
   stage?: number;
   progress?: string | null;
   // What a person's own Claude wrote between steps while it works, newest last.
-  said?: { at: string; text: string }[];
+  said?: Said[];
   // Each step it took, as its heartbeat told them ("editing src/app.tsx"), oldest first.
   steps?: Step[];
   // Its own to-do list (Claude Code's TodoWrite), as it last changed.
@@ -202,5 +204,6 @@ export type StepDetail = { kind: "output"; text: string } | { kind: "diff"; file
 // A step: when it started and, once it has, ended; the command or address it ran; what it showed. A step sent live leaves
 // those out once it is over (`opens`), and they are read when someone opens it.
 export type Step = { at: string; text: string; detail?: StepDetail; id?: string; kind?: string; cmd?: string; state?: "running" | "done" | "failed" | "background"; end?: string; opens?: boolean; plus?: number; minus?: number };
-export type Said = { at: string; text: string };
+// What an AI said as it worked, or what its person answered it (`who`, with the question in `asked`).
+export type Said = { at: string; text: string; who?: "person"; asked?: string };
 export type Todo = { content: string; status: "pending" | "in_progress" | "completed"; active: string };

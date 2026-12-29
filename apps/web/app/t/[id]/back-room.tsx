@@ -88,7 +88,8 @@ export function useBackRoom(working: Job[], chatId: string | undefined, viewsByR
 }
 
 // The back room: each AI on this request, what it is on right now, and a tick when its part is in.
-export function BackRoom({ entries: backRoom, byId, connections, aiWord, onStop: stopJob, thoughts, loadSteps }: {
+export function BackRoom({ entries: backRoom, byId, connections, aiWord, onStop: stopJob, thoughts, loadSteps, me }: {
+  me: Member;
   entries: Entry[]; byId: Map<string, Member>; connections: Connection[]; aiWord: (id: string) => string; onStop: (id: string) => void;
   // Its thinking, only on the caller's own AI's jobs (thinking.tsx).
   thoughts?: Map<string, string>;
@@ -128,7 +129,7 @@ export function BackRoom({ entries: backRoom, byId, connections, aiWord, onStop:
                 : j.status === "failed" ? <div className={`${styles.brText} ${styles.workingFailed}`}>Couldn&apos;t finish: {j.error ?? "it gave up"}</div>
                 : j.status === "running" ? (
                   <>
-                    <Timeline id={j.id} steps={j.steps ?? []} said={j.said ?? []} load={loadSteps} />
+                    <Timeline id={j.id} steps={j.steps ?? []} said={j.said ?? []} load={loadSteps} mine={j.member_id === me.id} bubble={me.bubble ?? "mint"} />
                     {/* The answer as it is being written, in the answer's own type, as Claude's own answers form. */}
                     {j.draft ? <DraftText id={j.id} text={j.draft} />
                       : <Now job={j} thought={thoughts?.get(j.id)} waiting={waiting} quiet={quietFor(connections, j.member_id)} whose={byId.get(j.member_id)?.display_name ?? "Its person"} />}
