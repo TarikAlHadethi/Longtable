@@ -66,7 +66,8 @@ try {
   check("a done tick is one centred picture in a square box", ticks.img && Math.abs(ticks.w - ticks.h) < 0.5 && /50% 50%/.test(ticks.pos), ticks);
   check("done ones ticked", (await page.locator("[data-testid=todos] li[data-status=completed]").count()) === 1);
 
-  await page.click("[data-testid=steps-so-far] summary");
+  await page.locator("[data-testid=step-group] > summary").first().click();
+  await page.waitForTimeout(400);
   const test = page.locator("[data-testid=step]", { hasText: "npm test" });
   await test.locator("summary").click();
   await page.waitForFunction(() => /3 passed/.test(document.querySelector("[data-testid=step-output]")?.innerText || ""), null, { timeout: 5000 }).catch(() => {});

@@ -125,7 +125,7 @@ try {
   const ADD = 1000 + Math.floor(Math.random() * 8000);
   const MARK2 = String(6 * 7 + ADD);
   const count0 = await page.locator("[data-ai='true']").count();
-  await page.fill("textarea", `Run node -e "console.log('The number is ' + (6 * 7 + ${ADD}))" and read what it prints yourself, but do not repeat it in your reply: just reply with the single word done.`);
+  await page.fill("textarea", `First write one short line saying what you are about to do. Then run node -e "console.log('The number is ' + (6 * 7 + ${ADD}))" and read what it prints yourself, but do not repeat it in your reply: just reply with the single word done.`);
   await page.keyboard.press("Control+Enter");
   for (let i = 0; i < 420; i++) {
     if ((await page.locator("[data-ai='true']").count()) > count0) break;
@@ -167,7 +167,7 @@ try {
   // While it works, what she types reaches it at its next step, as at home, instead of becoming a request of its own.
   const MARK3 = `PAPAYA-${run}`;
   const count3 = await page.locator("[data-ai='true']").count();
-  await page.fill("textarea", `Run node -e "setTimeout(() => console.log('waited'), 20000)" (it takes about twenty seconds), then tell me it finished.`);
+  await page.fill("textarea", `First write one short line saying what you are about to do. Then run node -e "setTimeout(() => console.log('waited'), 20000)" (it takes about twenty seconds), then tell me it finished.`);
   await page.keyboard.press("Control+Enter");
   const waitCard = page.locator("[data-testid=approvals] [data-approval] [data-testid=allow]").first();
   await waitCard.waitFor({ timeout: 300000 });
@@ -175,15 +175,17 @@ try {
   await page.waitForTimeout(3000);
   await page.fill("textarea", `Also end your reply with the word ${MARK3}.`);
   await page.keyboard.press("Enter");
-  let sawWords = false;
+  let sawWords = false, sawRunning = false;
   for (let i = 0; i < 300; i++) {
     if ((await page.locator("[data-ai='true']").count()) > count3) break;
     if (await page.locator("[data-testid=said-between], [data-testid=said-line]").count()) sawWords = true;
+    if (await page.locator("[data-testid=step-group][data-running]").count()) sawRunning = true;
     const more = page.locator("[data-testid=approvals] [data-approval] [data-testid=allow]").first();
     if (await more.count()) await more.click().catch(() => {});
     await page.waitForTimeout(1000);
   }
   results.sawWords = sawWords;
+  check("the command showed as running while it ran", sawRunning);
   await page.waitForTimeout(15000);
   const answersNow = await page.locator("[data-ai='true']").count();
   const midway = (await page.locator("[data-ai='true']").nth(count3).textContent()) || "";

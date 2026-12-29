@@ -843,8 +843,8 @@ async function work(rpc, seat, engines, raw) {
       helper: job.kind !== "catchup" && !!job.teammates?.others.length,
       onNote: (n) => { if (n === TALKING) talked = true; if (n !== note) { note = n; soon(); } },
       onSaid: sayBetween,
-      // Each finished step with what it showed, and its to-do list as it changes, in order, one call at a time.
-      onStep: (n, detail) => { saying = saying.then(() => rpc("runner_step", { token: seat.token, job: job.job_id, note: n, detail })).catch((e) => log(`job ${job.job_id}: could not show a step: ${e.message}`)); },
+      // Each step as it starts and again as it ends, with what it ran and showed, and its to-do list as it changes, in order, one call at a time.
+      onStep: (call, step) => { saying = saying.then(() => rpc("runner_tool", { token: seat.token, job: job.job_id, call, step })).catch((e) => log(`job ${job.job_id}: could not show a step: ${e.message}`)); },
       // The answer as it is written, for the room to show forming: the newest words at most every 600 ms.
       onDraft: ["look", "answer", "combine"].includes(job.kind) ? (text) => {
         draft.text = text;

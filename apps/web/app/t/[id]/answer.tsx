@@ -8,12 +8,13 @@ import { Time } from "@/components/time";
 import { AI_NAME, AiLogo } from "@/components/ai-logo";
 import { firstName } from "@/lib/names";
 import { kindOfModel } from "./table-view";
-import type { Member, Message, Page, Step, Todo } from "./types";
+import type { Member, Message, Page, Said, Step, Todo } from "./types";
 import { PageCard } from "./page-window";
 import { fileLink, githubBase, landedBranch, onlyLocal } from "@/lib/file-links.mjs";
 import type { browserClient } from "@/lib/supabase/browser";
 import { useEffect, useState } from "react";
-import { drafted, StepLine, TodoList } from "./back-room";
+import { drafted, TodoList } from "./back-room";
+import { Timeline } from "./timeline";
 import { useReveal } from "./reveal";
 import { Glide } from "./glide";
 import { readThinking, Thought } from "./thinking";
@@ -41,18 +42,18 @@ export function Answer({ m, members, views, again, follows = false, pages = [], 
 }) {
   const shownText = useReveal(m.body, fresh && m.kind !== "intro", { from: m.meta?.job ? drafted.get(m.meta.job) ?? 0 : 0 });
   // Its steps, read when the line over the answer is opened: every AI's on the request, in order.
-  const [steps, setSteps] = useState<{ who: string; steps: Step[]; todos: Todo[]; thought?: string }[] | null>(null);
+  const [steps, setSteps] = useState<{ id: string; who: string; steps: Step[]; said: Said[]; todos: Todo[]; thought?: string }[] | null>(null);
   async function readSteps() {
     if (steps || !supabase || (!m.meta?.job && !m.meta?.round)) return;
-    const q = supabase.from("jobs").select("id, member_id, kind, steps, todos, created_at");
+    const q = supabase.from("jobs").select("id, member_id, kind, steps, said, todos, created_at");
     const { data, error } = await (m.meta?.round ? q.eq("round", m.meta.round) : q.eq("id", m.meta!.job!)).order("created_at");
     if (error) { console.warn("[steps] could not be read:", error.code); return; }
-    const jobs = (data ?? []) as { id: string; member_id: string; kind: string; steps: Step[] | null; todos: Todo[] | null }[];
+    const jobs = (data ?? []) as { id: string; member_id: string; kind: string; steps: Step[] | null; said: Said[] | null; todos: Todo[] | null }[];
     // Its thinking, only where it is the reader's own AI's (nobody else gets any back).
     const thoughts = await readThinking(supabase, jobs.map((j) => j.id));
     setSteps(jobs
       .filter((j) => (j.steps ?? []).length > 0 || (j.todos ?? []).length > 0 || thoughts.has(j.id))
-      .map((j) => ({ who: `${members.get(j.member_id)?.display_name ?? "Someone"}'s ${AI_NAME[kindOfModel(m.meta?.model)]}`, steps: j.steps ?? [], todos: j.todos ?? [], thought: thoughts.get(j.id) })));
+      .map((j) => ({ id: j.id, said: j.said ?? [], who: `${members.get(j.member_id)?.display_name ?? "Someone"}'s ${AI_NAME[kindOfModel(m.meta?.model)]}`, steps: j.steps ?? [], todos: j.todos ?? [], thought: thoughts.get(j.id) })));
   }
   const who = members.get(m.member_id);
   const name = who?.display_name ?? "Someone";
@@ -119,7 +120,7 @@ export function Answer({ m, members, views, again, follows = false, pages = [], 
                       {steps.length > 1 && <div className={styles.stepWho}>{x.who}</div>}
                       {x.thought && <Thought text={x.thought} />}
                       {x.todos.length > 0 && <TodoList todos={x.todos} />}
-                      {x.steps.map((st, k) => <StepLine key={k} note={st.text} detail={st.detail} done />)}
+                      <Timeline id={x.id} steps={x.steps} said={x.said} done />
                     </div>
                   ))}
                 </div>

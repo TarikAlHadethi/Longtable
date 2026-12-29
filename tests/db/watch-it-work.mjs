@@ -40,18 +40,18 @@ try {
   check("keys are hidden in what is kept", !saidOf()[1].text.includes(FAKE_KEY), saidOf()[1]);
   const stranger = await anon("runner_said", { token: "0".repeat(64), job, words: "not mine" });
   check("nobody else's connection can add to it", stranger.status >= 400 || stranger.body === false, stranger);
-  for (let i = 3; i <= 34; i++) await anon("runner_said", { token: device, job, words: `Step ${i} done.` });
+  for (let i = 3; i <= 64; i++) await anon("runner_said", { token: device, job, words: `Step ${i} done.` });
   const kept = saidOf();
-  check("the newest 30 are kept, in order", kept.length === 30 && kept[29].text === "Step 34 done." && kept[0].text === "Step 5 done.", kept.map((k) => k.text));
+  check("the newest 60 are kept, in order", kept.length === 60 && kept[59].text === "Step 64 done." && kept[0].text === "Step 5 done.", kept.map((k) => k.text));
   await anon("runner_said", { token: device, job, words: "Pushed. Waiting for GitHub's checks, about 35 minutes." });
 
   await owner.page.reload();
-  await owner.page.waitForSelector("[data-testid=said-so-far]", { timeout: 20000 });
+  await owner.page.waitForSelector("[data-testid=timeline]", { timeout: 20000 });
   const lines = await owner.page.locator("[data-testid=said-line]").allTextContents();
   check("the back room shows the newest few things it said, the latest last", lines.length === 4 && /Pushed\. Waiting for GitHub/.test(lines.at(-1)), lines);
   if (process.env.SHOT) await owner.page.screenshot({ path: process.env.SHOT.replace(".png", "-first.png") });
   await owner.page.click("[data-testid=said-earlier]");
-  check("the rest are a press away", (await owner.page.locator("[data-testid=said-line]").count()) === 30);
+  check("the rest are a press away", (await owner.page.locator("[data-testid=said-line]").count()) === 60);
 
   // ---- a status question while it works
   const plain = sql(`insert into public.messages (table_id, chat_id, member_id, body) values ('${table}', '${general}', '${maya}', 'add a progress bar to the upload page too') returning id`);

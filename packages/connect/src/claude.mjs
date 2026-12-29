@@ -213,6 +213,33 @@ export function stepDetail(t, result) {
   return out ? { kind: "output", text: out.length > 1500 ? `${out.slice(0, 1500)}\n…` : out } : null;
 }
 
+// What it is on between steps, marked like its own words so that it never becomes a step.
+export const PHASE = { thinking: "\"Thinking", code: "\"Writing code", command: "\"Writing a command" };
+// A tool call as the room shows it: its name, what sort of step it is, and what was run or asked for. Keys in it are
+// hidden by the table before anyone sees it (kept_shell).
+export function toolStep(part, file, where = "") {
+  const i = part.input || {}, n = part.name;
+  const line = (v, k = 60) => { const t = String(v || "").replace(/\s+/g, " ").trim(); return t.length > k ? `${t.slice(0, k - 1)}…` : t; };
+  if ((n === "Agent" || n === "Task") && i.subagent_type === "teammate-side") return { note: TALKING, kind: "helper" };
+  if (n === "Workflow") return { note: "splitting the work between helpers", kind: "helper" };
+  if (/[/\\]\.longtable-yours([/\\]|$)/.test(where) || /^\.longtable-yours([/\\]|$)/.test(where)) return { note: "reading what it knows", kind: "read" };
+  if (n === "Bash" || n === "PowerShell") return { note: commandNote(i), kind: "cmd", cmd: String(i.command || "") };
+  if (n === "Edit" || n === "Write" || n === "MultiEdit" || n === "NotebookEdit") return { note: `editing ${file}`, kind: "edit" };
+  if (n === "Read") return { note: `reading ${file}`, kind: "read" };
+  if (n === "Grep" || n === "Glob") return { note: i.pattern ? `searching for ${line(i.pattern, 40)}` : "searching the code", kind: "search" };
+  if (n === "WebSearch") return { note: `searching the web for ${line(i.query)}`, kind: "web" };
+  if (n === "WebFetch") { let host = ""; try { host = new URL(i.url).host; } catch {} return { note: `opening ${host || "a page"}`, kind: "web", cmd: String(i.url || "") }; }
+  if (n === "Agent" || n === "Task") return { note: `giving a helper: ${line(i.description) || "part of the work"}`, kind: "helper", cmd: String(i.prompt || "") };
+  if (n === "TaskOutput" || n === "BashOutput") return { note: "checking a background command", kind: "other" };
+  if (n === "TaskStop" || n === "KillShell" || n === "KillBash") return { note: "stopping a background command", kind: "other" };
+  if (n === "Skill") return { note: `using the ${line(i.skill || i.command, 40)} skill`, kind: "other" };
+  if (n === "ToolSearch") return { note: "looking for a tool", kind: "other" };
+  if (n === "mcp__longtable__ask") return { note: "waiting for an answer to its question", kind: "ask", cmd: String(i.question || "") };
+  const mcp = /^mcp__(.+?)__(.+)$/.exec(n || "");
+  if (mcp) return { note: mcp[1] === "longtable" ? mcp[2].replace(/_/g, " ") : `using ${mcp[1].replace(/_/g, " ")}: ${mcp[2].replace(/_/g, " ")}`, kind: "other" };
+  return { note: `using ${line(n, 40)}`, kind: "other" };
+}
+
 // The "answer" of a structured reply still being written, read from its JSON so far: the words up to where it has got,
 // a half-written escape left out.
 export function answerSoFar(json) {
@@ -419,6 +446,13 @@ function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, sc
       if (e.type === "stream_event") {
         const ev = e.event || {};
         if (ev.type === "message_start") thinkBlock = -1;
+        // What it is doing between steps: thinking, or writing out the next one, which for a long file takes a while.
+        if (onNote && !open.size && ev.type === "content_block_start") {
+          const b = ev.content_block || {};
+          const phase = b.type === "thinking" ? PHASE.thinking : b.type !== "tool_use" || b.name === "StructuredOutput" ? null
+            : ["Edit", "Write", "MultiEdit"].includes(b.name) ? PHASE.code : ["Bash", "PowerShell"].includes(b.name) ? PHASE.command : null;
+          if (phase) onNote(phase);
+        }
         if (thinks && ev.type === "content_block_start" && ev.content_block?.type === "thinking") { if (thought.trim()) thought = `${thought.trimEnd()}\n\n`; thinkBlock = ev.index; }
         else if (thinks && ev.type === "content_block_delta" && ev.index === thinkBlock && ev.delta?.type === "thinking_delta" && ev.delta.thinking) {
           thought += ev.delta.thinking;
@@ -469,7 +503,9 @@ function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, sc
           if (part.type !== "tool_result" || !open.has(part.tool_use_id)) continue;
           const t = open.get(part.tool_use_id);
           open.delete(part.tool_use_id);
-          try { onStep(t.note, stepDetail(t, part)); } catch {}
+          try { onStep(part.tool_use_id, { state: part.is_error ? "failed" : t.input.run_in_background ? "background" : "done", detail: stepDetail(t, part) }); } catch {}
+          // What it does next is not this step any more: said at once, so nothing finished ever looks as if it still runs.
+          if (onNote && !open.size) onNote(PHASE.thinking);
         }
       }
       else if (onNote && e.type === "assistant") {
@@ -488,19 +524,18 @@ function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, sc
           if (part.type !== "tool_use") continue;
           // Its own to-do list, as it changes: shown ticking off while it works, never as a step.
           if (part.name === "TodoWrite") { if (onTodos && Array.isArray(part.input?.todos)) onTodos(part.input.todos); continue; }
+          // How its answer is handed over, not something it did: the answer shows forming instead.
+          if (part.name === "StructuredOutput") continue;
           const where = String(part.input?.file_path || part.input?.path || "");
           // The path inside the project when it is in it (src/booking/StaffPicker.tsx), else the file's name alone.
           const inside = where && where.toLowerCase().startsWith(String(cwd).toLowerCase()) ? where.slice(String(cwd).length).replace(/^[/\\]+/, "").replace(/\\/g, "/") : "";
           const file = inside && inside.length <= 80 ? inside : where.split(/[/\\]/).pop();
-          const note = (part.name === "Agent" || part.name === "Task") && part.input?.subagent_type === "teammate-side" ? TALKING
-            : part.name === "Workflow" ? "splitting the work between helpers"
-            : /[/\\]\.longtable-yours([/\\]|$)/.test(where) || /^\.longtable-yours([/\\]|$)/.test(where) ? "reading what it knows"
-            // A command is named by its program only: the rest of a command line can hold a secret.
-            : part.name === "Bash" || part.name === "PowerShell" ? commandNote(part.input)
-            : part.name === "Edit" || part.name === "Write" || part.name === "MultiEdit" ? `editing ${file}` : part.name === "Read" ? `reading ${file}`
-            : (part.name === "Grep" || part.name === "Glob") && part.input?.pattern ? `searching for ${String(part.input.pattern).replace(/\s+/g, " ").slice(0, 40)}` : "searching the code";
+          const { note, kind, cmd } = toolStep(part, file, where);
           onNote(note);
-          if (onStep && part.id && note !== "reading what it knows") open.set(part.id, { note, name: part.name, input: part.input || {}, file });
+          if (onStep && part.id && note !== "reading what it knows") {
+            open.set(part.id, { note, name: part.name, input: part.input || {}, file });
+            try { onStep(part.id, { text: note, kind, cmd, state: "running" }); } catch {}
+          }
         }
       }
     });

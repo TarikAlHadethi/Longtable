@@ -38,14 +38,14 @@ export function useMyThinking(supabase: Supabase, ids: string[]) {
   return thoughts;
 }
 
-export function Thought({ text, live = false }: { text: string; live?: boolean }) {
+export function Thought({ text, live = false, note }: { text: string; live?: boolean; note?: string }) {
   const [open, setOpen] = useState(false);
   const paras = text.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
   const newest = paras[paras.length - 1] ?? "";
   return (
     <div className={styles.thought} data-testid="thought">
       <details className={styles.stepOpen} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
-        <summary>{live ? <span className={styles.thinkingNow}>Thinking</span> : "Thought"}<Chevron size={12} /></summary>
+        <summary>{live ? <span className={styles.thinkingNow}>Thinking</span> : "Thought"}{note && <span className={styles.stepNote}>{note}</span>}<Chevron size={12} /></summary>
         <div className={styles.thoughtAll}>{paras.map((p, i) => <p key={i}>{p}</p>)}</div>
       </details>
       {/* While it works, its newest thought under the word, as Claude shows it. */}

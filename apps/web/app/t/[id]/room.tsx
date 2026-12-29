@@ -38,6 +38,7 @@ import {
   type Chat, type Command, type Connection, type Decision, type Job, type Member, type Message, type Request,
   type SandboxChange, type SandboxRow, type Task,
   APPROVAL_COLUMNS, type Approval, CHAT_COLUMNS, isOnline,
+  type Step,
 } from "./types";
 import { ApprovalCards } from "./approvals";
 import { RewindWindow } from "./rewind-window";
@@ -904,6 +905,12 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
 
   const backRoom = useBackRoom(working, chat?.id, viewsByRound);
   // My own AI's thinking while it works (only mine is ever given back).
+  // Everything a job's steps showed, read when one is opened (live updates leave it out).
+  const loadSteps = useCallback(async (id: string) => {
+    const { data, error } = await supabase.from("jobs").select("steps").eq("id", id).maybeSingle();
+    if (error) console.warn("[steps] could not be read:", error.code);
+    return ((data?.steps ?? []) as Step[]);
+  }, [supabase]);
   const thoughts = useMyThinking(supabase, backRoom.filter((e) => !e.done && e.j.status === "running" && e.j.member_id === me.id).map((e) => e.j.id));
   // What was in a chat when it was opened is simply there; only what arrives after moves in. Decided once for each
   // row, by its key, the first time it is drawn, so a later redraw never cuts its arrival short and a message of your
@@ -1661,7 +1668,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
                   </div>
                 </div>
               )}
-              {backRoom.length > 0 && <BackRoom entries={backRoom} byId={byId} connections={connections} aiWord={aiWord} onStop={stopJob} thoughts={thoughts} />}
+              {backRoom.length > 0 && <BackRoom entries={backRoom} byId={byId} connections={connections} aiWord={aiWord} onStop={stopJob} thoughts={thoughts} loadSteps={loadSteps} />}
             </div>
           </div>
 

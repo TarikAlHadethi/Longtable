@@ -909,17 +909,22 @@
 .stepGroup { display: flex; flex-direction: column; gap: 3px; }
 .stepGroup + .stepGroup { margin-top: 6px; }
 .stepWho { font-size: 13px; font-weight: 560; color: var(--ink-2); }
-.stepLine { font-size: 13.5px; line-height: 1.5; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stepLine { display: flex; align-items: center; gap: 6px; font-size: 13.5px; line-height: 1.5; color: var(--muted); min-width: 0; max-width: 100%; }
+.stepName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stepNote { flex: none; font-size: 12.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.stepFailed { flex: none; font-size: 12.5px; color: var(--danger); }
+/* A run of steps folded into one line; opened, its steps sit on a card of their own. */
+.stepRun { width: 100%; min-width: 0; animation: lt-fade 0.2s ease both; }
+.stepRun > summary { width: fit-content; }
+.stepRun > .stepList { margin: 6px 0 4px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 11px; }
+.stepBox { margin: 4px 0 8px; }
+.stepCmd { position: relative; display: flex; gap: 8px; padding: 8px 34px 8px 10px; margin-bottom: 4px; border-radius: 9px; background: var(--chip); font-size: 12.5px; line-height: 1.55; color: var(--ink); max-height: 240px; overflow: auto; }
+.stepCmd > span { color: var(--faint); user-select: none; }
+.stepCmd pre { margin: 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; flex: 1; }
+.stepCmd > button { position: absolute; top: 5px; right: 6px; }
 .stepLine code { font-family: var(--font-ui); font-size: 12.5px; color: var(--ink-2); background: var(--chip); padding: 1px 5px; border-radius: 4px; }
-.brSteps { font-size: 13px; color: var(--muted); margin: 2px 0 0; }
-.brSteps summary { display: inline-flex; align-items: center; gap: 3px; cursor: pointer; list-style: none; border-radius: 6px; }
-.brSteps summary::-webkit-details-marker { display: none; }
-.brSteps summary:hover { color: var(--ink); }
-.brSteps summary svg { transition: transform 0.2s var(--ease-out); }
-.brSteps[open] summary svg { transform: rotate(90deg); }
-.brSteps .stepList { margin: 6px 0 2px; }
 /* A step that showed something opens: its output, or the lines an edit changed. */
-.stepOpen > summary { display: flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; border-radius: 6px; }
+.stepOpen > summary { display: flex; max-width: 100%; align-items: center; gap: 6px; cursor: pointer; list-style: none; border-radius: 6px; }
 .stepOpen > summary::-webkit-details-marker { display: none; }
 /* Its thinking: "Thinking" shimmering while it works with the newest thought under it, all of it a press away. */
 .thought { color: var(--muted); font-size: 14px; margin: 2px 0 4px; }

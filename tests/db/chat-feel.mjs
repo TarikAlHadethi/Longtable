@@ -49,8 +49,9 @@ try {
   const live = await p.textContent("[data-testid=back-room]");
   check("the work under way shows in the chat as the table at work, with its step now and Stop", /The table/.test(live) && /Reading/.test(live) && /npm test/.test(live) && (await p.$$("[data-testid=stop-job]")).length === 1, live);
   check("it no longer says the back room", !/back room/i.test(live), live);
-  await p.click("[data-testid=steps-so-far] summary");
-  const sofar = await p.$$eval("[data-testid=steps-so-far] [data-testid=step]", (els) => els.map((e) => e.textContent.trim()));
+  await p.locator("[data-testid=step-group] > summary").first().click();
+  await p.waitForTimeout(400);
+  const sofar = await p.$$eval("[data-testid=back-room] [data-testid=step]", (els) => els.map((e) => e.textContent.trim()));
   check("the steps so far open from it, said as done", sofar.length >= 2 && sofar[0].startsWith("Read") && sofar.some((x) => x.startsWith("Edited")), sofar);
 
   // ---- finished: the answer with its steps, what it changed and Keep it

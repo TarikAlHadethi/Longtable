@@ -199,5 +199,8 @@ export const isOnline = (c: Pick<Connection, "last_seen" | "revoked_at">, now = 
 // A step an AI took, and what it showed when there is something to open: a command's output or a search's results, or
 // the lines an edit changed (" " for the line before, for its place).
 export type StepDetail = { kind: "output"; text: string } | { kind: "diff"; file: string; lines: { t: "-" | "+" | " "; s: string }[]; more: number };
-export type Step = { at: string; text: string; detail?: StepDetail };
+// A step: when it started and, once it has, ended; the command or address it ran; what it showed. A step sent live leaves
+// those out once it is over (`opens`), and they are read when someone opens it.
+export type Step = { at: string; text: string; detail?: StepDetail; id?: string; kind?: string; cmd?: string; state?: "running" | "done" | "failed" | "background"; end?: string; opens?: boolean; plus?: number; minus?: number };
+export type Said = { at: string; text: string };
 export type Todo = { content: string; status: "pending" | "in_progress" | "completed"; active: string };
