@@ -87,7 +87,7 @@ export type Limits = { storage?: { used: number; budget: number }; ai?: string |
 // A person's own command or skill on their computer: its name and a line on what it is for.
 export type Command = { name: string; about: string; kind: "command" | "skill" | "prompt" | "builtin" };
 export type Connection = { id: string; member_id: string; kind: "claude" | "codex"; last_seen: string | null; revoked_at: string | null; created_at: string; limits?: Limits | null; model_choice?: string | null;
-  open_paths?: boolean; share_paths?: boolean; effort?: string | null; fast?: boolean; full_claude?: boolean; in_folder?: boolean; push_anywhere?: boolean; use_repo?: string | null; browser?: boolean; mode?: string | null };
+  open_paths?: boolean; share_paths?: boolean; effort?: string | null; fast?: boolean; ultracode?: boolean; full_claude?: boolean; in_folder?: boolean; push_anywhere?: boolean; use_repo?: string | null; browser?: boolean; mode?: string | null };
 // Something attached to a message.
 export type FileRef = { id: string; name: string; mime: string; size: number; path: string; kind: "image" | "video" | "audio" | "file" };
 
@@ -165,7 +165,7 @@ export type Task = { id: string; chat_id: string; member_id: string | null; titl
   kept?: "keeping" | "kept" | "clash" | "failed" | null; kept_note?: string | null };
 export const TASK_COLUMNS = "id, chat_id, member_id, title, branch, status, result, created_at, finished_at, kept, kept_note";
 export const NOTE_COLUMNS = "id, member_id, kind, title, body, updated_at";
-export const CONNECTION_COLUMNS = "id, member_id, kind, last_seen, revoked_at, created_at, limits, model_choice, open_paths, share_paths, effort, fast, full_claude, in_folder, push_anywhere, use_repo, browser, mode";
+export const CONNECTION_COLUMNS = "id, member_id, kind, last_seen, revoked_at, created_at, limits, model_choice, open_paths, share_paths, effort, fast, ultracode, full_claude, in_folder, push_anywhere, use_repo, browser, mode";
 export const DECISION_COLUMNS =
   "id, chat_id, title, context, origin, affects_client, status, chosen, decided_by, decided_at, deliver_after, delivered_at, created_by, created_at, request_id, options:decision_options(position, label, recommended, client_words, asks_client, replies)";
 export const REQUEST_COLUMNS = "id, member_id, title, body, status, message_id, from_line, created_at, updated_at, files";

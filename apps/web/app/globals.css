@@ -288,14 +288,18 @@ details::details-content {
   block-size: 0; overflow-y: clip;
   transition: block-size 0.3s var(--ease-out), content-visibility 0.3s allow-discrete;
 }
-details[open]::details-content { block-size: auto; }
+/* Once open it hides nothing: a menu opened from a line near its end reaches past it. */
+details[open]::details-content {
+  block-size: auto; overflow-y: visible;
+  transition: block-size 0.3s var(--ease-out), content-visibility 0.3s allow-discrete, overflow-y 0s 0.3s allow-discrete;
+}
 details[open] > :not(summary) { animation: lt-unfold 0.32s var(--ease-out) both; }
 details > summary { transition: color 0.15s ease; }
 @keyframes lt-unfold { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 /* A line that says what just happened arrives, never blinks in. */
 [role="status"] { animation: lt-unfold 0.25s var(--ease-out) both; }
 @media (prefers-reduced-motion: reduce) {
-  details::details-content { transition: none; }
+  details::details-content, details[open]::details-content { transition: none; }
   details[open] > :not(summary), [role="status"] { animation: none; }
 }
 

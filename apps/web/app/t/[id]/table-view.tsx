@@ -17,7 +17,7 @@ export const kindOfModel = (model?: string | null): AiKind => (/gpt|codex|^o\d/i
 
 // The table's home: who is at the table, the AI each person brought and the model it is running, and how they all
 // meet at the table. Everything hangs from one centred column, so the people always sit squarely over the table.
-export function TableView({ table, me, members, connections, jobs, online, messages, chats, onOpenChat, onConnect, onInvite, onModel, onPerson, onAi, onTable, showcase = false }: {
+export function TableView({ table, me, members, connections, jobs, online, messages, chats, onOpenChat, onConnect, onInvite, onModel, onSpeed, onPerson, onAi, onTable, showcase = false }: {
   table: { id: string; name: string; main_owner?: string | null };
   me: Member;
   members: Member[];
@@ -30,6 +30,7 @@ export function TableView({ table, me, members, connections, jobs, online, messa
   onConnect: () => void;
   onInvite?: () => void;
   onModel?: (conn: string, model: string) => void;
+  onSpeed?: (conn: string, patch: { effort?: string; ultracode?: boolean }) => void;
   // Every card on the table opens its own window.
   onPerson: (id: string) => void;
   onAi: (member: string) => void;
@@ -79,6 +80,9 @@ export function TableView({ table, me, members, connections, jobs, online, messa
   // Automatic means a set model, not a mirror of anything else: the newest Opus for a person's Claude.
   // ChatGPT's automatic is whatever Codex itself defaults to.
   const modelText = (c: Connection) => prettyModel(c.model_choice) ?? (c.kind === "claude" ? AUTOMATIC_CLAUDE : prettyModel(c.limits?.model) ?? "Connected");
+  // Effort and Ultracode sit in the same menu, for the viewer's own AI. Ultracode needs their full Claude Code.
+  const speedOf = (c: Connection) => onSpeed && c.member_id === me.id ? { effort: c.effort ?? "medium", onEffort: (effort: string) => onSpeed(c.id, { effort }),
+    ...(c.kind === "claude" && c.full_claude ? { ultracode: !!c.ultracode, onUltracode: (ultracode: boolean) => onSpeed(c.id, { ultracode }) } : {}) } : undefined;
   const general = [...chats].sort((a, b) => Number(b.is_general) - Number(a.is_general))[0];
 
   // The whole table fits the window: it scales itself down a little rather than scroll, and only a very large team
@@ -147,7 +151,7 @@ export function TableView({ table, me, members, connections, jobs, online, messa
                       <div className={s.aiName}>{AI_NAME[seat.conn.kind]}{plan ? ` ${plan}` : ""}</div>
                       {isBusy ? <div className={`${s.model} ${s.doing}`} key={doing(m.id)} title={doing(m.id)}>{doing(m.id)}</div>
                         : <span onClick={(e) => e.stopPropagation()}><ModelPick kind={seat.conn.kind} value={seat.conn.model_choice ?? ""} text={modelText(seat.conn)} reported={seat.conn.limits?.models}
-                            className={s.model} canPick={(mine || showcase) && seat.on && !!onModel} onPick={(model) => onModel?.(seat.conn.id, model)} /></span>}
+                            className={s.model} canPick={(mine || showcase) && seat.on && !!onModel} onPick={(model) => onModel?.(seat.conn.id, model)} speed={speedOf(seat.conn)} /></span>}
                       {mine && seat.removed && <button className={s.again} onClick={(e) => { e.stopPropagation(); onConnect(); }}>Connect again</button>}
                     </div>
                   ) : mine ? (
@@ -194,7 +198,7 @@ export function TableView({ table, me, members, connections, jobs, online, messa
             <Mark size={52} />
             {anyBusy ? <div className={s.tableModel}>Working on an answer…</div>
               : mySeat?.on ? <span onClick={(e) => e.stopPropagation()}><ModelPick kind={mySeat.conn.kind} value={mySeat.conn.model_choice ?? ""} reported={mySeat.conn.limits?.models} centre testid="table-model"
-                  text={`${AI_NAME[mySeat.conn.kind]} ${modelText(mySeat.conn)}`} className={s.tableModel} canPick={!!onModel} onPick={(model) => onModel?.(mySeat.conn.id, model)} /></span>
+                  text={`${AI_NAME[mySeat.conn.kind]} ${modelText(mySeat.conn)}`} className={s.tableModel} canPick={!!onModel} onPick={(model) => onModel?.(mySeat.conn.id, model)} speed={speedOf(mySeat.conn)} /></span>
               : <div className={s.tableModel}>{onSeats.length ? `${onSeats.length} ${onSeats.length === 1 ? "AI" : "AIs"} on` : seats.some((x) => x.seat) ? "No AI on right now" : "No AI connected yet"}</div>}
           </div>
 

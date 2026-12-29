@@ -264,14 +264,16 @@ async function chosenModel(rpc, seat, job) {
   // The work itself, and every view and look-over, runs on the person's own model. The table's model only speaks.
   const forTable = job.kind === "combine";
   let pick = null;
+  let ultracode = false;
   try {
     const picks = (await rpc("runner_models", { token: seat.token })) || {};
     pick = forTable ? picks.table : picks.mine;
+    ultracode = picks.ultracode === true;
   } catch (e) { log(`could not read the chosen model, using the usual one: ${e.message}`); }
-  if (fits(seat.kind, pick)) return pick;
+  if (fits(seat.kind, pick)) return { model: pick, ultracode };
   // A model named when connecting, or by the tests, comes before the automatic one.
   const named = [seat.model, process.env.LONGTABLE_MODEL].find((m) => fits(seat.kind, m));
-  return named || (seat.kind === "claude" ? AUTOMATIC[forTable ? "table" : "mine"] : null);
+  return { model: named || (seat.kind === "claude" ? AUTOMATIC[forTable ? "table" : "mine"] : null), ultracode };
 }
 
 // Work the team took from a client's sandbox comes with what the client ended up with there: something to read to
@@ -573,7 +575,7 @@ async function work(rpc, seat, engines, raw) {
       if (job.repo && !trusted && /^file:/i.test(String(seat.source || ""))) {
         throw new Error(`${job.me}'s Claude has not said yes to the table's repository, so this copy would only land on this computer. In ${job.me}'s AI window, press Use it`);
       }
-      await workSandbox(rpc, { ...seat, model: await chosenModel(rpc, seat, job) }, engines, job);
+      await workSandbox(rpc, { ...seat, model: (await chosenModel(rpc, seat, job)).model }, engines, job);
     } catch (e) { await failed(rpc, seat, job, e); }
     return;
   }
@@ -597,7 +599,7 @@ async function work(rpc, seat, engines, raw) {
     } catch (e) { await failed(rpc, seat, job, e); }
     return;
   }
-  seat = { ...seat, model: await chosenModel(rpc, seat, job) };
+  seat = { ...seat, ...(await chosenModel(rpc, seat, job)) };
   if (job.kind === "client") {
     try {
       await workClient(rpc, seat, engines, job);
@@ -849,6 +851,7 @@ async function work(rpc, seat, engines, raw) {
       model: modelOf(seat),
       effort: job.effort || "medium",
       fast: job.fast === true,
+      ultracode: !!full && seat.ultracode === true,
     };
     const outOfTime = (e) => {
       keepOrStop(e.procs);

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Check } from "@/components/icons";
+import { roomAround } from "@/components/room-around";
 import s from "./select.module.css";
 
 export type Option = { value: string; label: string };
@@ -36,7 +37,7 @@ export function Select({ id, value, options, onChange, label }: {
       </select>
       <button type="button" className={`${s.box} ${open ? s.boxOpen : ""}`} aria-haspopup="listbox" aria-expanded={open}
         onClick={() => {
-          if (!open && ref.current) setUp(window.innerHeight - ref.current.getBoundingClientRect().bottom < Math.min(280, options.length * 39 + 30));
+          if (!open && ref.current) setUp(roomAround(ref.current).bottom - ref.current.getBoundingClientRect().bottom < Math.min(280, options.length * 39 + 30));
           setOpen(!open);
         }}>
         <span className={s.value}>{current?.label}</span>

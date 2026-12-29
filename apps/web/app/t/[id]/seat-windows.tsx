@@ -6,7 +6,7 @@ import { useClosing, useEscape } from "@/components/use-escape";
 import { AI_NAME, AiLogo } from "@/components/ai-logo";
 import { Mark } from "@/components/mark";
 import { Time } from "@/components/time";
-import { ModelPick, AUTOMATIC_CLAUDE, prettyModel } from "./model-pick";
+import { ModelPick, AUTOMATIC_CLAUDE, effortName, prettyModel } from "./model-pick";
 import type { Command, Connection, Member } from "./types";
 import room from "./room.module.css";
 import s from "./panels.module.css";
@@ -40,7 +40,7 @@ export function AiWindow({ tableId, me, person, conn, commands, on, busy, onSpee
   // Only ever the viewer's own: someone else's commands are theirs.
   commands: Command[];
   on: boolean;
-  onSpeed: (conn: string, patch: { effort?: string; fast?: boolean }) => void;
+  onSpeed: (conn: string, patch: { effort?: string; fast?: boolean; ultracode?: boolean }) => void;
   busy: boolean;
   onClose: () => void;
   onModel: (conn: string, model: string) => void;
@@ -95,7 +95,7 @@ export function AiWindow({ tableId, me, person, conn, commands, on, busy, onSpee
                   {/* Medium unless they pick another; the menu wide enough for every level on one line. */}
                   <span className={s.effortPick}>
                     <Select id="opt-effort" label="Effort" value={live.effort ?? "medium"} onChange={(v) => onSpeed(live.id, { effort: v })}
-                      options={EFFORT_LEVELS.map((l) => ({ value: l, label: l === "xhigh" ? "Extra high" : l.charAt(0).toUpperCase() + l.slice(1) }))} />
+                      options={EFFORT_LEVELS.map((l) => ({ value: l, label: effortName(l) }))} />
                   </span>
                 </b>
               </div>
@@ -158,6 +158,11 @@ export function AiWindow({ tableId, me, person, conn, commands, on, busy, onSpee
                 <Switch on={!!live.browser} onChange={(v) => onOptions(live.id, { browser: v })} testid="opt-browser"
                   title="Let it open pages"
                   about="A browser for your requests, with no window, to see what it builds." />
+              )}
+              {conn?.kind === "claude" && !!live.full_claude && (
+                <Switch on={!!live.ultracode} onChange={(v) => onSpeed(live.id, { ultracode: v })} testid="opt-ultracode"
+                  title="Ultracode"
+                  about="Big coding tasks: it splits the work between helpers. Uses a lot more of your plan." />
               )}
               {/* Fast mode only where their account can use it: a switch that can never work is not offered. */}
               {conn?.kind === "claude" && !(live.limits?.fast_why && live.limits?.fast !== "on") && (
@@ -279,6 +284,8 @@ function SharedNotes({ notes, title }: { notes: Note[]; title: string }) {
 // whether it is set up (their own copy or one Longtable fetched, and how big), whether it may be installed without
 // asking, and Remove. Nothing here is ever installed until they said yes on a card.
 const INSTALL_TITLES: [string, string][] = [["recordings", "Watch and hear recordings"], ["links", "Watch video links"], ["pdfs", "Read long PDFs"], ["terminal", "Terminal"], ["pages", "Open web pages"]];
+// Nothing is fetched until something needs it; what happens then is the choice beside it.
+const NOT_HERE: Record<string, string> = { ask: "Asks to install the first time it's needed", always: "Installs by itself the first time it's needed", never: "Turned off, never installed" };
 function OnThisComputer({ conn }: { conn: Connection }) {
   const [here, setHere] = useState(conn.limits?.installs || {});
   const [failed, setFailed] = useState("");
@@ -302,7 +309,7 @@ function OnThisComputer({ conn }: { conn: Connection }) {
             <div key={f} className={s.computerRow} data-feature={f}>
               <div>
                 <b>{title}</b>
-                <span>{h.state === "own" ? "Ready, with your own copy" : h.state === "ours" ? `Installed by Longtable, ${size(h.mb)}` : h.state === "partial" ? `Partly installed, ${size(h.mb)}` : "Not installed"}</span>
+                <span>{h.state === "own" ? "Ready, with your own copy" : h.state === "ours" ? `Installed by Longtable, ${size(h.mb)}` : h.state === "partial" ? `Partly installed, ${size(h.mb)}` : NOT_HERE[h.choice] ?? NOT_HERE.ask}</span>
               </div>
               <div className={s.computerAct}>
                 <Select label={`${title}: when it is needed`} value={h.choice} onChange={(v) => change(f, v as "always" | "ask" | "never")}

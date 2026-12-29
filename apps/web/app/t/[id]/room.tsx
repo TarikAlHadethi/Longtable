@@ -1200,7 +1200,13 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
     if (e.act === "effort") {
       const level = args.toLowerCase();
       if (!level) { setAiOf(me.id); return true; }
-      if (!(EFFORT_LEVELS as readonly string[]).includes(level) && level !== "default") { setNotice("Effort is low, medium, high, xhigh or max (or default)."); return true; }
+      if (/^ultracode( on| off)?$/.test(level)) {
+        const on = level !== "ultracode off";
+        if (myConnection.kind !== "claude" || !myConnection.full_claude) { setNotice("Ultracode needs your full Claude Code: turn it on in your AI's window."); return true; }
+        setSpeed(myConnection.id, { ultracode: on }).then((ok) => ok && setNotice(on ? "Ultracode is on: big coding tasks are split between helpers." : "Ultracode is off."));
+        return true;
+      }
+      if (!(EFFORT_LEVELS as readonly string[]).includes(level) && level !== "default") { setNotice("Effort is low, medium, high, xhigh or max (or default), and /effort ultracode for big tasks."); return true; }
       setSpeed(myConnection.id, { effort: level === "default" ? "" : level }).then((ok) => ok && setNotice(level === "default" ? "Your Claude is back to medium effort here." : `Your Claude now works at ${level} effort here.`));
       return true;
     }
@@ -1221,10 +1227,10 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
     const { error } = await supabase.rpc("set_ai_mode", { conn: id, mode });
     if (error) { setConnections((prev) => prev.map((c) => (c.id === id ? { ...c, mode: was } : c))); didNotTake("The mode did not change. Try again."); }
   }
-  async function setSpeed(id: string, patch: { effort?: string; fast?: boolean }) {
+  async function setSpeed(id: string, patch: { effort?: string; fast?: boolean; ultracode?: boolean }) {
     const before = connections.find((c) => c.id === id);
-    setConnections((prev) => prev.map((c) => (c.id === id ? { ...c, ...(patch.effort !== undefined ? { effort: patch.effort || null } : {}), ...(patch.fast !== undefined ? { fast: patch.fast } : {}) } : c)));
-    const { error } = await supabase.rpc("set_ai_speed", { conn: id, effort: patch.effort ?? null, fast: patch.fast ?? null });
+    setConnections((prev) => prev.map((c) => (c.id === id ? { ...c, ...(patch.effort !== undefined ? { effort: patch.effort || null } : {}), ...(patch.fast !== undefined ? { fast: patch.fast } : {}), ...(patch.ultracode !== undefined ? { ultracode: patch.ultracode } : {}) } : c)));
+    const { error } = patch.ultracode !== undefined ? await supabase.rpc("set_ultracode", { conn: id, on_: patch.ultracode }) : await supabase.rpc("set_ai_speed", { conn: id, effort: patch.effort ?? null, fast: patch.fast ?? null });
     if (error && before) { setConnections((prev) => prev.map((c) => (c.id === id ? before : c))); didNotTake("That setting was not kept. Try again."); return false; }
     return true;
   }
@@ -1554,7 +1560,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
           <main className={`${styles.main} ${styles.stage}`}>
             <TableView table={{ id: table.id, name: tableName, main_owner: mainOwnerId }} me={self} members={members} connections={connections} jobs={jobs} online={online} messages={messages}
               chats={chats} onOpenChat={openChat} onConnect={() => setConnectOpen(true)}
-              onModel={(conn, model) => setModelKept(conn, model)} onInvite={mayInvite ? () => setInviting(true) : undefined}
+              onModel={(conn, model) => setModelKept(conn, model)} onSpeed={(conn, patch) => { setSpeed(conn, patch); }} onInvite={mayInvite ? () => setInviting(true) : undefined}
               onPerson={(id) => openPerson(id)} onAi={setAiOf} onTable={() => setTableOpen(true)} />
           </main>
         )}

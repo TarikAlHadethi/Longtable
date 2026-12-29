@@ -1,4 +1,4 @@
-/* The model picker: words, a soft box on hover, a menu of families, and each family's models beside it. */
+/* The model picker: words, a soft box on hover, a menu of the newest models, and Effort and the older ones beside it. */
 .wrap { position: relative; display: inline-flex; align-self: flex-start; }
 
 /* The box's edge and padding are always there, see-through, so nothing moves when it appears. It is a wash of the
@@ -20,11 +20,24 @@
 .menu { position: absolute; left: -7px; top: calc(100% + 9px); z-index: 50; animation: mp-open 0.18s var(--ease-out) both; transform-origin: top left; }
 .menuUp { top: auto; bottom: calc(100% + 9px); transform-origin: bottom left; animation-name: mp-open-up; }
 .centre .menuUp { transform-origin: bottom center; }
-.row { position: relative; }
-/* One side menu. It keeps its place in the page and glides: its top follows the family the pointer is on and its
-   height follows how many models that family has. A see-through strip joins it to the list so the pointer can cross. */
-.side { position: absolute; left: 100%; top: var(--top); padding-left: 10px; z-index: 51; transition: top 0.2s var(--ease-out); animation: mp-side 0.12s ease both; }
-.sideMenu { min-width: 150px; overflow: hidden; transition: height 0.2s var(--ease-out); }
+.menuRight { left: auto; right: -7px; transform-origin: top right; }
+.group { display: flex; flex-direction: column; gap: 2px; }
+.rule { width: auto; height: 1px; margin: 4px 10px; border: 0; background: var(--line); flex-shrink: 0; }
+.words { display: inline-flex; align-items: center; gap: 8px; }
+.tag { font-style: normal; font-size: 12.5px; font-weight: 500; color: var(--muted); background: var(--hover); border-radius: 999px; padding: 2px 9px; }
+.item:hover .tag { background: var(--card); }
+.warn { color: var(--clay-ink, var(--ink-2)); }
+.now { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-weight: 500; }
+.effort { width: 300px; max-width: 70vw; }
+.note { margin: 0; padding: 6px 10px 8px; font-size: 14px; line-height: 1.45; font-weight: 400; letter-spacing: 0; color: var(--muted); white-space: normal; text-align: left; }
+.ultra { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 6px 10px 8px; cursor: pointer; text-align: left; }
+.ultra > span { display: flex; flex-direction: column; gap: 3px; }
+.ultra b { font-size: 15.5px; font-weight: 500; letter-spacing: 0; color: var(--ink); }
+.ultra > span > span { font-size: 13.5px; line-height: 1.4; font-weight: 400; letter-spacing: 0; color: var(--muted); white-space: normal; }
+/* The menu beside the list, level with its line. A see-through strip joins the two so the pointer can cross. */
+.side { position: absolute; left: 100%; top: var(--top); padding-left: 10px; z-index: 51; animation: mp-side 0.12s ease both; }
+.sideLeft { left: auto; right: 100%; padding: 0 10px 0 0; }
+.sideMenu { min-width: 168px; }
 .sideList { display: flex; flex-direction: column; gap: 2px; animation: mp-side 0.14s ease both; }
 .sideList .item { animation: none; }
 
@@ -37,7 +50,6 @@
 }
 .item:hover, .item:focus-visible, .itemOn { background: var(--hover); outline: none; }
 
-/* The tick fades between a family and its models, quickly: out of one, then into the other. */
 .tick { display: inline-flex; color: var(--sage); opacity: 0; transform: scale(0.7); transition: opacity 0.13s ease, transform 0.13s var(--ease-out); }
 .tickOn { opacity: 1; transform: none; }
 
@@ -51,9 +63,9 @@
 /* On the table's card the words are centred, so the box and its menu are too. */
 .centre { align-self: center; }
 .centre .pick { margin: -2px 0; }
-.centre .menu { left: 50%; margin-left: -84px; transform-origin: top center; }
+.centre .menu { width: 220px; left: 50%; margin-left: -110px; transform-origin: top center; }
 
 @media (max-width: 900px) {
-  /* No room beside the menu on a narrow screen: the side menu drops just under its family, over the list. */
-  .side { left: 14px; top: calc(var(--top) + 38px); padding-left: 0; }
+  /* No room beside the menu on a narrow screen: the side menu lies over the list. */
+  .side, .sideLeft { left: 14px; right: auto; padding: 0; }
 }

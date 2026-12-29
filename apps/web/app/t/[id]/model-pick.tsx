@@ -1,8 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AiKind } from "@/components/ai-logo";
-import { Check } from "@/components/icons";
+import { Arrow, Check } from "@/components/icons";
+import { roomAround } from "@/components/room-around";
+import { EFFORT_LEVELS } from "@/lib/slash.mjs";
+import panels from "./panels.module.css";
 import s from "./model-pick.module.css";
 
 const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
@@ -19,28 +22,24 @@ export function prettyModel(model?: string | null): string | null {
 // What a person's Claude runs when they picked nothing: the connection asks Claude Code for its newest Opus.
 export const AUTOMATIC_CLAUDE = "Opus 5.6";
 
-// Claude's models by family, newest first, without the ones Anthropic took off its own lists. Claude Code does not say
-// which of them a person's plan may use, so this is kept by hand; picking one a plan lacks makes that answer fail with
-// a plain message.
-const CLAUDE: { family: string; models: string[] }[] = [
-  { family: "Fable", models: ["claude-fable-5-2", "claude-fable-5-1", "claude-fable-5"] },
-  { family: "Opus", models: ["claude-opus-5-6", "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6"] },
-  { family: "Sonnet", models: ["claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5"] },
-  { family: "Haiku", models: ["claude-haiku-5-5"] },
-];
+// Claude's models as Claude's own menu lays them out: the newest of each family (the first is the default), and the older
+// ones under More models. Claude Code does not say which of them a person's plan may use, so this is kept by hand;
+// picking one a plan lacks makes that answer fail with a plain message.
+const CLAUDE_NEWEST = ["claude-opus-5-6", "claude-fable-5-2", "claude-sonnet-5-6", "claude-haiku-5-5"];
+const CLAUDE_MORE = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1", "claude-haiku-4-5", "claude-sonnet-5", "claude-opus-5", "claude-fable-5",
+  "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6"];
 
-type Family = { family: string; models: string[] };
-// ChatGPT's models come from Codex itself, as that account sees them; each is its own line.
-const familiesFor = (kind: AiKind, reported: string[]): Family[] =>
-  kind === "claude" ? CLAUDE : reported.map((id) => ({ family: prettyModel(id) ?? id, models: [id] }));
-// An older pick may be a family's short name ("opus"): it belongs to that family, newest model.
-// Room the list and a side menu can need below the words.
-const MENU_ROOM = 270;
-const inFamily = (f: Family, value: string) => !!value && (f.models.includes(value) || f.family.toLowerCase() === value.toLowerCase());
+export const effortName = (level: string) => (level === "xhigh" ? "Extra" : cap(level));
+// What an AI's speed settings are, and how they change; left out where they have a place of their own.
+export type Speed = { effort: string; ultracode?: boolean; onEffort: (level: string) => void; onUltracode?: (on: boolean) => void };
+
+// The room the list can need below the words.
+const MENU_ROOM = 290;
+type Side = "effort" | "more";
 
 // The model an AI runs, as words. For someone who may change it, the words gain a soft box the moment the pointer is
-// over them; a click opens the families, and resting on a family opens its models beside it.
-export function ModelPick({ kind, value, text, reported = [], className, canPick, centre = false, testid = "model-pick", onPick }: {
+// over them; a click opens the newest models, with Effort and the older models each in a menu beside the list.
+export function ModelPick({ kind, value, text, reported = [], className, canPick, centre = false, testid = "model-pick", onPick, speed }: {
   kind: AiKind;
   value: string;
   text: string;
@@ -50,14 +49,18 @@ export function ModelPick({ kind, value, text, reported = [], className, canPick
   centre?: boolean;
   testid?: string;
   onPick: (model: string) => void;
+  speed?: Speed;
 }) {
   const [open, setOpen] = useState(false);
-  const [fam, setFam] = useState<string | null>(null);
-  // The menu opens downward when there is room under the words, and upward when there is not, so it never makes
-  // the page grow a scrollbar.
-  const [up, setUp] = useState(false);
+  const [side, setSide] = useState<Side | null>(null);
+  // Downward when there is room under the words and upward when there is not; to the left when the right is too close.
+  const [place, setPlace] = useState({ up: false, right: false });
+  const [sideAt, setSideAt] = useState({ top: 0, left: false });
   const ref = useRef<HTMLSpanElement>(null);
-  const rows = useRef<Record<string, HTMLDivElement | null>>({});
+  const menu = useRef<HTMLDivElement>(null);
+  const beside = useRef<HTMLDivElement>(null);
+  const rows = useRef<Record<string, HTMLButtonElement | null>>({});
+  const leaving = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     if (!open) return;
     const away = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
@@ -66,69 +69,93 @@ export function ModelPick({ kind, value, text, reported = [], className, canPick
     document.addEventListener("keydown", esc);
     return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
   }, [open]);
-  useEffect(() => { if (!open) setFam(null); }, [open]);
+  useEffect(() => { if (!open) setSide(null); }, [open]);
+  useEffect(() => () => { if (leaving.current) clearTimeout(leaving.current); }, []);
+  // The menu beside starts level with its line, and moves up as far as it must to stay in sight.
+  useLayoutEffect(() => {
+    const list = menu.current, box = beside.current, row = side && rows.current[side];
+    if (!list || !box || !row) return;
+    const at = list.getBoundingClientRect();
+    const scale = at.height / list.offsetHeight || 1;
+    const seen = roomAround(list);
+    const lowest = Math.max(list.offsetHeight, (seen.bottom - at.top) / scale - 8) - box.offsetHeight - 1;
+    const highest = (seen.top - at.top) / scale + 8;
+    setSideAt({ top: Math.max(highest, Math.min(row.offsetTop - 7, lowest)), left: at.right + box.offsetWidth * scale > seen.right - 4 && at.left - box.offsetWidth * scale > seen.left });
+  }, [side]);
 
-  const families = familiesFor(kind, reported);
-  if (!canPick || families.length === 0) return <div className={className} key={text}>{text}</div>;
-  const pick = (model: string) => { setOpen(false); if (model !== value) onPick(model); };
-
-  const active = families.find((f) => f.family === fam && !(f.models.length === 1 && kind !== "claude"));
-  const activeMine = !!active && inFamily(active, value);
-  // One side menu for the whole list: it glides to the family the pointer is on and takes that family's height,
-  // instead of closing and opening again.
-  const ITEM = 37, GAP = 2, PAD = 6;
-  const rowTop = active ? rows.current[active.family]?.offsetTop ?? 0 : 0;
-  const sideHeight = active ? active.models.length * ITEM + (active.models.length - 1) * GAP + PAD * 2 + 2 : 0;
-
-  // The side menu starts level with its family, but never hangs below the list it belongs to.
-  const listHeight = (families.length + 1) * ITEM + families.length * GAP + PAD * 2 + 2;
-  const sideTop = Math.max(-1, Math.min(rowTop - PAD - 1, listHeight - sideHeight - 1));
+  const claude = kind === "claude";
+  const first = claude ? CLAUDE_NEWEST : reported;
+  if (!canPick || first.length === 0) return <div className={className} key={text}>{text}</div>;
+  // The default is kept as no pick at all, so it moves on by itself when a newer one comes out. An older pick may be a
+  // family's short name ("sonnet"): that is its newest.
+  const kept = (id: string) => (claude && id === CLAUDE_NEWEST[0] ? "" : id);
+  const on = (id: string) => kept(id) === value || id === value || (claude && !!value && CLAUDE_NEWEST.includes(id) && id.startsWith(`claude-${value}-`));
+  const pick = (id: string) => { setOpen(false); if (!on(id)) onPick(kept(id)); };
+  const show = (next: Side) => { if (leaving.current) clearTimeout(leaving.current); setSide(next); };
+  // A moment's grace, so crossing other lines on the way to the menu beside does not close it.
+  const leave = () => { if (leaving.current) clearTimeout(leaving.current); leaving.current = setTimeout(() => setSide(null), 220); };
+  const tick = (is: boolean) => <span className={`${s.tick} ${is ? s.tickOn : ""}`}><Check size={15} stroke={2.6} /></span>;
+  const model = (id: string, i: number) => (
+    <button key={id} type="button" role="menuitemradio" aria-checked={on(id)} data-model={id} className={s.item} style={{ "--i": i } as React.CSSProperties} onClick={() => pick(id)}>
+      <span className={s.words}>{prettyModel(id) ?? id}{claude && id === CLAUDE_NEWEST[0] && <em className={s.tag}>Default</em>}</span>
+      {tick(on(id))}
+    </button>
+  );
+  const opener = (id: Side, words: string, now: string | null, i: number) => (
+    <button ref={(el) => { rows.current[id] = el; }} type="button" role="menuitem" aria-haspopup="menu" aria-expanded={side === id} data-side={id}
+      className={`${s.item} ${side === id ? s.itemOn : ""}`} style={{ "--i": i } as React.CSSProperties} onMouseEnter={() => show(id)} onClick={() => show(id)}>
+      <span>{words}</span>
+      <span className={s.now}>{now}<Arrow size={14} /></span>
+    </button>
+  );
 
   return (
     <span className={`${s.wrap} ${centre ? s.centre : ""}`} ref={ref}>
       <button type="button" className={`${className} ${s.pick} ${open ? s.pickOpen : ""}`} aria-haspopup="menu" aria-expanded={open}
         data-testid={testid} onClick={() => {
-          if (!open && ref.current) setUp(window.innerHeight - ref.current.getBoundingClientRect().bottom < MENU_ROOM);
+          if (!open && ref.current) {
+            const at = ref.current.getBoundingClientRect(), seen = roomAround(ref.current);
+            setPlace({ up: seen.bottom - at.bottom < MENU_ROOM && at.top - seen.top > seen.bottom - at.bottom, right: at.left + 260 > seen.right });
+          }
           setOpen(!open);
         }}>
         <span key={text} className={s.pickText}>{text}</span>
       </button>
       {open && (
-        <div className={`${s.menu} ${up ? s.menuUp : ""}`} role="menu" aria-label="Choose a model">
-          <button type="button" role="menuitemradio" aria-checked={!value} data-model="auto" className={s.item} style={{ "--i": 0 } as React.CSSProperties}
-            onMouseEnter={() => setFam(null)} onClick={() => pick("")}>
-            <span>Automatic</span>
-            <span className={`${s.tick} ${!value ? s.tickOn : ""}`}><Check size={15} stroke={2.6} /></span>
-          </button>
-          {families.map((f, i) => {
-            const mine = inFamily(f, value);
-            const single = f.models.length === 1 && kind !== "claude";
-            const showing = active?.family === f.family;
-            return (
-              <div key={f.family} className={s.row} ref={(el) => { rows.current[f.family] = el; }} onMouseEnter={() => setFam(f.family)}>
-                <button type="button" role="menuitemradio" aria-checked={mine} aria-haspopup={single ? undefined : "menu"} aria-expanded={single ? undefined : showing}
-                  data-family={f.family} className={`${s.item} ${showing ? s.itemOn : ""}`} style={{ "--i": i + 1 } as React.CSSProperties}
-                  onClick={() => (single ? pick(f.models[0]) : setFam(f.family))}>
-                  <span>{f.family}</span>
-                  {/* The tick sits on the family until its models are showing; then it has moved over there. */}
-                  <span className={`${s.tick} ${mine && !showing ? s.tickOn : ""}`}><Check size={15} stroke={2.6} /></span>
-                </button>
-              </div>
-            );
-          })}
-          {active && (
-            <div className={s.side} style={{ "--top": `${sideTop}px` } as React.CSSProperties}>
-              <div className={s.sideMenu} role="menu" aria-label={`${active.family} models`} style={{ height: sideHeight }}>
-                <div className={s.sideList} key={active.family}>
-                  {active.models.map((id, n) => {
-                    const on = id === value || (n === 0 && activeMine && !active.models.includes(value));
-                    return (
-                      <button key={id} type="button" role="menuitemradio" aria-checked={on} data-model={id} className={s.item} onClick={() => pick(id)}>
-                        <span>{prettyModel(id) ?? id}</span>
-                        <span className={`${s.tick} ${on ? s.tickOn : ""}`}><Check size={15} stroke={2.6} /></span>
+        <div ref={menu} className={`${s.menu} ${place.up ? s.menuUp : ""} ${place.right ? s.menuRight : ""}`} role="menu" aria-label="Choose a model">
+          <div className={s.group} onMouseEnter={leave}>
+            {!claude && (
+              <button type="button" role="menuitemradio" aria-checked={!value} data-model="auto" className={s.item} style={{ "--i": 0 } as React.CSSProperties} onClick={() => { setOpen(false); if (value) onPick(""); }}>
+                <span>Automatic</span>{tick(!value)}
+              </button>
+            )}
+            {first.map((id, i) => model(id, i + (claude ? 0 : 1)))}
+          </div>
+          {speed && <><hr className={s.rule} />{opener("effort", "Effort", effortName(speed.effort), first.length + 1)}</>}
+          {claude && <><hr className={s.rule} />{opener("more", "More models", null, first.length + 2)}</>}
+          {side && (
+            <div ref={beside} className={`${s.side} ${sideAt.left ? s.sideLeft : ""}`} style={{ "--top": `${sideAt.top}px` } as React.CSSProperties} onMouseEnter={() => show(side)} data-testid={`side-${side}`}>
+              <div className={s.sideMenu} role="menu" aria-label={side === "effort" ? "Effort" : "More models"}>
+                <div className={`${s.sideList} ${side === "effort" ? s.effort : ""}`} key={side}>
+                  {side === "more" && CLAUDE_MORE.map((id, i) => model(id, i))}
+                  {side === "effort" && speed && <>
+                    <p className={s.note}>Higher effort means more thorough answers, but takes longer and uses your limits faster.</p>
+                    {EFFORT_LEVELS.map((level) => (
+                      <button key={level} type="button" role="menuitemradio" aria-checked={speed.effort === level} data-effort={level} className={s.item}
+                        onClick={() => { setOpen(false); if (speed.effort !== level) speed.onEffort(level); }}>
+                        <span className={s.words}>{effortName(level)}{level === "medium" && <em className={s.tag}>Recommended</em>}
+                          {level === "max" && claude && <em className={`${s.tag} ${s.warn}`}>5× or more usage</em>}</span>
+                        {tick(speed.effort === level)}
                       </button>
-                    );
-                  })}
+                    ))}
+                    {speed.onUltracode && <>
+                      <hr className={s.rule} />
+                      <label className={s.ultra}>
+                        <span><b>Ultracode</b><span>Big coding tasks. Claude splits the work between helpers. Uses a lot more of your plan.</span></span>
+                        <input type="checkbox" className={panels.switch} checked={!!speed.ultracode} onChange={(e) => speed.onUltracode?.(e.target.checked)} data-testid="ultracode" />
+                      </label>
+                    </>}
+                  </>}
                 </div>
               </div>
             </div>

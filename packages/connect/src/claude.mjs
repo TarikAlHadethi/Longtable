@@ -291,7 +291,7 @@ export function ask(opts) {
   });
 }
 
-function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, schema, model, tools = "Read,Grep,Glob", edit = false, long = false, onNote, onSaid, onStep, onTodos, onDraft, onThinking, control, apiKey, timeoutMs = 4 * 60 * 1000, addDirs = [], effort = null, fast = false, full = null, session = null, files = null, helper = false }) {
+function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, schema, model, tools = "Read,Grep,Glob", edit = false, long = false, onNote, onSaid, onStep, onTodos, onDraft, onThinking, control, apiKey, timeoutMs = 4 * 60 * 1000, addDirs = [], effort = null, fast = false, ultracode = false, full = null, session = null, files = null, helper = false }) {
   // Work a person asked for takes as long as it takes: no time limit, and steps to match. It ends when it is done,
   // when someone presses Stop, or when the connection itself goes away.
   if (edit) { tools = "Read,Grep,Glob,Edit,Write,TodoWrite"; timeoutMs = long ? 0 : 10 * 60 * 1000; }
@@ -332,7 +332,9 @@ function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, sc
     const no = ["AskUserQuestion", ...(full.folder && !full.noPush ? [] : ["Bash(git push:*)", "Bash(git push)"]), ...(edit ? [] : ["Edit", "Write", "NotebookEdit"]), ...(full.mode === "plan" ? ["ExitPlanMode"] : [])];
     if (no.length) args.push("--disallowedTools", ...no);
     // Asking its person a question, or putting a file on its answer, is never itself something to ask permission for.
-    args.push("--allowedTools", "mcp__longtable__ask", "mcp__longtable__share_file", "mcp__longtable__attach_file", "mcp__longtable__watch_video", "mcp__longtable__make_pdf", ...(full.allow || []));
+    args.push("--allowedTools", "mcp__longtable__ask", "mcp__longtable__share_file", "mcp__longtable__attach_file", "mcp__longtable__watch_video", "mcp__longtable__make_pdf",
+      // Ultracode on is their yes to splitting big work between helpers; whatever those helpers run is still asked.
+      ...(ultracode ? ["Workflow"] : []), ...(full.allow || []));
   }
   // A locked run gets this one helper and none of Claude Code's own.
   if (helper) args.push("--agents", JSON.stringify(TEAMMATE_SIDE), "--allowedTools", HELPER_RULE, ...(full ? [] : ["--disallowedTools", ...OWN_HELPERS]));
@@ -341,6 +343,8 @@ function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, sc
     args.splice(args.indexOf("--no-session-persistence"), 1);
     args.push(session.resume ? "--resume" : "--session-id", session.id);
   }
+  // With helpers it answers once while they work and again when they are done; only the last answer is ever read.
+  if (full && ultracode) system = `${system ? `${system}\n` : ""}When helpers you started finish, give your whole answer then, as your first and only one: nobody saw anything you replied while they were working, so never mention it.`;
   if (system) args.push("--append-system-prompt", system);
   if (schema) args.push("--json-schema", JSON.stringify(schema));
   // The answer as it is written, piece by piece, for the room to show forming (only where the room shows an answer).
@@ -356,7 +360,7 @@ function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, sc
   // own settings, which Claude Code still runs).
   const webAllow = !full ? webRules(web) : null;
   const locked = remembers ? lockedRules(remembers, web) : null;
-  const settings = { ...(locked || {}), ...(webAllow ? { permissions: { ...(locked?.permissions || {}), allow: webAllow } } : {}), ...(full?.project || {}), ...(fast ? { fastMode: true } : {}), ...(thinks ? { showThinkingSummaries: true } : {}), ...(full?.hooks ? { hooks: full.hooks } : {}),
+  const settings = { ...(locked || {}), ...(webAllow ? { permissions: { ...(locked?.permissions || {}), allow: webAllow } } : {}), ...(full?.project || {}), ...(fast ? { fastMode: true } : {}), ...(full && ultracode ? { ultracode: true } : {}), ...(thinks ? { showThinkingSummaries: true } : {}), ...(full?.hooks ? { hooks: full.hooks } : {}),
     ...(full && !full.folder && process.platform !== "win32" ? { sandbox: { ...(full?.project?.sandbox || {}), enabled: true, autoAllowBashIfSandboxed: false } } : {}) };
   if (Object.keys(settings).length) args.push("--settings", JSON.stringify(settings));
   // Folders beside the working one that this job may read: only ever ones the connection chose.
@@ -404,7 +408,12 @@ function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, sc
     // Its thinking so far, each thought block on its own paragraph.
     let thought = "";
     let thinkBlock = -1;
+    // Helpers it left going, and the wait after its answer. It speaking again means another answer is on its way.
+    let helpers = 0;
+    let over = null;
     const lines = lineReader((e) => {
+      if (e.type === "system" && e.subtype === "background_tasks_changed") helpers = (e.tasks || []).filter((t) => /workflow|agent/.test(t.task_type || "")).length;
+      if (over && !e.parent_tool_use_id && (e.type === "assistant" || e.type === "stream_event")) { clearTimeout(over); over = null; }
       // What a helper writes is for the Claude that asked it, never shown as this one's own words or answer.
       if (e.type === "stream_event" && e.parent_tool_use_id) return;
       if (e.type === "stream_event") {
@@ -436,14 +445,19 @@ function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, sc
         // Where the time went, for when an answer is slow: starting Claude Code, waiting on the model, and the rest.
         log(`claude: started in ${initAt ? initAt - started : "?"} ms, answered after ${Date.now() - started} ms, ${e.duration_api_ms ?? "?"} ms with the model, ${e.num_turns ?? "?"} turns`);
         look();
-        // Its answer is in. Claude Code can stay running after that, waiting on a program it left in the background; then
+        // While helpers it started are still going (Ultracode), this was not its last word: it answers again with what they
+        // found, so it is left to finish.
+        // Otherwise its answer is in. Claude Code can stay running after that, waiting on a program it left in the background; then
         // what it left is listed and that Claude Code ends, so the run finishes. What it started lives on (in a chat's
         // session) or is stopped (outside one).
-        setTimeout(() => {
+        const settle = () => {
           if (finished || child.exitCode !== null) return;
+          if (helpers) { over = setTimeout(settle, 4000); return; }
           look();
           Promise.allSettled(looks).then(() => { try { child.kill(); } catch {} setTimeout(() => finish(child.exitCode), 1000); });
-        }, 4000);
+        };
+        clearTimeout(over);
+        over = setTimeout(settle, 4000);
       }
       // What this Claude Code has built in, and whether fast mode can serve: the table's "/" list and the AI's window.
       else if (e.type === "system" && e.subtype === "init" && (initAt = initAt || Date.now()) && (logServers(e.mcp_servers), true)) init = { commands: Array.isArray(e.slash_commands) ? e.slash_commands : [], fast: e.fast_mode_state || null, fastWhy: e.fast_mode_disabled_reason || null };
@@ -479,6 +493,7 @@ function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, sc
           const inside = where && where.toLowerCase().startsWith(String(cwd).toLowerCase()) ? where.slice(String(cwd).length).replace(/^[/\\]+/, "").replace(/\\/g, "/") : "";
           const file = inside && inside.length <= 80 ? inside : where.split(/[/\\]/).pop();
           const note = (part.name === "Agent" || part.name === "Task") && part.input?.subagent_type === "teammate-side" ? TALKING
+            : part.name === "Workflow" ? "splitting the work between helpers"
             : /[/\\]\.longtable-yours([/\\]|$)/.test(where) || /^\.longtable-yours([/\\]|$)/.test(where) ? "reading what it knows"
             // A command is named by its program only: the rest of a command line can hold a secret.
             : part.name === "Bash" || part.name === "PowerShell" ? commandNote(part.input)

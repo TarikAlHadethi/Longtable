@@ -632,6 +632,7 @@ CREATE TABLE public.connections (
     token_pending boolean DEFAULT false NOT NULL,
     install_changes jsonb DEFAULT '{}'::jsonb NOT NULL,
     mode_before_plan text,
+    ultracode boolean DEFAULT false NOT NULL,
     CONSTRAINT connections_effort_check CHECK ((effort = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text, 'xhigh'::text, 'max'::text]))),
     CONSTRAINT connections_kind_check CHECK ((kind = ANY (ARRAY['claude'::text, 'codex'::text]))),
     CONSTRAINT connections_label_check CHECK ((char_length(label) <= 80)),
@@ -5995,7 +5996,7 @@ CREATE FUNCTION public.runner_models(token text) RETURNS jsonb
 declare
   c public.connections := public.connection_for(token);
 begin
-  return jsonb_build_object('mine', c.model_choice,
+  return jsonb_build_object('mine', c.model_choice, 'ultracode', c.ultracode,
     'table', (select a.model from public.table_ai a where a.table_id = c.table_id));
 end;
 $$;
@@ -7156,6 +7157,25 @@ begin
   perform public.log_activity(t, public.my_member_id(t), 'table.repo_set', t, jsonb_build_object('set', clean <> ''));
 end;
 $_$;
+
+--
+-- Name: set_ultracode(uuid, boolean); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.set_ultracode(conn uuid, on_ boolean) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  c public.connections;
+begin
+  select * into c from public.connections where id = conn and revoked_at is null;
+  if not found or c.member_id is distinct from public.my_member_id(c.table_id) then
+    raise exception 'only its own person decides whether their AI uses Ultracode';
+  end if;
+  update public.connections set ultracode = coalesce(on_, false) where id = conn;
+end;
+$$;
 
 --
 -- Name: set_use_repo(uuid, text); Type: FUNCTION; Schema: public; Owner: -
@@ -11516,6 +11536,12 @@ GRANT SELECT(browser) ON TABLE public.connections TO authenticated;
 GRANT SELECT(env_name) ON TABLE public.connections TO authenticated;
 
 --
+-- Name: COLUMN connections.ultracode; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT(ultracode) ON TABLE public.connections TO authenticated;
+
+--
 -- Name: FUNCTION ask_install(cn public.connections, feature text, about jsonb); Type: ACL; Schema: public; Owner: -
 --
 
@@ -13420,6 +13446,14 @@ GRANT ALL ON FUNCTION public.set_table_model(t uuid, model text) TO service_role
 REVOKE ALL ON FUNCTION public.set_table_repo(t uuid, url text) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.set_table_repo(t uuid, url text) TO authenticated;
 GRANT ALL ON FUNCTION public.set_table_repo(t uuid, url text) TO service_role;
+
+--
+-- Name: FUNCTION set_ultracode(conn uuid, on_ boolean); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.set_ultracode(conn uuid, on_ boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.set_ultracode(conn uuid, on_ boolean) TO authenticated;
+GRANT ALL ON FUNCTION public.set_ultracode(conn uuid, on_ boolean) TO service_role;
 
 --
 -- Name: FUNCTION set_use_repo(conn uuid, url text); Type: ACL; Schema: public; Owner: -
