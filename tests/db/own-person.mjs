@@ -78,6 +78,8 @@ try {
   await o.page.reload();
   await o.page.locator('[data-testid="build-in-copy"]').last().click({ timeout: 15000 });
   j = await waitJobs(at);
+  // Sam's own note from before may be heard by Sam's own AI at the same moment.
+  j = j.split(",").filter((x) => x !== `listen:${samId}`).join(",");
   check("the owner's button builds it with the owner's own Claude", j === `sandbox:${maya}`, j);
   check("the same request is not built twice", (await rpc(token.maya, "build_in_copy", { req })).status >= 400);
 } catch (e) { check("the run did not crash", false, e.stack || e.message); }

@@ -68,7 +68,7 @@ try {
   const wide = sql(`select count(*) from information_schema.role_table_grants where table_schema = 'public' and grantee in ('anon', 'authenticated') and privilege_type in ('TRUNCATE', 'INSERT', 'UPDATE', 'DELETE') and not (table_name = 'messages' and privilege_type = 'INSERT') and table_name in ('messages', 'members', 'tables', 'activity', 'requests', 'client_updates')`);
   check("nobody may write or empty the tables straight", wide === "0", wide);
 
-  // Shared files stop reaching the other AIs when sharing is switched off.
+  // One person's request and the files that came with it never reach anyone else's AI, whatever an old share holds.
   const devices = {};
   for (const [who, t] of [["maya", tok.maya], ["sam", tok.sam]]) {
     const code = (await rpc(t, "start_pairing", { t: tableId, ai_kind: "claude" })).body;
@@ -80,12 +80,11 @@ try {
   const q = sql(`select id from public.messages where table_id = '${tableId}' and body = 'Look at my notes folder please'`);
   sql(`insert into public.round_materials (table_id, question_id, member_id, name, body) values ('${tableId}', '${q}', '${ids["Maya Stone"]}', 'notes.md', 'SHARED-TEXT-77')`);
   const samJob = async () => { for (let i = 0; i < 20; i++) { for (const lane of ["light", "heavy"]) { const j = (await anon("runner_claim", { token: devices.sam, lane })).body; if (j?.job_id) return j; } } return null; };
-  const before = await samJob();
-  check("with sharing on, Sam's AI gets what Maya shared", JSON.stringify(before?.materials ?? []).includes("SHARED-TEXT-77"), before?.kind);
-  if (before) sql(`update public.jobs set status = 'queued', lease_until = null where id = '${before.job_id}'`);
-  sql(`update public.connections set share_paths = false where member_id = '${ids["Maya Stone"]}' and revoked_at is null`);
-  const after = await samJob();
-  check("switched off, it no longer does", !!after && !JSON.stringify(after.materials ?? []).includes("SHARED-TEXT-77"), after?.kind);
+  const handed = await samJob();
+  check("Sam's AI is handed nothing of Maya's request", handed === null, handed?.kind);
+  await rpc(tok.sam, "ask_table", { c: general, body: "What is in the notes?" });
+  const own = await samJob();
+  check("and his own request comes with none of her files", !!own && !JSON.stringify(own.materials ?? []).includes("SHARED-TEXT-77"), own?.kind);
 
   // Deleting a client's account takes what they were told with them, never to every client.
   const req = sql(`insert into public.requests (table_id, member_id, title, body) values ('${tableId}', '${ids.Priya}', 'A print button', 'Please add a print button') returning id`).split(/\s/)[0];

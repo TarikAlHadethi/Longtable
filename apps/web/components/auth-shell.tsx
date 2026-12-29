@@ -26,7 +26,7 @@ export function AuthShell({ title, lead, children }: { title: string; lead?: Rea
           </div>
           <div className={`${s.float} ${s.f2}`}>
             <span className={`${s.face} ${s.ai}`}><Mark size={16} /></span>
-            <div><b>The table</b><em>one answer from 3 AIs</em><p className={s.voice}>About a day and a half. It fits before launch.</p>
+            <div><b>The table</b><em>read the code</em><p className={s.voice}>About a day and a half. It fits before launch.</p>
               <div className={s.chips}><span>StaffPicker.tsx</span><span>reminders.ts</span></div></div>
           </div>
           <div className={`${s.float} ${s.f3}`}><span className={s.tick}><Check size={12} stroke={3} /></span> Decided: ship it for launch</div>

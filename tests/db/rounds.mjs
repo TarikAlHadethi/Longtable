@@ -393,8 +393,8 @@ try {
     const q = await take("Maya", "heavy");
     await fin("Maya", q, "That one is for the team, so I passed it on. You will hear here what they decide.", { pass_on: true, title: "When does it go live" });
     const passed = changesOf().at(-1);
-    check("11e what is not a change goes to the team as a request", passed.status === "passed" && !!passed.request_id
-      && sql(`select title from public.requests where id = '${passed.request_id}'`) === "When does it go live", passed);
+    check("11e what is not a change stays the request it already was, with nothing built and no second one made", passed.status === "nothing" && !passed.commit
+      && sql(`select count(*) from public.requests where member_id = '${dana.id}' and body = 'When does this go live?'`) === "1", passed);
     check("11e and it still counts against her changes for the day, since it was built there", (await mine()).left === 18, (await mine()).left);
 
     // What a connection sends is cleaned and cut.
