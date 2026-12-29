@@ -3,7 +3,7 @@
 import { AI_NAME } from "@/components/ai-logo";
 import { Face } from "@/components/face";
 import { useInBrowser } from "@/components/time";
-import { prettyModel } from "./model-pick";
+import { AUTOMATIC_CLAUDE, prettyModel } from "./model-pick";
 import type { Connection, Member } from "./types";
 import styles from "./room.module.css";
 
@@ -38,7 +38,7 @@ export function UsagePanel({ members, connections, bare = false }: { members: Me
         // A window whose reset time has passed has started again: its old share is gone, and its next reset is only
         // known after the AI's next answer.
         const windows = (conn?.limits?.windows ?? []).map((w) => here && w.resets && Date.parse(w.resets) <= now ? { ...w, used: 0, resets: null } : w);
-        const model = prettyModel(conn?.model_choice) ?? (conn?.kind === "claude" ? "Opus 5.5" : prettyModel(conn?.limits?.model));
+        const model = prettyModel(conn?.model_choice) ?? (conn?.kind === "claude" ? AUTOMATIC_CLAUDE : prettyModel(conn?.limits?.model));
         return (
           <section key={m.id} className={`${styles.use} ${conn ? "" : styles.useOff}`} style={{ animationDelay: `${i * 60}ms` }} data-usage={m.display_name}>
             {!bare && <div className={styles.useHead}>

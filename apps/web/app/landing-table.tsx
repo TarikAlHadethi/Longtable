@@ -18,8 +18,8 @@ const PEOPLE: Member[] = [
   { id: "c3", display_name: "Grace Lin", role: "client", color: "oklch(0.6 0.09 110)" },
 ];
 const AIS: [string, "claude" | "codex", string][] = [
-  ["m1", "claude", "claude-opus-5-5"], ["m2", "claude", "claude-sonnet-5-5"], ["m3", "codex", "GPT-5.5"],
-  ["m4", "claude", "claude-opus-5-5"], ["m5", "codex", "GPT-5.5"],
+  ["m1", "claude", "claude-opus-5-6"], ["m2", "claude", "claude-sonnet-5-6"], ["m3", "codex", "GPT-5.5"],
+  ["m4", "claude", "claude-opus-5-6"], ["m5", "codex", "GPT-5.5"],
 ];
 // Jonah's computer is off: his AI shows how a disconnected seat looks.
 const OFF = "m4";

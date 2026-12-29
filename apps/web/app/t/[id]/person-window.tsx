@@ -8,7 +8,7 @@ import { Check, Crown, Pencil } from "@/components/icons";
 import { Ago, Time } from "@/components/time";
 import { downloadExport } from "@/lib/download";
 import { browserClient } from "@/lib/supabase/browser";
-import { prettyModel } from "./model-pick";
+import { AUTOMATIC_CLAUDE, prettyModel } from "./model-pick";
 import { UsagePanel } from "./usage-panel";
 import type { Connection, Member } from "./types";
 import room from "./room.module.css";
@@ -81,7 +81,7 @@ export function PersonWindow({ table, me, person, connections, here, seen, edit 
   const [error, setError] = useState("");
   const file = useRef<HTMLInputElement>(null);
   const conn = connections.find((c) => c.member_id === person.id && !c.revoked_at);
-  const model = conn ? prettyModel(conn.model_choice) ?? (conn.kind === "claude" ? "Opus 5.5" : prettyModel(conn.limits?.model)) : null;
+  const model = conn ? prettyModel(conn.model_choice) ?? (conn.kind === "claude" ? AUTOMATIC_CLAUDE : prettyModel(conn.limits?.model)) : null;
   const first = firstName(person.display_name);
   const shown = mine ? { display_name: name || person.display_name, color, avatar: avatar || null } : person;
   const changed = mine && (name.trim() !== person.display_name || color !== person.color || nameColor !== (person.name_color ?? "")

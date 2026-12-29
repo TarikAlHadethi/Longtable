@@ -6,7 +6,7 @@ import { useClosing, useEscape } from "@/components/use-escape";
 import { AI_NAME, AiLogo } from "@/components/ai-logo";
 import { Mark } from "@/components/mark";
 import { Time } from "@/components/time";
-import { ModelPick, prettyModel } from "./model-pick";
+import { ModelPick, AUTOMATIC_CLAUDE, prettyModel } from "./model-pick";
 import type { Command, Connection, Member } from "./types";
 import room from "./room.module.css";
 import s from "./panels.module.css";
@@ -69,7 +69,7 @@ export function AiWindow({ tableId, me, person, conn, commands, on, busy, onSpee
   const live = conn && !conn.revoked_at ? conn : null;
   const ai = conn ? AI_NAME[conn.kind] : "AI";
   const plan = prettyPlan(conn?.limits?.plan);
-  const model = conn ? prettyModel(conn.model_choice) ?? (conn.kind === "claude" ? "Opus 5.5" : prettyModel(conn.limits?.model) ?? "Its own default") : "";
+  const model = conn ? prettyModel(conn.model_choice) ?? (conn.kind === "claude" ? AUTOMATIC_CLAUDE : prettyModel(conn.limits?.model) ?? "Its own default") : "";
   const open = live?.open_paths !== false;
   return (
     <div className={`${room.modalBack} ${shut ? room.closing : ""}`} onClick={close}>

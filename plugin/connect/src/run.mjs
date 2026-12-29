@@ -250,7 +250,7 @@ async function workPacked(rpc, seat, engines, job, copy) {
 
 // The model for this job. The table's own answer (a direct answer, or the one combined from views) runs on the
 // model picked for the table; a view or an introduction runs on the one the person picked for their own AI. Neither
-// pick stands in for the other. With no pick, Claude runs Sonnet 5.5 for the table and Opus 5.5 for the person;
+// pick stands in for the other. With no pick, Claude runs its newest Sonnet for the table and its newest Opus for the person, as Claude Code itself names them;
 // ChatGPT keeps Codex's own default. A pick made for the other maker's AI is ignored.
 // The model a run asks for: the one this person picked, else the one this computer was told to use (tests); the
 // team's desk and the deeper look run on Sonnet at low effort unless told otherwise. What a run really used comes back
@@ -259,7 +259,7 @@ const modelOf = (seat) => seat.model || process.env.LONGTABLE_MODEL;
 const deskModel = () => process.env.LONGTABLE_MODEL || "sonnet";
 const usedModel = (result, seat) => Object.keys(result.modelUsage || {})[0] || modelOf(seat);
 const fits = (kind, model) => !!model && (/^(claude|opus|sonnet|haiku|fable)/i.test(model) === (kind === "claude"));
-const AUTOMATIC = { table: "claude-sonnet-5-5", mine: "claude-opus-5-5" };
+const AUTOMATIC = { table: "sonnet", mine: "opus" };
 async function chosenModel(rpc, seat, job) {
   // The work itself, and every view and look-over, runs on the person's own model. The table's model only speaks.
   const forTable = job.kind === "combine";

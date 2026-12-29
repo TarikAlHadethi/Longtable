@@ -5,7 +5,7 @@ import { AI_NAME, AiLogo, type AiKind } from "@/components/ai-logo";
 import { Face } from "@/components/face";
 import { Crown, Plus } from "@/components/icons";
 import { Mark } from "@/components/mark";
-import { ModelPick, prettyModel } from "./model-pick";
+import { ModelPick, AUTOMATIC_CLAUDE, prettyModel } from "./model-pick";
 import { isOnline, type Chat, type Connection, type Job, type Member, type Message } from "./types";
 import s from "./table-view.module.css";
 
@@ -76,9 +76,9 @@ export function TableView({ table, me, members, connections, jobs, online, messa
   // The table answers each person through their own AI, so its card names the viewer's, and picking there is their own pick.
   const mySeat = seats.find((x) => x.m.id === me.id)?.seat;
   // A person's AI: what they picked, else what it last ran.
-  // Automatic means a set model, not a mirror of anything else: Opus 5.5 for a person's Claude.
+  // Automatic means a set model, not a mirror of anything else: the newest Opus for a person's Claude.
   // ChatGPT's automatic is whatever Codex itself defaults to.
-  const modelText = (c: Connection) => prettyModel(c.model_choice) ?? (c.kind === "claude" ? "Opus 5.5" : prettyModel(c.limits?.model) ?? "Connected");
+  const modelText = (c: Connection) => prettyModel(c.model_choice) ?? (c.kind === "claude" ? AUTOMATIC_CLAUDE : prettyModel(c.limits?.model) ?? "Connected");
   const general = [...chats].sort((a, b) => Number(b.is_general) - Number(a.is_general))[0];
 
   // The whole table fits the window: it scales itself down a little rather than scroll, and only a very large team
