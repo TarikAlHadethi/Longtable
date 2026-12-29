@@ -70,6 +70,8 @@ try {
   put(samId, "did daniel reply");
   await p.goto(`${APP}/t/${t}?c=general`);
   await p.waitForSelector("[data-mid]");
+  // Times are drawn once the page runs in the browser, a moment after the messages themselves.
+  await p.waitForFunction(() => [...document.querySelectorAll("[data-ai=true] [class*=messageMeta]")].some((e) => /\d:\d{2}/.test(e.textContent)), null, { timeout: 10000 }).catch(() => {});
   const look = await p.evaluate(() => {
     const said = [...document.querySelectorAll("[data-mid]")].filter((e) => e.textContent.includes("did daniel reply"))[0];
     const mine = [...document.querySelectorAll("[data-mid]")].filter((e) => e.textContent.includes("fix the help page"))[0];

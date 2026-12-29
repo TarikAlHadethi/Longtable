@@ -5,7 +5,7 @@
 //   node --experimental-websocket tests/db/own-person.mjs
 
 import { execFileSync } from "node:child_process";
-import { API, KEY, accessToken, inviteLink, join, launch, rpc, startTable, sleep } from "../lib.mjs";
+import { API, APP, KEY, accessToken, inviteLink, join, launch, rpc, startTable, sleep } from "../lib.mjs";
 
 const psql = (q) => execFileSync("docker", ["exec", "-i", process.env.DB_CONTAINER || "supabase_db_longtable", "psql", "-U", "postgres", "-d", "postgres", "-At", "-v", "ON_ERROR_STOP=1", "-c", q], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const refused = (q) => { try { psql(q); return ""; } catch (e) { return String(e.stderr); } };
@@ -71,17 +71,32 @@ try {
   clear(); on(maya, samId); at = now();
   await rpc(token.elena, "client_say", { t, body: "Make the header green" });
   await sleep(500);
-  check("with a copy too, a client's words start no one's AI", jobs(at) === "", jobs(at));
+  // Sam's own note from before may be heard by Sam's own AI at the same moment.
+  const butSams = (list) => list.split(",").filter((x) => x && x !== `listen:${samId}`).join(",");
+  j = butSams(jobs(at));
+  check("with a copy too, a client's words start no one's AI", j === "", j);
   const req = psql(`select id from public.requests where member_id = '${elenaId}' order by created_at desc limit 1`);
   check("a client cannot start it", (await rpc(token.elena, "build_in_copy", { req })).status >= 400);
   check("nor a developer without the Clients switch", (await rpc(token.sam, "build_in_copy", { req })).status >= 400);
   await o.page.reload();
   await o.page.locator('[data-testid="build-in-copy"]').last().click({ timeout: 15000 });
-  j = await waitJobs(at);
-  // Sam's own note from before may be heard by Sam's own AI at the same moment.
-  j = j.split(",").filter((x) => x !== `listen:${samId}`).join(",");
+  j = butSams(await waitJobs(at));
   check("the owner's button builds it with the owner's own Claude", j === `sandbox:${maya}`, j);
   check("the same request is not built twice", (await rpc(token.maya, "build_in_copy", { req })).status >= 400);
+
+  // The table's card names the AI that answers whoever is looking: their own.
+  clear(); on(maya, samId);
+  psql(`update public.connections set model_choice = 'claude-sonnet-5-5' where table_id = '${t}' and member_id = '${samId}'`);
+  const card = async (page) => {
+    await page.goto(`${APP}/t/${t}`);
+    return (await page.locator("[data-testid=table-home] [data-testid=table-model]").textContent({ timeout: 15000 })).trim();
+  };
+  const cards = { maya: await card(o.page), sam: await card(sam.page) };
+  check("the table's card names each viewer's own AI and model", /^Claude Opus/.test(cards.maya) && /^Claude Sonnet/.test(cards.sam), cards);
+  on(samId);
+  await o.page.goto(`${APP}/t/${t}`);
+  await o.page.waitForSelector("[data-testid=table-home]");
+  check("with yours off it only counts the ones on", (await o.page.locator("[data-testid=table-model]").count()) === 0 && /1 AI on/.test(await o.page.textContent("[data-testid=table-home]")));
 } catch (e) { check("the run did not crash", false, e.stack || e.message); }
 await browser.close();
 console.log(JSON.stringify({ checks: results }, null, 2));

@@ -73,6 +73,8 @@ export function TableView({ table, me, members, connections, jobs, online, messa
   const cols = team.length + (onInvite ? 1 : 0) || 1;
   const onSeats = seats.filter((x) => x.seat?.on);
   const anyBusy = team.some((m) => busy(m.id));
+  // The table answers each person through their own AI, so its card names the viewer's, and picking there is their own pick.
+  const mySeat = seats.find((x) => x.m.id === me.id)?.seat;
   // A person's AI: what they picked, else what it last ran.
   // Automatic means a set model, not a mirror of anything else: Opus 5.5 for a person's Claude.
   // ChatGPT's automatic is whatever Codex itself defaults to.
@@ -191,6 +193,8 @@ export function TableView({ table, me, members, connections, jobs, online, messa
             <div className={s.tableTitle}>The Table</div>
             <Mark size={52} />
             {anyBusy ? <div className={s.tableModel}>Working on an answer…</div>
+              : mySeat?.on ? <span onClick={(e) => e.stopPropagation()}><ModelPick kind={mySeat.conn.kind} value={mySeat.conn.model_choice ?? ""} reported={mySeat.conn.limits?.models} centre testid="table-model"
+                  text={`${AI_NAME[mySeat.conn.kind]} ${modelText(mySeat.conn)}`} className={s.tableModel} canPick={!!onModel} onPick={(model) => onModel?.(mySeat.conn.id, model)} /></span>
               : <div className={s.tableModel}>{onSeats.length ? `${onSeats.length} ${onSeats.length === 1 ? "AI" : "AIs"} on` : seats.some((x) => x.seat) ? "No AI on right now" : "No AI connected yet"}</div>}
           </div>
 
