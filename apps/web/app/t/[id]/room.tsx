@@ -1,5 +1,6 @@
 "use client";
 
+import { stillFailed } from "@/lib/failures.mjs";
 import { stillAtBottom, toBottom } from "@/components/stick";
 import { Face } from "@/components/face";
 import { Crown } from "@/components/icons";
@@ -557,7 +558,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
   // The note-taker reads along quietly: its job is never shown as the AIs at work. Nor is an answer started early beside
   // the listener while the listener is still deciding: until then it is the table thinking, and it may yet be stopped.
   const deciding = jobs.some((j) => j.chat_id === chat?.id && j.kind === "listen" && (j.status === "queued" || j.status === "running"));
-  const working = jobs.filter((j) => j.chat_id === chat?.id && j.kind !== "notes" && j.kind !== "catchup" && !(j.early && deciding) && ["queued", "running", "waiting", "failed"].includes(j.status))
+  const working = jobs.filter((j) => j.chat_id === chat?.id && j.kind !== "notes" && j.kind !== "catchup" && !(j.early && deciding) && (["queued", "running", "waiting"].includes(j.status) || (j.status === "failed" && stillFailed(j, jobs, messages))))
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
 
   const thinking = useThinking({ messages, chat, working, connections, members, byId });
