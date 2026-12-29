@@ -31,6 +31,7 @@ import type { SettingsData } from "./settings/settings-form";
 import type { Join } from "./settings/joining-settings";
 import { ProfileMenu } from "./profile-menu";
 import { TableView } from "./table-view";
+import { UsageBar } from "./usage-bar";
 import { UsagePanel } from "./usage-panel";
 import {
   DECISION_COLUMNS, MEMBER_COLUMNS, MESSAGE_COLUMNS,
@@ -1542,6 +1543,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
           {(clients.length > 0 || self.role === "owner") && <button className={`btn btn-quiet ${styles.clientSideMenu}`} onClick={() => { setDrawerOpen(false); go("client", `${base}?side=client`); }}>Client side</button>}
                     <div className={styles.sideFoot}>
             <BugButton tableId={table.id} place={view} />
+            <UsageBar mine={myConnection} href={`${base}/usage`} />
           </div>
         </aside>
         {/* Outside the sidebar, which a phone hides: a request from their Claude reaches them on any screen. */}

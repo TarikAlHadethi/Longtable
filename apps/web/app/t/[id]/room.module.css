@@ -689,6 +689,19 @@
 /* The sidebar's foot: the table's settings and the feedback button, side by side at the bottom left. */
 .sideFoot { margin-top: auto; display: flex; align-items: flex-end; justify-content: flex-start; gap: 2px; }
 .sideFoot > * { margin-top: 0; }
+/* Your own plan beside the feedback button: level with it, quiet, and a card above it while pointed at. */
+.useBar { flex: 1; min-width: 0; height: 34px; margin-bottom: -6px; padding: 0 10px; border-radius: 10px; display: flex; align-items: center; gap: 10px; color: var(--muted); text-decoration: none; transition: background-color 0.15s ease, color 0.15s ease; }
+.useBar:hover, .useBar:focus-visible { background: var(--hover); color: var(--ink); outline: none; }
+/* A clearer track than a card has: it sits on the sidebar, and on the wash behind it while pointed at. */
+.useBar > .meterBar { flex: 1; background: var(--line-strong); }
+.useBarCard .meterTop { white-space: nowrap; }
+.useBar .meterFill { display: block; }
+.meterQuiet { background: var(--faint); }
+.useBarNow { font-size: 13px; font-variant-numeric: tabular-nums; }
+/* Fixed, as the feedback card is, or the sidebar would cut it off where it scrolls. */
+.useBarCard { position: fixed; left: 14px; bottom: 58px; z-index: 70; width: 330px; max-width: calc(100vw / var(--zoom) - 32px); padding: 14px 16px; display: none; flex-direction: column; gap: 12px; color: var(--ink);
+  background: var(--card); border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: 0 20px 50px oklch(0.2 0.01 70 / 0.2); animation: lt-rise 0.2s var(--ease-out) both; pointer-events: none; }
+.useBar:hover .useBarCard, .useBar:focus-visible .useBarCard { display: flex; }
 
 /* A window fades out as it closes, the way it came in. */
 .modalBack.closing { animation: lt-fade-out 0.17s ease both; }
