@@ -54,6 +54,7 @@ export const TEAMMATE_SIDE = {
 };
 // What came back, made ready for the table: whole lines only, its own labels turned into the notes they name, and
 // names into the people they are (a full name, else a first name only one of them has).
+// An answer that says "Sam's note" relied on it, whether or not it was listed.
 export function notesOut(job, s) {
   const t = job.teammates;
   if (!t) return null;
@@ -65,6 +66,12 @@ export function notesOut(job, s) {
     const hit = whole.length ? whole : all.filter((o) => first(o.name) === first(n));
     return hit.length === 1 ? hit[0].id : null;
   }).filter(Boolean);
+  const said = String(s?.answer || "");
+  for (const o of t.others || []) {
+    const name = first(o.name).replace(/[^\p{L}\p{N}]/gu, "");
+    const alone = name && (t.others || []).filter((x) => first(x.name) === first(o.name)).length === 1;
+    if (alone && new RegExp(`(?<![\\p{L}\\p{N}])${name}(?![\\p{L}\\p{N}])[^.\\n]{0,40}\\bnotes?\\b|\\bnotes?\\b[^.\\n]{0,20}(?<![\\p{L}\\p{N}])${name}(?![\\p{L}\\p{N}])`, "iu").test(said)) used.push(o.id);
+  }
   return { add: t.keeps ? strings(s?.team_notes?.add, 3) : [], drop: [...new Set(drop)], used: [...new Set(used)] };
 }
 // Names and lines from the table, cleaned the way everything else from it is.

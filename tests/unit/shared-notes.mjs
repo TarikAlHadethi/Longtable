@@ -47,6 +47,9 @@ const out = notesOut(job(), { team_notes: { add: ["one line here", "", 4, "two",
 check("only whole lines are added, three at most", JSON.stringify(out.add) === JSON.stringify(["one line here", "two", "three"]), out);
 check("labels become the notes they name, unknown ones nothing", JSON.stringify(out.drop) === JSON.stringify(["a2", "a1"]), out);
 check("names become the people they are, each once", JSON.stringify(out.used) === JSON.stringify(["s", "p"]), out);
+const says = (answer) => notesOut(job(), { answer, used_notes: [] }).used.join();
+check("an answer that speaks of a teammate's note used it, listed or not", says("Sam's note (29 Dec) says wait.") === "s" && says("The notes from Priya say no.") === "p" && says("**Sam Lee's** shared notes say so") === "s");
+check("naming a teammate alone, or a note alone, does not", says("Ask Sam first.") === "" && says("Note that this is slow.") === "" && says("Samuel's note") === "");
 check("a first name two people share names nobody", notesOut(job({}, { others: [given.others[0], { ...given.others[1], name: "Sam Hill" }] }), { used_notes: ["Sam"] }).used.length === 0);
 check("in a private chat nothing is added", notesOut(job({}, { keeps: false }), { team_notes: { add: ["one line here"], drop: [] } }).add.length === 0);
 check("a reply without notes is fine", JSON.stringify(notesOut(job(), {})) === JSON.stringify({ add: [], drop: [], used: [] }) && notesOut(job({ teammates: null }), {}) === null);
