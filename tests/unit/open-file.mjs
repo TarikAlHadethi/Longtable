@@ -3,7 +3,7 @@
 // No database, no AI; nothing is really opened (LONGTABLE_OPEN_LOG writes down what would be).
 //
 //   node tests/unit/open-file.mjs
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { realpathSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { request } from "node:http";
@@ -32,7 +32,7 @@ check("a command, a version or ../ is not", [filePath("npm test"), filePath("v0.
 
 // Only files inside their folder.
 const seat = { folder };
-check("a file in the folder opens", fileToOpen(seat, "src/app.ts") === join(folder, "src", "app.ts"), fileToOpen(seat, "src/app.ts"));
+check("a file in the folder opens", fileToOpen(seat, "src/app.ts") === realpathSync.native(join(folder, "src", "app.ts")), fileToOpen(seat, "src/app.ts"));
 check("written whole, still in the folder", fileToOpen(seat, join(folder, "src", "app.ts")) !== null);
 check("never outside the folder", fileToOpen(seat, "../outside.txt") === null && fileToOpen(seat, join(scratch, "outside.txt")) === null);
 check("never a secret or .git", fileToOpen(seat, ".env") === null && fileToOpen(seat, ".git/config") === null);

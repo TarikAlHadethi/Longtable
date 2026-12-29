@@ -67,7 +67,7 @@ export function installClaude() {
 // The ways a person can have signed their own Claude Code in from their environment: their own API key, or their own
 // cloud provider. Longtable never sets, reads or turns off any of them. Inside a running Claude Code session they are
 // that session's own, not the person's, so they are left out: a connection started there restarts from the system.
-const SIGN_IN = /^(ANTHROPIC_|CLAUDE_CODE_USE_|CLAUDE_CODE_OAUTH_TOKEN$|CLAUDE_CODE_SKIP_.*_AUTH$|AWS_|GOOGLE_APPLICATION_CREDENTIALS$|CLOUD_ML_REGION$|VERTEX_|AZURE_)/;
+const SIGN_IN = /^(ANTHROPIC_|CLAUDE_CODE_USE_|CLAUDE_CODE_OAUTH_TOKEN$|CLAUDE_CODE_SKIP_.*_AUTH$|AWS_|GOOGLE_APPLICATION_CREDENTIALS$|CLOUD_ML_REGION$|VERTEX_|AZURE_(CLIENT_|TENANT_ID$|CONFIG_DIR$|FEDERATED_TOKEN_FILE$|AUTHORITY_HOST$))/;
 export function ownSignIn(from = process.env) {
   return from.CLAUDECODE ? {} : Object.fromEntries(Object.entries(from).filter(([k]) => SIGN_IN.test(k)));
 }
