@@ -415,7 +415,7 @@ CREATE FUNCTION public.ai_started_on(m uuid) RETURNS boolean
       join public.messages q on q.chat_id = me.chat_id and q.member_id = me.member_id and q.created_at >= me.created_at and q.kind = 'chat' and not q.by_ai
       join public.jobs j on j.question_id = q.id
      where me.id = m and j.status in ('running', 'done', 'waiting')
-       and not (j.kind = 'listen' and (j.status = 'running' or coalesce(j.outcome ->> 'act', 'silent') = 'silent'))
+       and j.kind <> 'catchup' and not (j.kind = 'listen' and (j.status = 'running' or coalesce(j.outcome ->> 'act', 'silent') = 'silent'))
   ) or exists (
     select 1 from public.messages me
       join public.messages q on q.chat_id = me.chat_id and q.member_id = me.member_id and q.created_at >= me.created_at
@@ -529,6 +529,46 @@ begin
 end;
 $$;
 
+SET default_tablespace = '';
+
+SET default_table_access_method = heap;
+
+--
+-- Name: messages; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.messages (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    table_id uuid NOT NULL,
+    member_id uuid NOT NULL,
+    body text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    chat_id uuid NOT NULL,
+    by_ai boolean DEFAULT false NOT NULL,
+    meta jsonb DEFAULT '{}'::jsonb NOT NULL,
+    kind text DEFAULT 'chat'::text NOT NULL,
+    search tsvector GENERATED ALWAYS AS (to_tsvector('english'::regconfig, body)) STORED,
+    no_ai boolean DEFAULT false NOT NULL,
+    CONSTRAINT messages_body_check CHECK (((char_length(body) >= 1) AND (char_length(body) <= 8000))),
+    CONSTRAINT messages_kind_check CHECK ((kind = ANY (ARRAY['chat'::text, 'answer'::text, 'view'::text, 'intro'::text, 'client'::text, 'github'::text])))
+);
+
+--
+-- Name: answers_on_notes(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.answers_on_notes(m uuid, c uuid) RETURNS SETOF public.messages
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select a.* from public.messages a
+   where a.chat_id = c and a.by_ai and a.kind = 'answer' and not a.no_ai and a.member_id <> m
+     and coalesce(a.meta -> 'notes_from', '[]'::jsonb) ? m::text
+     and a.created_at > coalesce((select k.at from public.notes_checked k where k.member_id = m and k.chat_id = c), now() - interval '7 days')
+     and a.created_at > now() - interval '7 days'
+   order by a.created_at desc limit 5;
+$$;
+
 --
 -- Name: approve_plan(uuid); Type: FUNCTION; Schema: public; Owner: -
 --
@@ -556,10 +596,6 @@ begin
   return public.ask_table(a.chat_id, 'Go ahead with the plan.');
 end;
 $$;
-
-SET default_tablespace = '';
-
-SET default_table_access_method = heap;
 
 --
 -- Name: connections; Type: TABLE; Schema: public; Owner: -
@@ -1079,6 +1115,28 @@ end;
 $$;
 
 --
+-- Name: catch_up_after_hearing(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.catch_up_after_hearing() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  if coalesce(new.outcome ->> 'act', 'silent') in ('silent', 'reply')
+     and exists (select 1 from public.answers_on_notes(new.member_id, new.chat_id))
+     and not exists (select 1 from public.jobs o where o.chat_id = new.chat_id and o.member_id = new.member_id and o.kind in ('look', 'answer', 'work', 'catchup')
+                       and o.status in ('queued', 'running', 'waiting') and not o.early)
+     and exists (select 1 from public.members m where m.id = new.member_id and m.share_notes)
+     and exists (select 1 from public.connections cn where cn.member_id = new.member_id and cn.revoked_at is null and cn.kind = 'claude'
+                   and cn.last_seen > now() - interval '60 seconds' and public.version_at_least(cn.limits ->> 'version', array[0, 1, 103])) then
+    insert into public.jobs (table_id, chat_id, member_id, question_id, kind) values (new.table_id, new.chat_id, new.member_id, new.question_id, 'catchup');
+  end if;
+  return null;
+end;
+$$;
+
+--
 -- Name: chat_is_private(uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1284,8 +1342,9 @@ CREATE TABLE public.jobs (
     draft text,
     planned boolean DEFAULT false NOT NULL,
     asked_by uuid,
+    notes_used jsonb,
     CONSTRAINT jobs_client_shape CHECK (((kind = 'client'::text) = ((line_id IS NOT NULL) AND (chat_id IS NULL)))),
-    CONSTRAINT jobs_kind_check CHECK ((kind = ANY (ARRAY['answer'::text, 'view'::text, 'combine'::text, 'intro'::text, 'client'::text, 'work'::text, 'review'::text, 'listen'::text, 'look'::text, 'plan'::text, 'sandbox'::text, 'notes'::text, 'keep'::text])))
+    CONSTRAINT jobs_kind_check CHECK ((kind = ANY (ARRAY['answer'::text, 'view'::text, 'combine'::text, 'intro'::text, 'client'::text, 'work'::text, 'review'::text, 'listen'::text, 'look'::text, 'plan'::text, 'sandbox'::text, 'notes'::text, 'keep'::text, 'catchup'::text])))
 );
 
 --
@@ -2721,6 +2780,7 @@ begin
                    (select coalesce(jsonb_agg(e.label order by e.id), '[]') from public.request_events e where e.request_id = r.id))
                  order by r.created_at), '[]') from public.requests r where r.table_id = t),
     'told_clients', (select coalesce(jsonb_agg(to_jsonb(u) order by u.created_at), '[]') from public.client_updates u where u.table_id = t),
+    'shared_notes', (select coalesce(jsonb_agg(to_jsonb(sn) order by sn.created_at), '[]') from public.shared_notes sn where sn.table_id = t),
     'notes', (select coalesce(jsonb_agg(to_jsonb(n) order by n.created_at), '[]') from public.notes n where n.table_id = t),
     -- Pages: each with every version and every comment.
     'pages', (select coalesce(jsonb_agg(to_jsonb(p) || jsonb_build_object(
@@ -3697,6 +3757,27 @@ end;
 $$;
 
 --
+-- Name: mark_notes_used(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mark_notes_used() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  u jsonb;
+begin
+  if new.by_ai and new.kind = 'answer' and new.meta ? 'job' then
+    select j.notes_used into u from public.jobs j where j.id::text = new.meta ->> 'job';
+    if jsonb_array_length(coalesce(u -> 'from', '[]'::jsonb)) > 0 then
+      new.meta := new.meta || jsonb_build_object('notes_from', u -> 'from', 'talked', coalesce((u ->> 'talked')::boolean, false));
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+--
 -- Name: mark_pasted(uuid, jsonb); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -4105,6 +4186,20 @@ begin
   end loop;
   return n;
 end;
+$$;
+
+--
+-- Name: notes_shared_by(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.notes_shared_by(m uuid) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select jsonb_build_object('on', mem.share_notes, 'notes', case when mem.share_notes or mem.id = public.my_member_id(mem.table_id) then
+           (select coalesce(jsonb_agg(jsonb_build_object('id', n.id, 'at', n.created_at, 'body', n.body) order by n.created_at desc), '[]'::jsonb) from public.shared_notes n where n.member_id = mem.id)
+         else '[]'::jsonb end)
+    from public.members mem where mem.id = m and mem.removed_at is null and public.is_team(mem.table_id);
 $$;
 
 --
@@ -4978,6 +5073,37 @@ begin
                       else steps || jsonb_build_array(jsonb_build_object('at', now(), 'text', clean)) end
    where id = job and member_id = c.member_id and status = 'running';
   return found;
+end;
+$$;
+
+--
+-- Name: runner_caught_up(text, uuid, text, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.runner_caught_up(token text, job uuid, words text, info jsonb DEFAULT '{}'::jsonb) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  c public.connections := public.connection_for(token);
+  j public.jobs;
+  clean text := btrim(public.hide_secrets(left(coalesce(words, ''), 4000)));
+  msg uuid;
+begin
+  select * into j from public.jobs where id = job for update;
+  if not found or j.member_id <> c.member_id or j.status <> 'running' or j.kind <> 'catchup' then
+    raise exception 'this job is not yours to finish';
+  end if;
+  if clean <> '' then
+    insert into public.messages (table_id, chat_id, member_id, body, by_ai, kind, meta)
+      values (j.table_id, j.chat_id, j.member_id, clean, true, 'answer',
+              jsonb_build_object('job', j.id, 'part', 'catchup', 'read', public.kept_line(info ->> 'read', 300), 'model', public.kept_line(info ->> 'model', 80),
+                'sources', public.kept_list(info -> 'sources', 40)))
+      returning id into msg;
+    perform public.log_activity(j.table_id, j.member_id, 'ai.catchup', msg, jsonb_build_object('job', j.id));
+  end if;
+  update public.jobs set status = 'done', result_message_id = msg, finished_at = now(), lease_until = null, usage = public.kept_usage(info -> 'usage') where id = j.id;
+  return msg;
 end;
 $$;
 
@@ -5875,6 +6001,49 @@ end;
 $$;
 
 --
+-- Name: runner_notes(text, uuid, text[], uuid[], uuid[], boolean); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.runner_notes(token text, job uuid, add_ text[] DEFAULT '{}'::text[], drop_ uuid[] DEFAULT '{}'::uuid[], used uuid[] DEFAULT '{}'::uuid[], talked boolean DEFAULT false) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  c public.connections := public.connection_for(token);
+  j public.jobs;
+  line text;
+  n integer := 0;
+begin
+  select * into j from public.jobs where id = job and member_id = c.member_id and status = 'running';
+  if not found or j.kind not in ('look', 'answer', 'work', 'catchup') then
+    return 0;
+  end if;
+  update public.jobs set notes_used = jsonb_build_object('talked', coalesce(talked, false), 'from',
+      (select coalesce(jsonb_agg(m.id), '[]'::jsonb) from public.members m
+        where m.id = any(used) and m.table_id = j.table_id and m.id <> c.member_id and m.share_notes))
+   where id = j.id;
+  if j.chat_id is not null then
+    insert into public.notes_checked (member_id, chat_id, at) values (c.member_id, j.chat_id, coalesce(j.started_at, now()))
+      on conflict (member_id, chat_id) do update set at = greatest(public.notes_checked.at, excluded.at);
+  end if;
+  delete from public.shared_notes where member_id = c.member_id and id = any(drop_);
+  if not (select m.share_notes from public.members m where m.id = c.member_id)
+     or exists (select 1 from public.chats ch where ch.id = j.chat_id and (ch.private or ch.answers = 'off')) then
+    return 0;
+  end if;
+  foreach line in array coalesce(add_[1:3], '{}') loop
+    line := left(btrim(regexp_replace(public.hide_secrets(left(coalesce(line, ''), 1000)), '\s+', ' ', 'g')), 300);
+    continue when char_length(line) < 8 or exists (select 1 from public.shared_notes s where s.member_id = c.member_id and lower(s.body) = lower(line));
+    insert into public.shared_notes (table_id, member_id, body) values (c.table_id, c.member_id, line);
+    n := n + 1;
+  end loop;
+  -- The newest thirty: what still matters is written again, the rest goes.
+  delete from public.shared_notes where id in (select s.id from public.shared_notes s where s.member_id = c.member_id order by s.created_at desc, s.id offset 30);
+  return n;
+end;
+$$;
+
+--
 -- Name: runner_page(text, uuid, jsonb); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -6156,6 +6325,39 @@ end;
 $$;
 
 --
+-- Name: runner_teammates(text, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.runner_teammates(token text, job uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  c public.connections := public.connection_for(token);
+  j public.jobs;
+begin
+  select * into j from public.jobs where id = job and member_id = c.member_id and status = 'running';
+  if not found or j.kind not in ('look', 'answer', 'work', 'catchup') then
+    return null;
+  end if;
+  return jsonb_build_object(
+    -- Whether what it learns here may become a note at all.
+    'keeps', (select m.share_notes from public.members m where m.id = c.member_id)
+             and not exists (select 1 from public.chats ch where ch.id = j.chat_id and (ch.private or ch.answers = 'off')),
+    'mine', (select coalesce(jsonb_agg(jsonb_build_object('id', n.id, 'at', n.created_at, 'body', n.body) order by n.created_at), '[]'::jsonb)
+               from public.shared_notes n where n.member_id = c.member_id),
+    'others', (select coalesce(jsonb_agg(jsonb_build_object('id', m.id, 'name', m.display_name, 'notes',
+                  (select jsonb_agg(jsonb_build_object('at', n.created_at, 'body', n.body) order by n.created_at) from public.shared_notes n where n.member_id = m.id)) order by m.created_at), '[]'::jsonb)
+                 from public.members m
+                where m.table_id = j.table_id and m.id <> c.member_id and m.role in ('owner', 'developer') and m.removed_at is null and m.share_notes
+                  and exists (select 1 from public.shared_notes n where n.member_id = m.id)),
+    'away', (select coalesce(jsonb_agg(jsonb_build_object('at', a.created_at, 'name', w.display_name, 'body', a.body,
+                'asked', (select q.body from public.jobs aj join public.messages q on q.id = aj.question_id where aj.result_message_id = a.id limit 1)) order by a.created_at), '[]'::jsonb)
+               from public.answers_on_notes(c.member_id, j.chat_id) a join public.members w on w.id = a.member_id));
+end;
+$$;
+
+--
 -- Name: runner_thinking(text, uuid, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -6305,26 +6507,6 @@ begin
                          order by x.created_at desc limit 12) c));
 end;
 $$;
-
---
--- Name: messages; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.messages (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    table_id uuid NOT NULL,
-    member_id uuid NOT NULL,
-    body text NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    chat_id uuid NOT NULL,
-    by_ai boolean DEFAULT false NOT NULL,
-    meta jsonb DEFAULT '{}'::jsonb NOT NULL,
-    kind text DEFAULT 'chat'::text NOT NULL,
-    search tsvector GENERATED ALWAYS AS (to_tsvector('english'::regconfig, body)) STORED,
-    no_ai boolean DEFAULT false NOT NULL,
-    CONSTRAINT messages_body_check CHECK (((char_length(body) >= 1) AND (char_length(body) <= 8000))),
-    CONSTRAINT messages_kind_check CHECK ((kind = ANY (ARRAY['chat'::text, 'answer'::text, 'view'::text, 'intro'::text, 'client'::text, 'github'::text])))
-);
 
 --
 -- Name: say_status(public.jobs, public.messages); Type: FUNCTION; Schema: public; Owner: -
@@ -6881,6 +7063,27 @@ begin
     -- Back on: the next time from now, never the times it missed while paused.
     next_at = case when not set_schedule_paused.paused and row_.repeat <> 'once' then public.next_run(row_.repeat, row_.at_time, row_.weekday, row_.tz, now()) else row_.next_at end
    where id = s;
+end;
+$$;
+
+--
+-- Name: set_share_notes(uuid, boolean); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.set_share_notes(t uuid, on_ boolean) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  me uuid := public.my_member_id(t);
+begin
+  if me is null or not public.is_team(t) then
+    raise exception 'only someone on the team has notes to share';
+  end if;
+  update public.members set share_notes = coalesce(on_, true) where id = me;
+  if not coalesce(on_, true) then
+    delete from public.shared_notes where member_id = me;
+  end if;
 end;
 $$;
 
@@ -8160,6 +8363,7 @@ CREATE TABLE public.members (
     can_settings boolean DEFAULT false NOT NULL,
     can_invite boolean DEFAULT false NOT NULL,
     can_clients boolean DEFAULT false NOT NULL,
+    share_notes boolean DEFAULT true NOT NULL,
     CONSTRAINT members_avatar_check CHECK (((avatar IS NULL) OR ((char_length(avatar) <= 60000) AND (avatar ~ '^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$'::text)))),
     CONSTRAINT members_bubble_check CHECK (((bubble IS NULL) OR (bubble = ANY (ARRAY['rose'::text, 'peach'::text, 'sand'::text, 'lime'::text, 'mint'::text, 'teal'::text, 'sky'::text, 'blue'::text, 'iris'::text, 'lilac'::text, 'pink'::text, 'stone'::text])))),
     CONSTRAINT members_display_name_check CHECK (((char_length(btrim(display_name)) >= 1) AND (char_length(btrim(display_name)) <= 60))),
@@ -8185,6 +8389,16 @@ CREATE TABLE public.notes (
     CONSTRAINT notes_body_check CHECK ((char_length(body) <= 4000)),
     CONSTRAINT notes_kind_check CHECK ((kind = ANY (ARRAY['intro'::text, 'summary'::text, 'shared'::text]))),
     CONSTRAINT notes_title_check CHECK ((char_length(title) <= 120))
+);
+
+--
+-- Name: notes_checked; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.notes_checked (
+    member_id uuid NOT NULL,
+    chat_id uuid NOT NULL,
+    at timestamp with time zone NOT NULL
 );
 
 --
@@ -8389,6 +8603,19 @@ CREATE TABLE public.schedules (
     CONSTRAINT schedules_repeat_check CHECK ((repeat = ANY (ARRAY['once'::text, 'hourly'::text, 'daily'::text, 'weekdays'::text, 'weekly'::text]))),
     CONSTRAINT schedules_weekday_check CHECK (((weekday >= 0) AND (weekday <= 6))),
     CONSTRAINT schedules_words_check CHECK (((char_length(words) >= 1) AND (char_length(words) <= 2000)))
+);
+
+--
+-- Name: shared_notes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.shared_notes (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    table_id uuid NOT NULL,
+    member_id uuid NOT NULL,
+    body text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT shared_notes_body_check CHECK (((char_length(body) >= 1) AND (char_length(body) <= 300)))
 );
 
 --
@@ -8765,6 +8992,13 @@ ALTER TABLE ONLY public.messages
     ADD CONSTRAINT messages_pkey PRIMARY KEY (id);
 
 --
+-- Name: notes_checked notes_checked_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notes_checked
+    ADD CONSTRAINT notes_checked_pkey PRIMARY KEY (member_id, chat_id);
+
+--
 -- Name: notes notes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8882,6 +9116,13 @@ ALTER TABLE ONLY public.sandboxes
 
 ALTER TABLE ONLY public.schedules
     ADD CONSTRAINT schedules_pkey PRIMARY KEY (id);
+
+--
+-- Name: shared_notes shared_notes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shared_notes
+    ADD CONSTRAINT shared_notes_pkey PRIMARY KEY (id);
 
 --
 -- Name: table_ai table_ai_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -9132,6 +9373,12 @@ CREATE INDEX messages_table_time_idx ON public.messages USING btree (table_id, c
 CREATE INDEX messages_views_idx ON public.messages USING btree (table_id, ((meta ->> 'round'::text))) WHERE (kind = 'view'::text);
 
 --
+-- Name: notes_checked_chat_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX notes_checked_chat_idx ON public.notes_checked USING btree (chat_id);
+
+--
 -- Name: notes_one_intro_per_seat; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -9210,6 +9457,18 @@ CREATE INDEX schedules_due_idx ON public.schedules USING btree (next_at) WHERE (
 CREATE INDEX schedules_member_idx ON public.schedules USING btree (member_id);
 
 --
+-- Name: shared_notes_member_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX shared_notes_member_idx ON public.shared_notes USING btree (member_id, created_at);
+
+--
+-- Name: shared_notes_table_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX shared_notes_table_idx ON public.shared_notes USING btree (table_id);
+
+--
 -- Name: tasks_table_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -9286,6 +9545,12 @@ CREATE TRIGGER decisions_broadcast AFTER INSERT OR UPDATE ON public.decisions FO
 --
 
 CREATE TRIGGER jobs_broadcast AFTER INSERT OR UPDATE ON public.jobs FOR EACH ROW EXECUTE FUNCTION public.broadcast_job_change();
+
+--
+-- Name: jobs jobs_catch_up; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER jobs_catch_up AFTER UPDATE OF status ON public.jobs FOR EACH ROW WHEN (((new.kind = 'listen'::text) AND (new.status = 'done'::public.job_status) AND (old.status IS DISTINCT FROM new.status) AND (new.question_id IS NOT NULL) AND (new.chat_id IS NOT NULL))) EXECUTE FUNCTION public.catch_up_after_hearing();
 
 --
 -- Name: jobs jobs_close_approvals; Type: TRIGGER; Schema: public; Owner: -
@@ -9382,6 +9647,12 @@ CREATE TRIGGER messages_gone_broadcast AFTER DELETE ON public.messages FOR EACH 
 --
 
 CREATE TRIGGER messages_heard AFTER INSERT ON public.messages FOR EACH ROW EXECUTE FUNCTION public.hear_message();
+
+--
+-- Name: messages messages_mark_notes; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER messages_mark_notes BEFORE INSERT ON public.messages FOR EACH ROW EXECUTE FUNCTION public.mark_notes_used();
 
 --
 -- Name: messages messages_mark_plan; Type: TRIGGER; Schema: public; Owner: -
@@ -10009,6 +10280,20 @@ ALTER TABLE ONLY public.messages
     ADD CONSTRAINT messages_table_id_fkey FOREIGN KEY (table_id) REFERENCES public.tables(id) ON DELETE CASCADE;
 
 --
+-- Name: notes_checked notes_checked_chat_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notes_checked
+    ADD CONSTRAINT notes_checked_chat_id_fkey FOREIGN KEY (chat_id) REFERENCES public.chats(id) ON DELETE CASCADE;
+
+--
+-- Name: notes_checked notes_checked_member_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notes_checked
+    ADD CONSTRAINT notes_checked_member_id_fkey FOREIGN KEY (member_id) REFERENCES public.members(id) ON DELETE CASCADE;
+
+--
 -- Name: notes notes_member_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10308,6 +10593,20 @@ ALTER TABLE ONLY public.schedules
 
 ALTER TABLE ONLY public.schedules
     ADD CONSTRAINT schedules_table_id_fkey FOREIGN KEY (table_id) REFERENCES public.tables(id) ON DELETE CASCADE;
+
+--
+-- Name: shared_notes shared_notes_member_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shared_notes
+    ADD CONSTRAINT shared_notes_member_id_fkey FOREIGN KEY (member_id) REFERENCES public.members(id) ON DELETE CASCADE;
+
+--
+-- Name: shared_notes shared_notes_table_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shared_notes
+    ADD CONSTRAINT shared_notes_table_id_fkey FOREIGN KEY (table_id) REFERENCES public.tables(id) ON DELETE CASCADE;
 
 --
 -- Name: table_ai table_ai_table_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -10651,6 +10950,12 @@ ALTER TABLE public.messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.notes ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: notes_checked; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.notes_checked ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: operators; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -10727,6 +11032,12 @@ ALTER TABLE public.sandboxes ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.schedules ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: shared_notes; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.shared_notes ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: table_ai; Type: ROW SECURITY; Schema: public; Owner: -
@@ -11045,6 +11356,20 @@ REVOKE ALL ON FUNCTION public.answer_waiting_clients() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.answer_waiting_clients() TO service_role;
 
 --
+-- Name: TABLE messages; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,MAINTAIN ON TABLE public.messages TO authenticated;
+GRANT ALL ON TABLE public.messages TO service_role;
+
+--
+-- Name: FUNCTION answers_on_notes(m uuid, c uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.answers_on_notes(m uuid, c uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.answers_on_notes(m uuid, c uuid) TO service_role;
+
+--
 -- Name: FUNCTION approve_plan(m uuid); Type: ACL; Schema: public; Owner: -
 --
 
@@ -11350,6 +11675,13 @@ GRANT ALL ON FUNCTION public.can_see_chat(c uuid) TO service_role;
 REVOKE ALL ON FUNCTION public.cancel_join(r uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.cancel_join(r uuid) TO authenticated;
 GRANT ALL ON FUNCTION public.cancel_join(r uuid) TO service_role;
+
+--
+-- Name: FUNCTION catch_up_after_hearing(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.catch_up_after_hearing() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.catch_up_after_hearing() TO service_role;
 
 --
 -- Name: FUNCTION chat_is_private(c uuid); Type: ACL; Schema: public; Owner: -
@@ -12167,6 +12499,13 @@ GRANT ALL ON FUNCTION public.make_chat(t uuid, chat_name text, chat_about text, 
 GRANT ALL ON FUNCTION public.make_chat(t uuid, chat_name text, chat_about text, who text, people uuid[], take_notes boolean, ai_answers text) TO service_role;
 
 --
+-- Name: FUNCTION mark_notes_used(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.mark_notes_used() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.mark_notes_used() TO service_role;
+
+--
 -- Name: FUNCTION mark_pasted(m uuid, ranges jsonb); Type: ACL; Schema: public; Owner: -
 --
 
@@ -12341,6 +12680,14 @@ GRANT ALL ON FUNCTION public.note_sandbox_open(m uuid, ok boolean) TO service_ro
 
 REVOKE ALL ON FUNCTION public.notes_now() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.notes_now() TO service_role;
+
+--
+-- Name: FUNCTION notes_shared_by(m uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.notes_shared_by(m uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.notes_shared_by(m uuid) TO authenticated;
+GRANT ALL ON FUNCTION public.notes_shared_by(m uuid) TO service_role;
 
 --
 -- Name: TABLE device_links; Type: ACL; Schema: public; Owner: -
@@ -12589,6 +12936,15 @@ GRANT ALL ON FUNCTION public.runner_beat(token text, job uuid, note text) TO ano
 GRANT ALL ON FUNCTION public.runner_beat(token text, job uuid, note text) TO authenticated;
 
 --
+-- Name: FUNCTION runner_caught_up(token text, job uuid, words text, info jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.runner_caught_up(token text, job uuid, words text, info jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.runner_caught_up(token text, job uuid, words text, info jsonb) TO anon;
+GRANT ALL ON FUNCTION public.runner_caught_up(token text, job uuid, words text, info jsonb) TO authenticated;
+GRANT ALL ON FUNCTION public.runner_caught_up(token text, job uuid, words text, info jsonb) TO service_role;
+
+--
 -- Name: FUNCTION runner_claim(token text, lane text); Type: ACL; Schema: public; Owner: -
 --
 
@@ -12722,6 +13078,15 @@ GRANT ALL ON FUNCTION public.runner_models(token text) TO authenticated;
 GRANT ALL ON FUNCTION public.runner_models(token text) TO service_role;
 
 --
+-- Name: FUNCTION runner_notes(token text, job uuid, add_ text[], drop_ uuid[], used uuid[], talked boolean); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.runner_notes(token text, job uuid, add_ text[], drop_ uuid[], used uuid[], talked boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.runner_notes(token text, job uuid, add_ text[], drop_ uuid[], used uuid[], talked boolean) TO anon;
+GRANT ALL ON FUNCTION public.runner_notes(token text, job uuid, add_ text[], drop_ uuid[], used uuid[], talked boolean) TO authenticated;
+GRANT ALL ON FUNCTION public.runner_notes(token text, job uuid, add_ text[], drop_ uuid[], used uuid[], talked boolean) TO service_role;
+
+--
 -- Name: FUNCTION runner_page(token text, job uuid, page jsonb); Type: ACL; Schema: public; Owner: -
 --
 
@@ -12785,6 +13150,15 @@ GRANT ALL ON FUNCTION public.runner_step(token text, job uuid, note text, detail
 GRANT ALL ON FUNCTION public.runner_step(token text, job uuid, note text, detail jsonb) TO service_role;
 
 --
+-- Name: FUNCTION runner_teammates(token text, job uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.runner_teammates(token text, job uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.runner_teammates(token text, job uuid) TO anon;
+GRANT ALL ON FUNCTION public.runner_teammates(token text, job uuid) TO authenticated;
+GRANT ALL ON FUNCTION public.runner_teammates(token text, job uuid) TO service_role;
+
+--
 -- Name: FUNCTION runner_thinking(token text, job uuid, words text); Type: ACL; Schema: public; Owner: -
 --
 
@@ -12839,13 +13213,6 @@ GRANT ALL ON FUNCTION public.sandbox_address_changed() TO service_role;
 
 REVOKE ALL ON FUNCTION public.sandbox_job_payload(j public.jobs) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.sandbox_job_payload(j public.jobs) TO service_role;
-
---
--- Name: TABLE messages; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT,INSERT,MAINTAIN ON TABLE public.messages TO authenticated;
-GRANT ALL ON TABLE public.messages TO service_role;
 
 --
 -- Name: FUNCTION say_status(j public.jobs, q public.messages); Type: ACL; Schema: public; Owner: -
@@ -13021,6 +13388,14 @@ GRANT ALL ON FUNCTION public.set_sandbox_links(t uuid, ours text, cap integer, m
 REVOKE ALL ON FUNCTION public.set_schedule_paused(s uuid, paused boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.set_schedule_paused(s uuid, paused boolean) TO authenticated;
 GRANT ALL ON FUNCTION public.set_schedule_paused(s uuid, paused boolean) TO service_role;
+
+--
+-- Name: FUNCTION set_share_notes(t uuid, on_ boolean); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.set_share_notes(t uuid, on_ boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.set_share_notes(t uuid, on_ boolean) TO authenticated;
+GRANT ALL ON FUNCTION public.set_share_notes(t uuid, on_ boolean) TO service_role;
 
 --
 -- Name: FUNCTION set_table_locked(t uuid, on_ boolean); Type: ACL; Schema: public; Owner: -
@@ -13522,6 +13897,12 @@ GRANT SELECT,MAINTAIN ON TABLE public.notes TO authenticated;
 GRANT ALL ON TABLE public.notes TO service_role;
 
 --
+-- Name: TABLE notes_checked; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.notes_checked TO service_role;
+
+--
 -- Name: TABLE operators; Type: ACL; Schema: public; Owner: -
 --
 
@@ -13609,6 +13990,12 @@ GRANT SELECT ON TABLE public.sandboxes TO authenticated;
 --
 
 GRANT ALL ON TABLE public.schedules TO service_role;
+
+--
+-- Name: TABLE shared_notes; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON TABLE public.shared_notes TO service_role;
 
 --
 -- Name: TABLE table_ai; Type: ACL; Schema: public; Owner: -

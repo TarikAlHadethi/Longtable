@@ -52,6 +52,7 @@ export function AiWindow({ tableId, me, person, conn, commands, on, busy, onSpee
   useEscape(close);
   const [asking, setAsking] = useState(false);
   const mine = person.id === me.id;
+  const notes = useSharedNotes(tableId, person.id);
   // The table's repository, read when the window opens: the team reads it, whoever may change settings sets it.
   const [tableRepo, setTableRepo] = useState<string | null>(null);
   useEffect(() => {
@@ -163,9 +164,16 @@ export function AiWindow({ tableId, me, person, conn, commands, on, busy, onSpee
                 <Switch on={!!live.fast} onChange={(v) => onSpeed(live.id, { fast: v })} testid="opt-fast"
                   title="Fast mode" about="Faster, costs more of your plan." />
               )}
+              {notes.shared && (
+                <Switch on={notes.shared.on} onChange={notes.turn} testid="opt-share-notes"
+                  title="Share notes with the team"
+                  about="Short project notes your teammates' AIs read. Never private chats. Off deletes them." />
+              )}
             </div>
           </div>
         )}
+        {notes.shared?.on && notes.shared.notes.length > 0 && <SharedNotes notes={notes.shared.notes} title={mine ? "What your AI shared" : `What ${first}'s AI shared`} />}
+        {notes.failed && <p className={s.sub} role="status" style={{ margin: 0 }}>{notes.failed}</p>}
         {mine && live && conn?.kind === "claude" && live.limits?.installs && <OnThisComputer conn={live} />}
         {!mine && live && (
           <p className={s.sub} style={{ margin: 0 }}>Only {first} can change what their AI runs and what it may open.</p>
@@ -231,6 +239,39 @@ export function TableWindow({ tableName, people, aisOn, onSettings, onClose }: {
         </div>
       </div>
     </div>
+  );
+}
+
+// The short project notes this AI keeps for the others at the table, for anyone on the team to read. Its own person has
+// the one switch; nobody has to approve or edit anything.
+type Note = { id: string; at: string; body: string };
+function useSharedNotes(tableId: string, personId: string) {
+  const [shared, setShared] = useState<{ on: boolean; notes: Note[] } | null>(null);
+  const [failed, setFailed] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    browserClient().rpc("notes_shared_by", { m: personId }).then(({ data, error }: { data: typeof shared; error: { code: string } | null }) => {
+      if (cancelled) return;
+      if (error) { console.warn("[notes] could not be read:", error.code); setFailed("The shared notes could not be read just now."); } else setShared(data);
+    });
+    return () => { cancelled = true; };
+  }, [personId]);
+  const turn = async (on: boolean) => {
+    const was = shared;
+    setShared({ on, notes: on ? shared?.notes ?? [] : [] });
+    const { error } = await browserClient().rpc("set_share_notes", { t: tableId, on_: on });
+    if (error) { setShared(was); setFailed("That did not change. Try again."); } else setFailed("");
+  };
+  return { shared, turn, failed };
+}
+function SharedNotes({ notes, title }: { notes: Note[]; title: string }) {
+  return (
+    <details className={s.computer} data-testid="shared-notes">
+      <summary><span>{title}</span><b>{notes.length} {notes.length === 1 ? "note" : "notes"}</b></summary>
+      <div className={s.computerList}>
+        {notes.map((n) => <div key={n.id} className={s.computerRow}><div><span>{n.body}</span></div><span className={s.sub}><Time iso={n.at} style="when" /></span></div>)}
+      </div>
+    </details>
   );
 }
 

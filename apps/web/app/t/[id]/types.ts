@@ -29,6 +29,9 @@ export type Message = {
     // When its writer last changed its words.
     edited?: string;
     thought?: boolean;
+    // The teammates whose shared notes this answer relied on, and whether their side was argued before it was written.
+    notes_from?: string[];
+    talked?: boolean;
     scheduled?: string;
     late?: boolean;
     repeat?: string;
@@ -58,7 +61,7 @@ export type Job = {
   id: string;
   chat_id: string | null;
   member_id: string;
-  kind: "answer" | "view" | "combine" | "intro" | "client" | "work" | "review" | "listen" | "look" | "plan" | "sandbox" | "notes";
+  kind: "answer" | "view" | "combine" | "intro" | "client" | "work" | "review" | "listen" | "look" | "plan" | "sandbox" | "notes" | "catchup";
   change_id?: string | null;
   subject?: string | null;
   early?: boolean;

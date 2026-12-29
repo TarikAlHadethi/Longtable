@@ -47,6 +47,9 @@ Setup does nothing more once everything is in place, so later Claude Code starts
   at the table; nothing changes your Claude Code settings.
 - **Nobody else's.** A teammate's message, or a client's, never starts your Claude Code: Longtable's server refuses to
   hand such a request out, and the program on this computer refuses it too. Teammates' own AIs answer them.
+- **Notes for your teammates' AIs.** As it works for you, your AI keeps a short list of notes about the project (what was
+  decided, what is half done), written from the table's own conversation and work, never from your memory files or your
+  other conversations. Your team can read them in your AI's window; one switch there turns them off and deletes them.
 - **With full Claude Code turned off**, your requests run locked, in a clean copy of the code: they can read and search
   that copy, and change it on a `longtable/...` branch. They cannot run commands, read anything outside that copy, open
   secret files (`.env`, keys) or run hooks. They can search the web, and open pages only on sites someone at the table

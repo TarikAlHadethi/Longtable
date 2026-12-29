@@ -41,6 +41,10 @@ export default function Privacy() {
           computer, so the AI can follow it. Nothing is sent anywhere to be listened to. When someone links to a video on a site such as
           YouTube or Vimeo, your AI&apos;s computer fetches it from that site the same way, and the site sees that computer ask for it.
         </p>
+        <p style={p}>
+          The short notes your AI keeps about the project as it works for you, at most thirty, so your teammates&apos; AIs can take your side into
+          account. Your team can read them, clients cannot, and nothing from a private chat goes in. Turning them off in your AI&apos;s window deletes them.
+        </p>
         <p style={p}>Where people&apos;s pointers are on a handout is sent live to the others looking at it and never stored.</p>
       </Section>
 

@@ -20,6 +20,11 @@ export default function Security() {
           Your AI answers and works only for you, on your own computer and your own plan. A teammate&apos;s message or a client&apos;s
           never starts it. This is refused in the database, whatever asks, and again by the program on your own computer.
         </p>
+        <p style={p}>
+          What your teammates&apos; AIs do get is a short list of notes your AI keeps about the project as it works for you: what was decided,
+          what is half done, what would break. Keys are hidden in them, and nothing said in a private chat, or one no AI hears, goes in. You and your team can read
+          them in your AI&apos;s window, and one switch there turns them off and deletes them.
+        </p>
       </Section>
 
       <Section title="Your requests run as your own Claude Code">

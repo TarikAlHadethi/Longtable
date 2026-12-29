@@ -17,13 +17,14 @@ import { apply as applyInstalls, askFor, grantedNow, markFetched, register as re
 import { isPdf } from "./documents.mjs";
 import { attachedPrompt, commandPrompt, fetchAttachments, tidyFiles, fetchLinks, linkedSites, linksIn, loadCommand, materialsPrompt, scanCommands, shareable } from "./extras.mjs";
 // The kinds of team job that may search the web and open the pages people linked, when locked.
+import { NOTES_KINDS, cleanTeammates, notesOut } from "./shared-notes.mjs";
 const WEB_KINDS = new Set(["look", "answer", "work", "combine", "view", "review", "plan"]);
 import { execFile, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir, uptime } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { client } from "./api.mjs";
-import { ask, findClaude, stopAll } from "./claude.mjs";
+import { TALKING, ask, findClaude, stopAll } from "./claude.mjs";
 import { askCodex, codexLimits, findCodex } from "./codex.mjs";
 import { packCode } from "./pack.mjs";
 import { changedSoFar, closeTree, keepWork, fileFolder, folderChanges, folderState, freshCopy, isAddress, pushPlan, sourceFor, trustedRepo, landTree, landWork, neverCommit, openBranch, openTree, openWork, ownFolder, layTree, tidyTrees, patchOf, realRepo, refreshBranch, safeTable, treeChanges, undoCommit, workBranch } from "./repo.mjs";
@@ -189,6 +190,17 @@ export function forSomeoneElse(job) {
   return !!job.for_team || (!!job.asker && job.asker !== job.me) || ["view", "review", "plan", "combine"].includes(job.kind);
 }
 
+// What a run adds to and drops from its person's shared notes, and whose notes its answer used. Told just before the
+// answer, so the answer carries it. Notes that could not be told never hold an answer back.
+async function tellNotes(rpc, seat, job, s, talked) {
+  const n = notesOut(job, s);
+  if (!n) return;
+  try {
+    const added = await rpc("runner_notes", { token: seat.token, job: job.job_id, add_: n.add, drop_: n.drop, used: n.used, talked: talked && n.used.length > 0 });
+    if (added || n.drop.length || n.used.length) log(`job ${job.job_id}: shared notes: ${added || 0} added, ${n.drop.length} dropped, ${n.used.length} teammate(s) used`);
+  } catch (e) { log(`job ${job.job_id}: its shared notes could not be told: ${e.message}`); }
+}
+
 // A team member's ChatGPT: no tools, so the connection packs the related code into the question. The schema and the
 // result are the same as Claude's, and so is everything the table does with them.
 async function workPacked(rpc, seat, engines, job, copy) {
@@ -216,6 +228,7 @@ async function workPacked(rpc, seat, engines, job, copy) {
     try { await rpc("runner_page", { token: seat.token, job: job.job_id, page }); log(`job ${job.job_id}: ${page.update ? "changed a page" : "made a page"}`); }
     catch (e) { log(`job ${job.job_id}: the page was not kept: ${e.message}`); }
   }
+  await tellNotes(rpc, seat, job, s, false);
   await rpc("runner_finish", {
     token: seat.token,
     job: job.job_id,
@@ -591,6 +604,11 @@ async function work(rpc, seat, engines, raw) {
     } catch (e) { await failed(rpc, seat, job, e); }
     return;
   }
+  // The team's shared notes, as they stand now: this AI's own, the others', and the answers that used its own meanwhile.
+  if (NOTES_KINDS.has(job.kind)) {
+    try { job = { ...job, teammates: cleanTeammates(await rpc("runner_teammates", { token: seat.token, job: job.job_id })) }; }
+    catch (e) { log(`job ${job.job_id}: the team's notes could not be read: ${e.message}`); }
+  }
   const claude = engines.claude;
   let beat = null;
   let pending = null;
@@ -622,6 +640,7 @@ async function work(rpc, seat, engines, raw) {
     // reports it; none of those last two change anything.
     // In plan mode their person wants the plan first: it reads and proposes, and nothing is changed. Their mode is for
     // their own requests to their full Claude Code, as it is for Claude Code at home.
+    if (job.kind === "catchup") job = { ...job, full: false };
     const planning = job.full === true && job.mode === "plan";
     // Their own request to their full Claude Code runs in their own folder, as it does at home ("Work in my folder",
     // on unless they turned it off): it sees their work in progress, changes files in place, and nothing is committed
@@ -636,7 +655,7 @@ async function work(rpc, seat, engines, raw) {
     // Every job that reads or changes the code works in this project's kept checkout, moved to its version.
     // A question in a chat reads that chat's latest work when it is not in the project yet, so "why is there so much
     // empty space" is asked about the sheet just made, not the default branch.
-    const reads = !branch && !doing && job.chat_branch && ["look", "answer", "view", "plan"].includes(job.kind) ? job.chat_branch : branch;
+    const reads = !branch && !doing && job.chat_branch && ["look", "answer", "view", "plan", "catchup"].includes(job.kind) ? job.chat_branch : branch;
     const opened = folder || noCode ? null : openTree(seat, reads, { doing, from: job.base_branch || null });
     if (opened?.tree) tree = opened;
     // A review of work this computer cannot see would look over the default branch and call that the work. It says
@@ -682,6 +701,7 @@ async function work(rpc, seat, engines, raw) {
     }
     // While it works, the connection tells the table it is alive and what it is on. If the table says stop, it stops.
     let note = "";
+    let talked = false;
     let told = 0;
     const control = {};
     const tell = async () => {
@@ -794,7 +814,8 @@ async function work(rpc, seat, engines, raw) {
       cwd: dir,
       edit: doing,
       long: doing,
-      onNote: (n) => { if (n !== note) { note = n; soon(); } },
+      helper: job.kind !== "catchup" && !!job.teammates?.others.length,
+      onNote: (n) => { if (n === TALKING) talked = true; if (n !== note) { note = n; soon(); } },
       onSaid: sayBetween,
       // Each finished step with what it showed, and its to-do list as it changes, in order, one call at a time.
       onStep: (n, detail) => { saying = saying.then(() => rpc("runner_step", { token: seat.token, job: job.job_id, note: n, detail })).catch((e) => log(`job ${job.job_id}: could not show a step: ${e.message}`)); },
@@ -859,6 +880,13 @@ async function work(rpc, seat, engines, raw) {
       : job.kind === "plan" ? planText(job, s)
       : job.kind === "intro" ? `${s.knows}\n\nI can check: ${s.can_check}`
       : s.answer;
+    if (job.kind === "catchup") {
+      if (result.is_error) throw new Error(String(result.result || "Claude Code reported an error"));
+      await tellNotes(rpc, seat, job, s, false);
+      await rpc("runner_caught_up", { token: seat.token, job: job.job_id, words: String(s.answer || "").trim(), info: { read: opened ? opened.read : copy?.read || "no code connected", model: usedModel(result, seat) || "default", sources: cleanSources(dir, s.sources), usage: { input: result.usage?.input_tokens, output: result.usage?.output_tokens, cache_read: result.usage?.cache_read_input_tokens, cache_write: result.usage?.cache_creation_input_tokens, turns: result.num_turns, model_ms: result.duration_ms, wall_ms: result.wall_ms } } });
+      log(`catchup job ${job.job_id}: ${String(s.answer || "").trim() ? "said what was different" : "nothing to say"}`);
+      return;
+    }
     const unfinished = result.is_error ? String(result.result || "Claude Code reported an error")
       : !text || !String(text).trim() ? "Claude Code came back empty" : null;
     if (unfinished) {
@@ -889,6 +917,7 @@ async function work(rpc, seat, engines, raw) {
     const n = landed ? landed.files.length : 0;
     // Written in plan mode: marked as a plan, so its asker can approve it and have it done.
     if (planning && ["work", "answer"].includes(job.kind)) await rpc("runner_planned", { token: seat.token, job: job.job_id }).catch((e) => log(`job ${job.job_id}: could not mark its plan: ${e.message}`));
+    await tellNotes(rpc, seat, job, s, talked);
     await rpc("runner_finish", {
       token: seat.token,
       job: job.job_id,

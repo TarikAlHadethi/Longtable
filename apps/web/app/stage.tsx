@@ -33,12 +33,15 @@ const TABS = [
 const tabMs = (tab: number) => BEATS.filter((b) => b.tab === tab).reduce((n, b) => n + b.ms, 0);
 
 const COLOR = { maya: "oklch(0.62 0.12 30)", sam: "oklch(0.6 0.1 250)", priya: "oklch(0.62 0.1 150)" };
-// Maya asks, so Maya's own Claude is the one that works. What it reads, and what it finds there.
+// Maya asks, so Maya's own Claude is the one that works: what it reads, what it finds there, and then Sam's side of it,
+// argued from the notes Sam's own Claude keeps for the team.
 const READS = [
   { file: "src/booking/StaffPicker.tsx", found: "The staff picker already exists for dentists." },
   { file: "src/booking/availability.ts", found: "The availability query needs a role filter." },
   { file: "src/jobs/reminders.ts", found: "The reminder job assumes one provider per booking." },
+  { notes: "Sam's notes", found: "Sam's side: his reminder release goes out first, then change the job." },
 ];
+const FILES = READS.flatMap((v) => (v.file ? [v.file] : []));
 
 function Typed({ text, ms }: { text: string; ms: number }) {
   const [n, setN] = useState(0);
@@ -138,10 +141,10 @@ export function Stage() {
                 <div className={s.back}>
                   <div className={s.backTitle}><AiLogo kind="claude" size={16} />Maya&apos;s Claude</div>
                   {READS.map((v, i) => (
-                    <div className={s.view} key={v.file} style={{ "--i": i } as React.CSSProperties}>
+                    <div className={s.view} key={v.found} style={{ "--i": i } as React.CSSProperties}>
                       <div className={s.viewBody}>
                         {step === 3
-                          ? <div className={s.viewReading}><span className={s.spin} />reading <code>{v.file}</code></div>
+                          ? <div className={s.viewReading}><span className={s.spin} />{v.file ? <>reading <code>{v.file}</code></> : <>talking it over with {v.notes}</>}</div>
                           : <div className={s.viewText} style={{ "--i": i } as React.CSSProperties}>{v.found}</div>}
                       </div>
                       {step === 4 && <span className={s.viewTick} style={{ "--i": i } as React.CSSProperties}>✓</span>}
@@ -153,9 +156,9 @@ export function Stage() {
                 <div className={`${s.msg} ${s.answer}`}>
                   <span className={`${s.face} ${s.aiFace}`}><Mark size={20} /></span>
                   <div>
-                    <div className={s.meta}><b>The table</b> by Maya&apos;s Claude · <span className={s.read}>read main @ 4f2c9a1</span></div>
-                    <div className={`${s.text} ${s.voice}`}>About a day and a half. The form already has a staff picker; hygienists need a role filter, and the reminder job needs a small change. It fits before launch.</div>
-                    <div className={s.sources}>{READS.map((v) => <span key={v.file}>{v.file.split("/").pop()}</span>)}</div>
+                    <div className={s.meta}><b>The table</b> by Maya&apos;s Claude, with Sam&apos;s notes · <span className={s.read}>read main @ 4f2c9a1</span></div>
+                    <div className={`${s.text} ${s.voice}`}>About a day and a half. The form already has a staff picker; hygienists need a role filter, and the reminder job needs a small change. It fits before launch, right after Sam&apos;s reminder release.</div>
+                    <div className={s.sources}>{FILES.map((f) => <span key={f}>{f.split("/").pop()}</span>)}</div>
                   </div>
                 </div>
               )}

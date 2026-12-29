@@ -6,6 +6,7 @@ import { Mark } from "@/components/mark";
 import { Inline, Prose, type OpenFile } from "@/lib/inline";
 import { Time } from "@/components/time";
 import { AI_NAME, AiLogo } from "@/components/ai-logo";
+import { firstName } from "@/lib/names";
 import { kindOfModel } from "./table-view";
 import type { Member, Message, Page, Step, Todo } from "./types";
 import { PageCard } from "./page-window";
@@ -83,8 +84,11 @@ export function Answer({ m, members, views, again, follows = false, pages = [], 
   const author = `${name}'s ${ai}`;
   const heard = combined && parts.length > 0;
   // What was done, in one line over the answer, as Claude shows its own steps; pressing it opens the rest.
-  const did = [heard ? "talked it over" : "", changed ? read.match(/^changed \d+ files?/)?.[0] ?? "changed files" : sources.length || !heard && read ? "read the code" : ""].filter(Boolean).join(", ");
-  const line = `${heard ? `${parts.length + 1} ${many}` : author} ${did || "answered"}`;
+  // Whose shared notes it relied on: "with Sam's notes", or "talked it over with" when their side was argued first.
+  const whose = (m.meta?.notes_from ?? []).map((id) => members.get(id)?.display_name).filter((n): n is string => !!n).map((n) => `${firstName(n)}'s`);
+  const notes = whose.length ? `${whose.length > 1 ? `${whose.slice(0, -1).join(", ")} and ${whose.at(-1)}` : whose[0]} notes` : "";
+  const did = [heard ? "talked it over" : notes && m.meta?.talked ? `talked it over with ${notes}` : "", changed ? read.match(/^changed \d+ files?/)?.[0] ?? "changed files" : sources.length || !heard && read ? "read the code" : ""].filter(Boolean).join(", ");
+  const line = `${heard ? `${parts.length + 1} ${many}` : author} ${m.meta?.part === "catchup" ? "looked over what was said meanwhile" : did || "answered"}${notes && !m.meta?.talked ? `, with ${notes}` : ""}`;
   // An answer whose AI thought (only its person can read it) has something to open even when it read nothing.
   const more = combined || sources.length > 0 || !!read || !!m.meta?.thought;
 

@@ -411,7 +411,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
   const aiFrom = useMemo(() => {
     let at = "";
     for (const m of messages) if (m.chat_id === chat?.id && m.by_ai && m.created_at > at) at = m.created_at;
-    for (const j of jobs) if (j.chat_id === chat?.id && !["listen", "notes"].includes(j.kind) && ["running", "done", "waiting"].includes(j.status) && j.created_at > at) at = j.created_at;
+    for (const j of jobs) if (j.chat_id === chat?.id && !["listen", "notes", "catchup"].includes(j.kind) && ["running", "done", "waiting"].includes(j.status) && j.created_at > at) at = j.created_at;
     return at;
   }, [messages, jobs, chat?.id]);
   const editMessage = useCallback(async (m: Message, words: string) => {
@@ -557,7 +557,7 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
   // The note-taker reads along quietly: its job is never shown as the AIs at work. Nor is an answer started early beside
   // the listener while the listener is still deciding: until then it is the table thinking, and it may yet be stopped.
   const deciding = jobs.some((j) => j.chat_id === chat?.id && j.kind === "listen" && (j.status === "queued" || j.status === "running"));
-  const working = jobs.filter((j) => j.chat_id === chat?.id && j.kind !== "notes" && !(j.early && deciding) && ["queued", "running", "waiting", "failed"].includes(j.status))
+  const working = jobs.filter((j) => j.chat_id === chat?.id && j.kind !== "notes" && j.kind !== "catchup" && !(j.early && deciding) && ["queued", "running", "waiting", "failed"].includes(j.status))
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
 
   const thinking = useThinking({ messages, chat, working, connections, members, byId });

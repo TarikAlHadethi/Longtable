@@ -7,6 +7,7 @@ import { delimiter, join, resolve, sep } from "node:path";
 import { home, log } from "./store.mjs";
 import { withPoppler } from "./documents.mjs";
 import { below } from "./procs.mjs";
+import { TEAMMATE_SIDE } from "./shared-notes.mjs";
 
 // A command that can leave a program running after it returns.
 export const LEAVES_RUNNING = /(^|[^&<>])&(?![&>])|\bnohup\b|\bdisown\b|\bsetsid\b|\bnpm\s+(run\s+)?(dev|start)\b|\bnext\s+(dev|start)\b|\bvite\b|\bserve\b|docker\s+compose\s+up|\bpm2\b/i;
@@ -231,6 +232,9 @@ export function answerSoFar(json) {
   return out;
 }
 
+export const TALKING = "talking it over with a teammate's notes";
+const HELPER_RULE = "Agent(teammate-side)";
+const OWN_HELPERS = ["general-purpose", "Explore", "Plan", "claude", "claude-code-guide", "statusline-setup", "web-fetch"].map((n) => `Agent(${n})`);
 export function commandNote(input = {}) {
   const said = String(input.description || "").replace(/\s+/g, " ").trim();
   if (said) return said.length > 80 ? `${said.slice(0, 79)}…` : said;
@@ -287,7 +291,7 @@ export function ask(opts) {
   });
 }
 
-function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, schema, model, tools = "Read,Grep,Glob", edit = false, long = false, onNote, onSaid, onStep, onTodos, onDraft, onThinking, control, apiKey, timeoutMs = 4 * 60 * 1000, addDirs = [], effort = null, fast = false, full = null, session = null, files = null }) {
+function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, schema, model, tools = "Read,Grep,Glob", edit = false, long = false, onNote, onSaid, onStep, onTodos, onDraft, onThinking, control, apiKey, timeoutMs = 4 * 60 * 1000, addDirs = [], effort = null, fast = false, full = null, session = null, files = null, helper = false }) {
   // Work a person asked for takes as long as it takes: no time limit, and steps to match. It ends when it is done,
   // when someone presses Stop, or when the connection itself goes away.
   if (edit) { tools = "Read,Grep,Glob,Edit,Write,TodoWrite"; timeoutMs = long ? 0 : 10 * 60 * 1000; }
@@ -296,6 +300,8 @@ function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, sc
   if (full) timeoutMs = 0;
   // A locked run with the web: searching, and opening pages on the sites people linked (webRules).
   if (web && !full && tools) tools += web.sites?.length ? ",WebSearch,WebFetch" : ",WebSearch";
+  // The helper that argues an absent teammate's side (shared-notes.mjs): no tools of its own, and no other helper.
+  if (helper && !full && tools) tools += ",Agent";
   // Streamed output carries the plan's usage limits (a rate_limit_event) as well as the result.
   const args = full
     ? ["-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
@@ -328,6 +334,8 @@ function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, sc
     // Asking its person a question, or putting a file on its answer, is never itself something to ask permission for.
     args.push("--allowedTools", "mcp__longtable__ask", "mcp__longtable__share_file", "mcp__longtable__attach_file", "mcp__longtable__watch_video", "mcp__longtable__make_pdf", ...(full.allow || []));
   }
+  // A locked run gets this one helper and none of Claude Code's own.
+  if (helper) args.push("--agents", JSON.stringify(TEAMMATE_SIDE), "--allowedTools", HELPER_RULE, ...(full ? [] : ["--disallowedTools", ...OWN_HELPERS]));
   // A person's own chat in their own folder keeps one session, as at home: kept by Claude Code, picked up next time.
   if (session && full) {
     args.splice(args.indexOf("--no-session-persistence"), 1);
@@ -397,6 +405,8 @@ function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, sc
     let thought = "";
     let thinkBlock = -1;
     const lines = lineReader((e) => {
+      // What a helper writes is for the Claude that asked it, never shown as this one's own words or answer.
+      if (e.type === "stream_event" && e.parent_tool_use_id) return;
       if (e.type === "stream_event") {
         const ev = e.event || {};
         if (ev.type === "message_start") thinkBlock = -1;
@@ -454,7 +464,7 @@ function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, sc
         for (const part of e.message?.content || []) {
           if (part.type === "text") {
             // Only from a person's own full Claude Code, as at home: never from work done for a client's copy or others.
-            if (!full) continue;
+            if (!full || e.parent_tool_use_id) continue;
             const first = Array.from(String(part.text || "").replace(/\s+/g, " ").trim().split(/(?<=[.!?:])\s/)[0] || "");
             if (first.length > 2) onNote(`"${first.length > 115 ? `${first.slice(0, 114).join("")}…` : first.join("")}`);
             // And all of it, kept as a running list the room shows while it works.
@@ -468,7 +478,8 @@ function askOnce({ web = null, remembers = null, claude, cwd, prompt, system, sc
           // The path inside the project when it is in it (src/booking/StaffPicker.tsx), else the file's name alone.
           const inside = where && where.toLowerCase().startsWith(String(cwd).toLowerCase()) ? where.slice(String(cwd).length).replace(/^[/\\]+/, "").replace(/\\/g, "/") : "";
           const file = inside && inside.length <= 80 ? inside : where.split(/[/\\]/).pop();
-          const note = /[/\\]\.longtable-yours([/\\]|$)/.test(where) || /^\.longtable-yours([/\\]|$)/.test(where) ? "reading what it knows"
+          const note = (part.name === "Agent" || part.name === "Task") && part.input?.subagent_type === "teammate-side" ? TALKING
+            : /[/\\]\.longtable-yours([/\\]|$)/.test(where) || /^\.longtable-yours([/\\]|$)/.test(where) ? "reading what it knows"
             // A command is named by its program only: the rest of a command line can hold a secret.
             : part.name === "Bash" || part.name === "PowerShell" ? commandNote(part.input)
             : part.name === "Edit" || part.name === "Write" || part.name === "MultiEdit" ? `editing ${file}` : part.name === "Read" ? `reading ${file}`

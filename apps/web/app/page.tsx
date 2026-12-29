@@ -163,7 +163,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
           <Reveal className={s.faq}>
             <details className={s.faqItem}>
               <summary>Does my AI work for other people?</summary>
-              <p>No. Each person connects their own Claude Code or Codex, and it answers and works only for them, on their own plan. When a teammate asks something, their own AI answers. Everyone reads the answers in the same chat, and your AI reads that chat when you ask it something.</p>
+              <p>No. Each person connects their own Claude Code or Codex, and it answers and works only for them, on their own plan. When a teammate asks something, their own AI answers. So your side is not missed while you are away, your AI keeps short notes about the project that theirs can read, and when you are back it speaks up if they got something wrong.</p>
             </details>
             <details className={s.faqItem}>
               <summary>What does it cost?</summary>

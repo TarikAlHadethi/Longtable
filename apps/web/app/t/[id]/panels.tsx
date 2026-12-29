@@ -24,6 +24,7 @@ const AI_DID: Record<string, { verb: string; noun: string }> = {
   client: { verb: "answered a client", noun: "answer to a client" },
   sandbox: { verb: "worked on a client's own copy", noun: "work on a client's copy" },
   notes: { verb: "took notes", noun: "notes" },
+  catchup: { verb: "corrected an answer given from its notes", noun: "look over earlier answers" },
 };
 
 // What was read last time, by table, shown at once while the log is read again.
