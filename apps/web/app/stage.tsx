@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Mark } from "@/components/mark";
+import { AiLogo } from "@/components/ai-logo";
 import s from "./stage.module.css";
 
 // The opening screen's live look at Longtable: the made-up demo team's room on the left, their client's page on
@@ -135,7 +136,7 @@ export function Stage() {
               )}
               {(step === 3 || step === 4) && (
                 <div className={s.back}>
-                  <div className={s.backTitle}>Maya&apos;s Claude</div>
+                  <div className={s.backTitle}><AiLogo kind="claude" size={16} />Maya&apos;s Claude</div>
                   {READS.map((v, i) => (
                     <div className={s.view} key={v.file} style={{ "--i": i } as React.CSSProperties}>
                       <div className={s.viewBody}>

@@ -1,4 +1,4 @@
-// Someone typing: three bars in their bubbles' colour over the box, for everyone else in that chat, in the order people
+// Someone typing: three bars in the colour of their picture over the box, for everyone else in that chat, in the order people
 // started, gone when they stop (or after a quiet moment), never your own, and nothing in the page with nobody typing.
 // Three real people in three browsers; no AI.
 //
@@ -20,7 +20,9 @@ try {
   const ibrahim = await join(browser, await inviteLink(maya.page, "developer"), `typing-ib-${run}@example.test`, "Ibrahim");
   const id = (name) => sql(`select id from public.members where table_id = '${t}' and display_name = '${name}'`);
   const [samId, ibId] = [id("Sam"), id("Ibrahim")];
+  // Bubble colours of their own, unlike their pictures, so the bars can only match one of the two.
   sql(`update public.members set bubble = null where table_id = '${t}' and bubble = 'blue'; update public.members set bubble = 'blue' where id = '${ibId}'`);
+  sql(`update public.members set avatar = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==' where id = '${samId}'`);
   for (const p of [maya.page, sam.page, ibrahim.page]) { await p.reload(); await p.waitForSelector("[data-live]", { timeout: 20000 }); }
   const typers = (p) => p.evaluate(() => [...document.querySelectorAll("[data-typer]:not([data-out])")].map((e) => e.getAttribute("data-typer")));
   const until = async (fn, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn()) return true; await sleep(150); } return false; };
@@ -32,7 +34,14 @@ try {
   check("never for themselves", (await sam.page.locator("[data-testid=typing]").count()) === 0);
   await box(ibrahim.page).pressSequentially("one sec", { delay: 40 });
   check("a second one joins to the right, in the order they started", await until(async () => (await typers(maya.page)).join() === `${samId},${ibId}`), await typers(maya.page));
-  check("each in the colour of their own bubbles", await maya.page.locator(`[data-typer="${ibId}"]`).getAttribute("data-bubble") === "blue");
+  // Their picture as the sidebar draws it (its circle, under any photo) and their bars: the very same colour.
+  for (const [who, name] of [[samId, "Sam"], [ibId, "Ibrahim"]]) {
+    const pair = await maya.page.evaluate(([who, name]) => {
+      const row = [...document.querySelectorAll("aside button, aside div")].filter((e) => e.textContent.includes(name) && e.querySelector("[class*=avatar]")).at(-1);
+      return { picture: row && getComputedStyle(row.querySelector("[class*=avatar]")).backgroundColor, bars: [...document.querySelectorAll(`[data-typer="${who}"] i`)].map((e) => getComputedStyle(e).backgroundColor) };
+    }, [who, name]);
+    check(`${name}'s bars are exactly the colour of their picture`, !!pair.picture && pair.bars.length === 3 && pair.bars.every((b) => b === pair.picture), pair);
+  }
   const bar = await maya.page.locator(`[data-typer="${ibId}"] i`).first().evaluate((e) => getComputedStyle(e).animationName);
   check("their bars move", /typer-bar/.test(bar), bar);
   const rowHides = await maya.page.locator("[data-testid=typing]").evaluate((e) => getComputedStyle(e).overflow);

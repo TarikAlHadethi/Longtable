@@ -38,7 +38,7 @@ export const Moon = (p: Props) => <Svg {...p}><path d="M20 14.5A8 8 0 0 1 9.5 4a
 // across its base and the two always meet all the way round.
 export const Crown = ({ size = 16 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 20" aria-hidden="true" focusable="false" style={{ display: "block", flexShrink: 0, overflow: "visible" }}>
-    <path d="M3 20 1.8 5.6a.7.7 0 0 1 1.13-.64L7.4 8.4 11.38 2.3a.74.74 0 0 1 1.24 0L16.6 8.4l4.47-3.44a.7.7 0 0 1 1.13.64L21 20z" fill="oklch(0.8 0.15 85)" />
+    <path d="M3 20 1.8 5.6a.7.7 0 0 1 1.13-.64L7.4 8.4 11.38 2.3a.74.74 0 0 1 1.24 0L16.6 8.4l4.47-3.44a.7.7 0 0 1 1.13.64L21 20z" style={{ fill: "var(--crown)" }} />
   </svg>
 );
 export const Plug = (p: Props) => <Svg {...p}><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0V8zM12 17v4" /></Svg>;

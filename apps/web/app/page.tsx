@@ -106,7 +106,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
               <h3>Everyone connects their own AI</h3>
               <p>One button. It runs on your computer, on your own plan, reading your copy of the code.</p>
               <div className={s.mini}>
-                <div className={s.logosMini}><b>Claude Code</b><b>Codex</b></div>
+                <div className={s.logosMini}><AiLogo kind="claude" size={58} /><AiLogo kind="codex" size={58} /></div>
               </div>
             </Reveal>
             <Reveal className={s.step} delay={220}>

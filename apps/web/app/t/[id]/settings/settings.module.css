@@ -1,4 +1,4 @@
-.card { background: var(--card); border: 1px solid light-dark(oklch(0.91 0.008 100), oklch(0.29 0.008 100)); border-radius: 14px; padding: 18px 20px; display: flex; flex-direction: column; gap: 8px; }
+.card { background: var(--card); border: 1px solid light-dark(oklch(0.91 0.008 100), oklch(0.335 0.008 100)); border-radius: 14px; padding: 18px 20px; display: flex; flex-direction: column; gap: 8px; }
 .cardTitle { font-size: 13px; font-weight: 560; letter-spacing: 0.08em; text-transform: uppercase; color: light-dark(oklch(0.5 0.01 70), oklch(0.7 0.01 70)); margin-bottom: 4px; }
 .actions { display: flex; align-items: center; gap: 12px; margin-top: 6px; }
 .saved { font-size: 14px; font-weight: 560; color: light-dark(oklch(0.45 0.08 150), oklch(0.77 0.08 150)); }
@@ -35,7 +35,7 @@
 .cols:has(> .col > [aria-label=People]), .cols:has(> .col > [data-testid=clients-settings]) { grid-template-columns: minmax(0, 760px); }
 
 /* A person is a row that opens to what can be done about them. */
-.row { border-bottom: 1px solid light-dark(oklch(0.94 0.006 80), oklch(0.266 0.006 80)); }
+.row { border-bottom: 1px solid light-dark(oklch(0.94 0.006 80), oklch(0.311 0.006 80)); }
 .row:last-of-type { border-bottom: 0; }
 .rowHead { display: flex; align-items: center; gap: 12px; padding: 12px 6px; margin: 0 -6px; border-radius: 10px; cursor: pointer; list-style: none;
   transition: background-color 0.15s ease; }
@@ -47,7 +47,7 @@
 .rowActions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .quietLink { border: 0; background: none; padding: 0; font: inherit; font-size: 14px; font-weight: 560; color: var(--danger); cursor: pointer; opacity: 0.85; }
 .quietLink:hover { opacity: 1; }
-.copies { display: flex; flex-direction: column; gap: 8px; margin-top: 18px; padding-top: 18px; border-top: 1px solid light-dark(oklch(0.94 0.006 80), oklch(0.266 0.006 80)); }
+.copies { display: flex; flex-direction: column; gap: 8px; margin-top: 18px; padding-top: 18px; border-top: 1px solid light-dark(oklch(0.94 0.006 80), oklch(0.311 0.006 80)); }
 /* An open row lets its menu hang below it: a dropdown inside must never be cut off. */
 .row[open]::details-content { overflow-y: visible; }
 

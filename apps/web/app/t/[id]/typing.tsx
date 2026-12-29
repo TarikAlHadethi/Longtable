@@ -6,7 +6,7 @@ import styles from "./room.module.css";
 
 export type Typer = { who: string; since: number };
 
-// Whoever else is typing in this chat, just above the box: three bars each in the colour of their own bubbles, bouncing
+// Whoever else is typing in this chat, just above the box: three bars each in the exact colour of their own picture, bouncing
 // one by one. They rise into view from behind the box's edge, side by side in the order people started; someone who
 // stops sinks straight down, and then the rest slide left into the place. Nobody sees their own, and with nobody typing nothing is drawn.
 export function TypingBars({ typers, members }: { typers: Typer[]; members: Member[] }) {
@@ -34,7 +34,7 @@ export function TypingBars({ typers, members }: { typers: Typer[]; members: Memb
     <div className={styles.typingRow}>
       <div className={styles.typing} role="status" aria-label={said} title={said} data-testid="typing">
         {shown.map((s) => (
-          <span key={s.who} className={`${styles.typer} ${s.out ? styles.typerOut : ""}`} data-bubble={members.find((m) => m.id === s.who)?.bubble ?? "stone"}
+          <span key={s.who} className={`${styles.typer} ${s.out ? styles.typerOut : ""}`} style={{ color: members.find((m) => m.id === s.who)?.color ?? "var(--faint)" }}
             data-typer={s.who} data-out={s.out || undefined}>
             <i /><i /><i />
           </span>

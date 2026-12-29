@@ -38,8 +38,8 @@
 .when { font-size: 13.5px; color: var(--faint); white-space: nowrap; }
 .state { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 560; padding: 4px 10px; border-radius: 20px; background: var(--chip); color: var(--muted); }
-.pillReady { background: light-dark(oklch(0.93 0.04 150), oklch(0.315 0.048 150)); color: light-dark(oklch(0.38 0.07 150), oklch(0.84 0.07 150)); }
-.stale { font-size: 13px; font-weight: 560; padding: 4px 10px; border-radius: 20px; background: light-dark(oklch(0.94 0.04 80), oklch(0.31 0.048 80)); color: light-dark(oklch(0.42 0.07 70), oklch(0.8 0.07 70)); }
+.pillReady { background: light-dark(oklch(0.93 0.04 150), oklch(0.360 0.034 150)); color: light-dark(oklch(0.38 0.07 150), oklch(0.84 0.07 150)); }
+.stale { font-size: 13px; font-weight: 560; padding: 4px 10px; border-radius: 20px; background: light-dark(oklch(0.94 0.04 80), oklch(0.355 0.034 80)); color: light-dark(oklch(0.42 0.07 70), oklch(0.8 0.07 70)); }
 .pulse { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: sr-pulse 1.1s ease-in-out infinite; }
 .said { font-size: 15.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 2px; }
 .said span { font-size: 12.5px; font-weight: 560; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }

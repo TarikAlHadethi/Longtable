@@ -26,7 +26,7 @@
 
 .scene { position: relative; display: flex; flex-direction: column; gap: 14px; max-width: 440px; width: 100%; margin: auto; }
 .float {
-  background: light-dark(oklch(0.995 0.002 80), oklch(0.216 0.002 80)); color: var(--ink); border-radius: 16px; padding: 14px 16px; display: flex; gap: 11px; font-size: 15px; line-height: 1.5;
+  background: light-dark(oklch(0.995 0.002 80), oklch(0.271 0.002 80)); color: var(--ink); border-radius: 16px; padding: 14px 16px; display: flex; gap: 11px; font-size: 15px; line-height: 1.5;
   box-shadow: 0 20px 50px oklch(0.1 0.02 170 / 0.45); animation: au-in 0.7s var(--ease-out) both, au-bob 7s ease-in-out infinite;
 }
 .float b { font-weight: 560; margin-right: 6px; }
@@ -35,7 +35,7 @@
 .f1 { margin-right: 44px; animation-delay: 0.25s, 0.9s; }
 .f2 { margin-left: 44px; animation-delay: 0.6s, 2.4s; }
 .f3 {
-  align-self: flex-end; align-items: center; gap: 8px; font-weight: 560; background: light-dark(oklch(0.93 0.05 160), oklch(0.315 0.06 160)); color: light-dark(oklch(0.32 0.07 160), oklch(0.9 0.07 160));
+  align-self: flex-end; align-items: center; gap: 8px; font-weight: 560; background: light-dark(oklch(0.93 0.05 160), oklch(0.360 0.042 160)); color: light-dark(oklch(0.32 0.07 160), oklch(0.9 0.07 160));
   padding: 11px 16px; border-radius: 999px; animation-delay: 0.95s, 3.6s;
 }
 .face { width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0; color: white; font-size: 14px; font-weight: 560; display: inline-flex; align-items: center; justify-content: center; }
@@ -81,7 +81,7 @@
 .slotFilled span { animation: au-pop 0.2s var(--ease-spring) both; }
 .code:focus-within .slotNow { border-color: var(--sage); transform: translateY(-1px); }
 .code:focus-within .slotNow::after { content: ""; width: 2px; height: 24px; background: var(--ink); animation: au-blink 1s steps(1) infinite; }
-.sent { display: flex; align-items: center; gap: 12px; background: light-dark(oklch(0.96 0.02 160), oklch(0.19 0.02 160)); border-radius: 12px; padding: 12px 14px; font-size: 15.5px; line-height: 1.45; }
+.sent { display: flex; align-items: center; gap: 12px; background: light-dark(oklch(0.96 0.02 160), oklch(0.245 0.020 160)); border-radius: 12px; padding: 12px 14px; font-size: 15.5px; line-height: 1.45; }
 .sentIcon { width: 34px; height: 34px; border-radius: 50%; background: oklch(0.45 0.09 160); color: white; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; animation: au-pop 0.4s var(--ease-spring) both; }
 .quiet { background: none; border: 0; padding: 4px; font-size: 15px; color: var(--muted); cursor: pointer; text-decoration: underline; align-self: center; }
 .quiet:hover { color: var(--ink); }
