@@ -36,47 +36,21 @@ try {
   check("a connection's commands are kept by name, bad names dropped", told.body === 2 && hers.length === 2 && hers.some((c) => c.name === "ship-it") && hers.some((c) => c.kind === "skill"), hers);
   check("nothing shaped like a key is kept in what a command is for", !JSON.stringify(hers).includes("REDACTME"), hers);
 
-  // Maya asks for work, pointing at a file on her own computer.
+  // Maya asks for work, pointing at a file on her own computer: hers to open, and it goes to nobody else.
   await rpc(tokens.Maya, "ask_table", { c: chat, body: 'Build the importer from the spec at "C:\\Users\\maya\\specs\\importer.md"' });
-  const view = await take("Sam", "light");
-  check("the other AI is told nothing is its own to open", view?.own_paths === false && view.share_paths === false && Array.isArray(view.materials) && view.materials.length === 0, view && { own: view.own_paths, m: view.materials });
-  // Sam's connection cannot share into Maya's request, whatever it sends.
-  const wrong = await anon("runner_share", { token: device.Sam, job: view.job_id, files: [{ name: "C:\\x.md", body: "planted" }] });
-  check("only the asker's own connection can share for a request", wrong.body === 0, wrong);
-  await fin("Sam", view, "view", {});
-  const plan = await take("Maya", "light");
-  check("the asker's own AI may open what she points at, and share it", plan?.own_paths === true && plan.share_paths === true, plan && { own: plan.own_paths, share: plan.share_paths });
-  const shared = await anon("runner_share", { token: device.Maya, job: plan.job_id, files: [
-    { name: "C:\\Users\\maya\\specs\\importer.md", body: "The importer reads CSV. The staging password is sk-ant-SECRETSECRET1234567890abcd, do not lose it." },
-    { name: "", body: "no name" }, { name: "too-big.txt", body: "x".repeat(130000) }] });
-  check("what she pointed at is kept for the others: named, small, text", shared.body === 1, shared);
-  check("nobody at the table reads the shared files directly", [tokens.Maya, tokens.Sam, tokens.Elena].every(async (t) => ((await rest(t, "round_materials?select=id")).body.length ?? 0) === 0)
-    && ((await rest(tokens.Sam, "round_materials?select=id")).body.length ?? 0) === 0 && ((await rest(tokens.Elena, "round_materials?select=id")).body.length ?? 0) === 0);
-  await fin("Maya", plan, "plan", { mine: "x", handoffs: [] });
   const work = await take("Maya", "heavy");
-  check("her own AI is not handed her own file back", work?.kind === "work" && work.materials.length === 0, work && work.materials);
-  await fin("Maya", work, "done", { changed: true, read: `changed 1 file on ${work.branch} @ a1b2c3d` });
-  const review = await take("Sam", "light");
-  const m = review?.materials?.[0];
-  check("the AI that looks the work over is handed the file, said to be from her computer", review?.kind === "review" && review.materials.length === 1 && m.from === "Maya" && /importer\.md$/.test(m.name) && /reads CSV/.test(m.body), review && review.materials);
-  check("with anything shaped like a secret hidden", !!m && !m.body.includes("SECRETSECRET"), m?.body);
-  await fin("Sam", review, "ok", { ok: true });
-  const combine = await take("Maya", "light");
-  await fin("Maya", combine, "It is done.", { read: combine?.work_read });
+  check("the asker's own AI may open what she points at", work?.own_paths === true, work && { own: work.own_paths });
+  check("what is on her computer is never asked for by the table", work?.share_paths === false && work.materials.length === 0, work && { share: work.share_paths, m: work.materials });
+  check("no other AI is given the request", (await anon("runner_claim", { token: device.Sam, lane: "light" })).body === null && (await anon("runner_claim", { token: device.Sam, lane: "heavy" })).body === null);
+  await fin("Maya", work, "done", {});
 
-  // With the switch off nothing is shared, and with opening off nothing is hers to open.
+  // With opening off nothing is hers to open.
   const conn = sql(`select id from public.connections where token_hash is not null and member_id = (select id from public.members where table_id = '${table}' and role = 'owner') and revoked_at is null`);
   check("someone else cannot flip her switches", (await rpc(tokens.Sam, "set_connection_options", { conn, open: false, share: false })).status >= 400);
-  await rpc(tokens.Maya, "set_connection_options", { conn, open: null, share: false });
-  await rpc(tokens.Maya, "ask_table", { c: chat, body: 'And the exporter, from "C:\\Users\\maya\\specs\\exporter.md"' });
-  await fin("Sam", await take("Sam", "light"), "view", {});
-  const plan2 = await take("Maya", "light");
-  const no = await anon("runner_share", { token: device.Maya, job: plan2.job_id, files: [{ name: "C:\\Users\\maya\\specs\\exporter.md", body: "The exporter." }] });
-  check("with sharing off she may still open it, and nothing is shared", plan2.own_paths === true && plan2.share_paths === false && no.body === 0, { own: plan2.own_paths, share: plan2.share_paths, no: no.body });
   await rpc(tokens.Maya, "set_connection_options", { conn, open: false, share: null });
-  await fin("Maya", plan2, "plan", { mine: "x", handoffs: [] });
+  await rpc(tokens.Maya, "ask_table", { c: chat, body: 'And the exporter, from "C:\\Users\\maya\\specs\\exporter.md"' });
   const work2 = await take("Maya", "heavy");
-  check("with opening off nothing on her computer is hers to open from the table", work2?.own_paths === false && work2.share_paths === false, work2 && { own: work2.own_paths });
+  check("with opening off nothing on her computer is hers to open from the table", work2?.own_paths === false, work2 && { own: work2.own_paths });
   clearInterval(pulse);
 } catch (e) {
   check("the run did not crash", false, e.stack || String(e));

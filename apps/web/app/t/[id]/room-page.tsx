@@ -71,14 +71,13 @@ export async function RoomPage({ id, wanted, view, side, sandbox }: { id: string
 
   const read = tableReads(supabase, id);
   const [{ data: chats }, { data: recent }, { data: decisions }, { data: jobs }, { data: connections }, { data: requests },
-    { data: tableAi }, { data: boxes }, { data: boxSet }, { data: changes }, { data: tasks }] = await Promise.all([
+    { data: boxes }, { data: boxSet }, { data: changes }, { data: tasks }] = await Promise.all([
     read.chats(),
     read.messages(300),
     read.decisions(),
     read.jobs(),
     read.connections(),
     read.requests(),
-    supabase.from("table_ai").select("model").eq("table_id", id).maybeSingle(),
     read.sandboxes(),
     supabase.from("table_sandbox").select("preview_url, cap, paths").eq("table_id", id).maybeSingle(),
     read.changes(),
@@ -109,7 +108,6 @@ export async function RoomPage({ id, wanted, view, side, sandbox }: { id: string
       initialSandboxes={(boxes ?? []) as SandboxRow[]}
       initialSandboxSettings={{ ours: (boxSet as { preview_url?: string | null } | null)?.preview_url ?? null, cap: boxSet ? (boxSet as { cap: number | null }).cap : 20, paths: (boxSet as { paths?: string } | null)?.paths ?? "" }}
       initialSandbox={typeof sandbox === "string" ? sandbox : null}
-      initialTableModel={(tableAi as { model: string | null } | null)?.model ?? null}
     />
   );
 }

@@ -70,7 +70,7 @@ try {
   // From inside her own run (a video link found mid-run): the job's key asks the same way.
   const mayaId = sql(`select id from public.members where table_id = '${tableId}' and display_name = 'Maya Stone'`);
   const chatId = sql(`select id from public.chats where table_id = '${tableId}' and is_general`);
-  const job = sql(`insert into public.jobs (table_id, member_id, kind, chat_id, status, started_at) values ('${tableId}', '${mayaId}', 'look', '${chatId}', 'running', now()) returning id`).split(/\r?\n/)[0];
+  const job = sql(`insert into public.jobs (table_id, member_id, kind, chat_id, status, started_at, asked_by) values ('${tableId}', '${mayaId}', 'look', '${chatId}', 'running', now(), '${mayaId}') returning id`).split(/\r?\n/)[0];
   const key = (await anon("runner_job_key", { token: device.maya, job })).body;
   const mid = await anon("runner_ask_install_job", { key, feature: "links", about: { ...ABOUT, title: "Watch video links", who: null } });
   check("a run's own approval server asks with the job's key", mid.status === 200 && /^[0-9a-f-]{36}$/.test(mid.body), mid);

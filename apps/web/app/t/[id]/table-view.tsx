@@ -17,7 +17,7 @@ export const kindOfModel = (model?: string | null): AiKind => (/gpt|codex|^o\d/i
 
 // The table's home: who is at the table, the AI each person brought and the model it is running, and how they all
 // meet at the table. Everything hangs from one centred column, so the people always sit squarely over the table.
-export function TableView({ table, me, members, connections, jobs, online, messages, chats, onOpenChat, onConnect, onInvite, onModel, tableModel, onTableModel, onPerson, onAi, onTable, showcase = false }: {
+export function TableView({ table, me, members, connections, jobs, online, messages, chats, onOpenChat, onConnect, onInvite, onModel, onPerson, onAi, onTable, showcase = false }: {
   table: { id: string; name: string; main_owner?: string | null };
   me: Member;
   members: Member[];
@@ -30,8 +30,6 @@ export function TableView({ table, me, members, connections, jobs, online, messa
   onConnect: () => void;
   onInvite?: () => void;
   onModel?: (conn: string, model: string) => void;
-  tableModel: string | null;
-  onTableModel: (model: string) => void;
   // Every card on the table opens its own window.
   onPerson: (id: string) => void;
   onAi: (member: string) => void;
@@ -75,15 +73,10 @@ export function TableView({ table, me, members, connections, jobs, online, messa
   const cols = team.length + (onInvite ? 1 : 0) || 1;
   const onSeats = seats.filter((x) => x.seat?.on);
   const anyBusy = team.some((m) => busy(m.id));
-  // The table speaks through the main owner's AI when it is on, else another owner's, else the first one that is.
-  const writer = onSeats.find((x) => x.m.id === table.main_owner) ?? onSeats.find((x) => x.m.role === "owner") ?? onSeats[0];
-  const last = [...messages].reverse().find((m) => m.by_ai && (m.kind === "answer" || !m.kind));
-  const lastModel = prettyModel(last?.meta?.model);
   // A person's AI: what they picked, else what it last ran.
-  // Automatic means a set model, not a mirror of anything else: Opus 5.5 for a person's Claude, Sonnet 5.5 for the
-  // table. ChatGPT's automatic is whatever Codex itself defaults to.
+  // Automatic means a set model, not a mirror of anything else: Opus 5.5 for a person's Claude.
+  // ChatGPT's automatic is whatever Codex itself defaults to.
   const modelText = (c: Connection) => prettyModel(c.model_choice) ?? (c.kind === "claude" ? "Opus 5.5" : prettyModel(c.limits?.model) ?? "Connected");
-  const tableText = (c: Connection) => prettyModel(tableModel) ?? (c.kind === "claude" ? "Sonnet 5.5" : prettyModel(c.limits?.model) ?? "");
   const general = [...chats].sort((a, b) => Number(b.is_general) - Number(a.is_general))[0];
 
   // The whole table fits the window: it scales itself down a little rather than scroll, and only a very large team
@@ -198,11 +191,7 @@ export function TableView({ table, me, members, connections, jobs, online, messa
             <div className={s.tableTitle}>The Table</div>
             <Mark size={52} />
             {anyBusy ? <div className={s.tableModel}>Working on an answer…</div>
-              : writer ? <span onClick={(e) => e.stopPropagation()}><ModelPick kind={writer.seat!.conn.kind} value={tableModel ?? ""} reported={writer.seat!.conn.limits?.models} centre testid="table-model"
-                  text={`${AI_NAME[writer.seat!.conn.kind]} ${tableText(writer.seat!.conn)}`.trim()}
-                  className={s.tableModel} canPick onPick={onTableModel} /></span>
-              : last ? <div className={`${s.tableModel} ${s.tableQuiet}`}>{AI_NAME[kindOfModel(last.meta?.model)]}{lastModel ? ` ${lastModel}` : ""}</div>
-              : <div className={s.tableModel}>No AI connected yet</div>}
+              : <div className={s.tableModel}>{onSeats.length ? `${onSeats.length} ${onSeats.length === 1 ? "AI" : "AIs"} on` : seats.some((x) => x.seat) ? "No AI on right now" : "No AI connected yet"}</div>}
           </div>
 
           {clients.length > 0 && (

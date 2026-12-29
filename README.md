@@ -11,15 +11,15 @@
 
 ## What it does
 
-- **The team** talks in chats. Anyone can ask the table, and the AIs that are connected each give a view; one writes a
-  single answer, with the files it read and how the views were settled. Ask for a change and the AIs make it on a
-  branch of its own, look over each other's work, and say what to check.
+- **The team** talks in chats. Ask in the chat and your own AI answers there, with the files it read, where everyone
+  can see it. Ask for a change and it makes it, in your folder or on a branch of its own, and says what to check.
 - **Each person's own AI** sits at the table on that person's own plan: Claude Code or Codex, running on their own
-  computer. Nobody hands over an API key, and nobody types a command to connect.
+  computer. It works only for that person: the database refuses to run it for anyone else, and so does the program on
+  their own computer.
 - **Decisions** are cards with options. Pick one and you see the exact words the client would be told; change them if
   you like, then send.
-- **The client** gets a page of their own: they ask in their own words and are always answered, by the team's
-  assistant or their own AI. They never see the team's side, and the database enforces that, not just the page.
+- **The client** gets a page of their own: they ask in their own words and the team answers, or their own AI does if they
+  connect one. They never see the team's side, and the database enforces that, not just the page.
 - **Handouts**: plans, mockups and charts the AIs make for the team, with versions, comments and live cursors.
 
 ## How it fits together

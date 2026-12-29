@@ -33,7 +33,6 @@ export function LandingTable() {
   const [shown, setShown] = useState(false);
   const [now, setNow] = useState(0);
   const [models, setModels] = useState<Record<string, string>>(() => Object.fromEntries(AIS.map(([, , model], i) => [`a${i}`, model])));
-  const [tableModel, setTableModel] = useState("claude-sonnet-5-5");
 
   useEffect(() => {
     const el = spot.current;
@@ -63,7 +62,7 @@ export function LandingTable() {
       {shown && now > 0 && (
         <TableView table={{ id: "demo", name: "Fernhill Dental booking" }} me={PEOPLE[0]} members={PEOPLE} connections={connections} jobs={[]}
           online={new Set(["m1", "m2", "m3", "m5", "c1"])} messages={[]} chats={CHATS} onOpenChat={() => document.getElementById("demo")?.scrollIntoView({ behavior: "smooth", block: "center" })} onConnect={nothing}
-          tableModel={tableModel} onTableModel={setTableModel} onModel={(conn, model) => setModels((m) => ({ ...m, [conn]: model }))} showcase
+          onModel={(conn, model) => setModels((m) => ({ ...m, [conn]: model }))} showcase
           onPerson={nothing} onAi={nothing} onTable={nothing} />
       )}
     </div>

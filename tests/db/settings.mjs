@@ -1,5 +1,4 @@
-// Step 6 check, settings and people: the owner invites by name, changes the table's settings, picks who writes the
-// final answer, and takes a person off the table, whose page closes at once and who then reads nothing; a new
+// Step 6 check, settings and people: the owner invites by name, changes the table's settings, and takes a person off the table, whose page closes at once and who then reads nothing; a new
 // invite brings them back. Nobody but the owner can change any of it.
 //
 //   node tests/db/settings.mjs
@@ -48,10 +47,6 @@ try {
   await owner.page.selectOption("#s-requests", { label: "Client asks" });
   await owner.page.click("form[aria-label='The table'] button:has-text('Save')");
   await owner.page.waitForSelector("form[aria-label='The table'] [role=status]");
-  await owner.page.selectOption("#s-seat", { label: "Sam Lee's" });
-  await owner.page.check("input[name=offline] >> nth=1");
-  await owner.page.click("form[aria-label='Final answers'] button:has-text('Save')");
-  await owner.page.waitForSelector("form[aria-label='Final answers'] [role=status]");
 
   const [ownerToken, samToken, clientToken] = await Promise.all([owner.context, samContext, client.context].map(accessToken));
   const t = (await rest(ownerToken, `tables?select=name,undo_seconds,client_chat,final_seat,when_final_offline&id=eq.${tableId}`)).body[0];
@@ -59,8 +54,7 @@ try {
   const samId = people.find((p) => p.display_name === "Sam Lee")?.id;
   const askChat = (await rest(ownerToken, `chats?select=id&table_id=eq.${tableId}&name=eq.Client asks`)).body[0]?.id;
   results.table = t;
-  check("the settings save", t.name === "Fernhill booking" && t.undo_seconds === 10 && t.client_chat === askChat
-    && t.final_seat === samId && t.when_final_offline === "next", JSON.stringify(t));
+  check("the settings save", t.name === "Fernhill booking" && t.undo_seconds === 10 && t.client_chat === askChat, JSON.stringify(t));
 
   // A client's ask lands in the chat the owner chose.
   await rpc(clientToken, "client_ask", { t: tableId, body: "Can we add a waiting list?" });
@@ -99,8 +93,6 @@ try {
   const samWrite = await rest(samToken, "messages", { method: "POST", body: JSON.stringify({ table_id: tableId, chat_id: askChat, member_id: samId, body: "still here?" }) });
   results.samReads = samReads;
   check("taken off, he reads and writes nothing", Object.values(samReads).every((n) => n === 0) && samWrite.status >= 400, JSON.stringify({ ...samReads, write: samWrite.status }));
-  const seatAfter = (await rest(ownerToken, `tables?select=final_seat&id=eq.${tableId}`)).body[0].final_seat;
-  check("his seat stops writing final answers", seatAfter === null, String(seatAfter));
   await owner.page.goto(`${APP}/t/${tableId}?c=general`);
   const ownerSees = await owner.page.evaluate(() => document.querySelector("aside")?.innerText ?? "");
   check("he is gone from the people list", !ownerSees.includes("Sam Lee"), ownerSees.slice(0, 300));
@@ -116,7 +108,7 @@ try {
   check("a new invite brings him back", back);
 
   const actions = (await rest(ownerToken, `activity?select=action&table_id=eq.${tableId}`)).body.map((a) => a.action);
-  check("the log recorded it", ["settings.changed", "settings.final_seat", "member.removed", "invite.created"].every((a) => actions.includes(a)), JSON.stringify(actions));
+  check("the log recorded it", ["settings.changed", "member.removed", "invite.created"].every((a) => actions.includes(a)), JSON.stringify(actions));
 
   if (process.env.SCREENSHOTS) {
     await owner.page.goto(`${APP}/t/${tableId}/settings`);

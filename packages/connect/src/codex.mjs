@@ -8,7 +8,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { childEnv } from "./claude.mjs";
+import { childEnv, ownSignIn } from "./claude.mjs";
 import { home, log } from "./store.mjs";
 
 const isWindows = process.platform === "win32";
@@ -34,7 +34,7 @@ export function findCodex() {
 
 function env() {
   mkdirSync(codexHome, { recursive: true });
-  return { ...childEnv(null), CODEX_HOME: codexHome };
+  return { ...Object.fromEntries(Object.entries(childEnv(null)).filter(([k]) => !(k in ownSignIn()))), CODEX_HOME: codexHome };
 }
 
 export function codexVersion(codex) {

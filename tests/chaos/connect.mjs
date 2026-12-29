@@ -189,7 +189,7 @@ const KEEP = new Set(["PATH", "Path", "PATHEXT", "SYSTEMROOT", "SystemRoot", "WI
   "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
   // Marks a run the connection started, so the Longtable plugin's start-up hook in it does nothing.
   "LONGTABLE_RUN"]);
-prop("P15", "the AI's process gets only the names it needs", 100, (r) => r.list(6, () => r.pick(["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_API_KEY", "CLAUDE_CONFIG_DIR", "NODE_OPTIONS", "GIT_DIR", "HTTPS_PROXY", "SUPABASE_KEY"])), (names) => {
+prop("P15", "the AI's process gets only the names it needs", 100, (r) => r.list(6, () => r.pick(["OPENAI_API_KEY", "LT_JOB_KEY", "CLAUDE_CONFIG_DIR", "NODE_OPTIONS", "GIT_DIR", "HTTPS_PROXY", "SUPABASE_KEY"])), (names) => {
   const before = { ...process.env };
   for (const n of names) process.env[n] = "x";
   try {

@@ -78,7 +78,7 @@ export function PeopleSettings({ me, mainOwner, myRole, people, focus, onChanged
           body = (
             <>
               <div className={panels.switches}>
-                <Switch on={!!p.can_settings} onChange={(v) => access(p, { settings: v })} testid="may-settings" title="The table's settings" about="Name, where the code is, final answers, GitHub." />
+                <Switch on={!!p.can_settings} onChange={(v) => access(p, { settings: v })} testid="may-settings" title="The table's settings" about="Name, where the code is, GitHub." />
                 <Switch on={!!p.can_invite} onChange={(v) => access(p, { invite: v })} testid="may-invite" title="Invite people" about="Teammates and clients." />
                 <Switch on={!!p.can_clients} onChange={(v) => access(p, { clients: v })} testid="may-clients" title="The clients" about="Who answers them, their copy." />
               </div>
@@ -170,7 +170,7 @@ export function ClientSettings({ tableId, me, people, answerers, setAnswerer, sa
         <Row key={c.id} p={c} me={me} open={focus === c.id} label={c.test ? "Test client" : "Client"}>
           <label className="label" htmlFor={`who-${c.id}`}>Who answers {firstName(c.display_name)}</label>
           <Select id={`who-${c.id}`} value={answerers[c.id] ?? "own"} onChange={(v) => setAnswerer(c.id, v as "own" | "table")}
-            options={[{ value: "own", label: "Their own AI when it is on, else the table" }, { value: "table", label: "Always the table" }]} />
+            options={[{ value: "own", label: "Their own AI when it is on, else the team" }, { value: "table", label: "Always the team" }]} />
           {savedFor === `client-${c.id}` && <span className={styles.saved} role="status">Saved</span>}
           {!c.test && (
             <span className={styles.rowActions}>
@@ -196,8 +196,8 @@ export function ClientSettings({ tableId, me, people, answerers, setAnswerer, sa
         {scope === "code" && <div className="note">Only for a preview with its own made-up database and no real keys. Sign-in, the database, settings, packages and tests stay off limits, and every change is type-checked first.</div>}
         <label className="label" htmlFor="copy-builder">Built on</label>
         <Select id="copy-builder" value={builder} onChange={setBuilder}
-          options={[{ value: "", label: "Any team computer that is on" }, ...team.map((p) => ({ value: p.id, label: p.id === me ? "Only my computer" : `Only ${firstName(p.display_name)}'s computer` }))]} />
-        {builder && <div className="note">Changes wait for this computer. Pick it when your hosting builds only its owner&apos;s commits, as Vercel&apos;s free plan does.</div>}
+          options={[{ value: "", label: "The computer of whoever asks" }, ...team.map((p) => ({ value: p.id, label: p.id === me ? "Only my computer" : `Only ${firstName(p.display_name)}'s computer` }))]} />
+        {builder && <div className="note">Only this person can build in copies. Pick it when your hosting builds only its owner&apos;s commits, as Vercel&apos;s free plan does.</div>}
         <label className="label" htmlFor="copy-blocked">Never changed by a copy</label>
         <input id="copy-blocked" className="field" value={blocked} onChange={(e) => setBlocked(e.target.value)} placeholder="For example prisma/, proxy.ts" />
         <label className="label" htmlFor="copy-paths">Folders a copy may change</label>

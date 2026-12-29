@@ -108,7 +108,7 @@ try {
 
   // Work queued for someone who is then left out of the room is taken from them.
   const openChat = (await rpc(tok.maya, "make_chat", { t: T, chat_name: "Open for now", chat_about: "", who: "everyone", people: [], take_notes: false, ai_answers: "normal" })).body;
-  const q = first(sql(`insert into public.messages (table_id, chat_id, member_id, body) values ('${T}', '${openChat}', '${mayaId}', 'what about ${secret}?') returning id`));
+  const q = first(sql(`insert into public.messages (table_id, chat_id, member_id, body) values ('${T}', '${openChat}', '${leeId}', 'what about ${secret}?') returning id`));
   const leeJob = first(sql(`insert into public.jobs (table_id, chat_id, member_id, question_id, kind) values ('${T}', '${openChat}', '${leeId}', '${q}', 'look') returning id`));
   await rpc(tok.maya, "setup_chat", { c: openChat, chat_name: "Open for now", chat_about: "", who: "me", people: [], take_notes: false, ai_answers: "normal" });
   const after = sql(`select m.display_name || ':' || j.status from public.jobs j join public.members m on m.id = j.member_id where j.id = '${leeJob}'`);
@@ -144,13 +144,13 @@ try {
   const mayaClaims = [];
   for (let i = 0; i < 4; i++) for (const lane of ["heavy", "light"]) { const j = (await anon("runner_claim", { token: device.maya, lane })).body; if (j?.job_id) mayaClaims.push(j); }
   check("Maya's AI is given nothing from it", !JSON.stringify(mayaClaims).includes(`pineapple-${run}`), mayaClaims.map((j) => j.kind));
-  // A question in General with the same words: the related messages Lee's AI gets for its view never come from Sam's room.
+  // A question in General with the same words: the related messages Lee's AI gets never come from Sam's room.
   for (const who of ["maya", "sam", "lee"]) await anon("runner_hello", { token: device[who] });
-  const g = await rpc(tok.maya, "ask_table", { c: general, body: `pineapple-${run} codename status` });
+  const g = await rpc(tok.lee, "ask_table", { c: general, body: `pineapple-${run} codename status` });
   let gj = null;
-  await until(async () => { const j = (await anon("runner_claim", { token: device.lee, lane: "light" })).body; if (j?.job_id && j.chat_id === general) { gj = j; return true; } return false; });
+  await until(async () => { const j = (await anon("runner_claim", { token: device.lee, lane: "heavy" })).body; if (j?.job_id && j.chat_id === general) { gj = j; return true; } return false; });
   check("an AI's related messages from other chats leave out rooms its person is not in", ok(g) && !!gj && !JSON.stringify(gj.related ?? []).includes(`pineapple-${run}`) && !(gj.tasks ?? []).some((t) => t.chat === "Sam's corner"), gj && { related: gj.related, tasks: gj.tasks });
-  // Listening: Sam talks in his room; the one who listens is his AI, never the table's seat (Maya's).
+  // Listening: Sam talks in his room; the one who listens is his own AI.
   sql(`update public.jobs set status = 'skipped' where table_id = '${T}' and status in ('queued', 'running', 'waiting')`);
   await rest(tok.sam, "messages", { method: "POST", body: JSON.stringify({ table_id: T, chat_id: corner, member_id: samId, body: "Could you check whether the booking page loads fast enough on a phone?" }) });
   const listened = await until(() => sql(`select string_agg(m.display_name, ',') from public.jobs j join public.members m on m.id = j.member_id where j.chat_id = '${corner}' and j.kind = 'listen'`) || null, 20000);
@@ -191,7 +191,7 @@ try {
     check("Maya, outside the room, does not see the notes", (await rest(tok.maya, `pages?id=eq.${made.body}&select=id`)).body.length === 0);
     // Something new said since the notes were taken (the clock moved back so the test need not wait out the quiet minute).
     sql(`update public.chats set noted_at = now() - interval '5 minutes' where id = '${notesChat}'`);
-    sql(`insert into public.messages (table_id, chat_id, member_id, body, created_at) values ('${T}', '${notesChat}', '${leeId}', 'And email as a fallback.', now() - interval '70 seconds')`);
+    sql(`insert into public.messages (table_id, chat_id, member_id, body, created_at) values ('${T}', '${notesChat}', '${samId}', 'And email as a fallback.', now() - interval '70 seconds')`);
     const nj2 = await until(async () => { const j = (await anon("runner_claim", { token: device.sam, lane: "light" })).body; return j?.kind === "notes" ? j : null; }, 45000);
     const again = nj2 && await anon("runner_page", { token: device.sam, job: nj2.job_id, page: { title: "Notes: Brainstorm", html: "<h1>Notes</h1><ul><li>WhatsApp</li><li>Email fallback</li></ul>" } });
     if (nj2) await anon("runner_finish", { token: device.sam, job: nj2.job_id, answer: "", info: {} });

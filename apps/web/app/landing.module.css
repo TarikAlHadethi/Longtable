@@ -64,9 +64,9 @@
 .inviteMini { display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); font-size: 14px; }
 .inviteMini span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
 .inviteMini b { flex: none; font-size: 13px; font-weight: 560; padding: 5px 11px; border-radius: 8px; background: var(--table); color: var(--on-table); }
-.logosMini { display: flex; align-items: center; justify-content: center; gap: 34px; padding: 14px 0 6px; }
-.logosMini svg { animation: ld-bob 3.2s ease-in-out infinite; }
-.logosMini svg:nth-child(2) { animation-delay: -1.6s; }
+.logosMini { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 14px 0 6px; }
+.logosMini b { font-size: 15px; font-weight: 560; padding: 9px 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--paper); animation: ld-bob 3.2s ease-in-out infinite; }
+.logosMini b:nth-child(2) { animation-delay: -1.6s; }
 .toldMini { align-self: flex-start; max-width: 92%; font-family: var(--font-voice); font-size: 15.5px; line-height: 1.45; color: var(--ink); background: light-dark(oklch(0.955 0.02 150), oklch(0.254 0.02 150)); border-radius: 14px 14px 14px 4px; padding: 10px 13px; }
 .toldNote { font-size: 13px; color: var(--muted); padding-left: 2px; }
 @keyframes ld-ping { 0% { box-shadow: 0 0 0 0 oklch(0.6 0.12 150 / 0.5); } 70%, 100% { box-shadow: 0 0 0 9px oklch(0.6 0.12 150 / 0); } }

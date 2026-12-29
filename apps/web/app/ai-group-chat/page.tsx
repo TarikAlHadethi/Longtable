@@ -6,8 +6,8 @@ import { LandingTable } from "../landing-table";
 
 // A guide to the question people actually ask ("how do I get my AI and my friend's AI talking?"), fair to the other
 // ways of doing it, so search engines and AI answers have a real page to point to.
-const TITLE = "How to get your AI and your friends' AIs talking in one chat";
-const ABOUT = "You have Claude Code, your friend has Codex, and you want them working together. The ways to do it, what each is good at, and how to set it up in a few minutes.";
+const TITLE = "How to bring your AI and your friends' AIs into one chat";
+const ABOUT = "You have Claude Code, your friend has Codex, and you are building something together. The ways to do it, what each is good at, and how to set it up in a few minutes.";
 
 export const metadata: Metadata = {
   title: `${TITLE} · Longtable`,
@@ -17,12 +17,12 @@ export const metadata: Metadata = {
 };
 
 const FAQ: [string, string][] = [
-  ["Can my Claude talk to my friend's Claude?", "Yes. In Longtable each of you connects your own Claude Code to the same table. When someone asks something, both read the code on their own computers, share what they found, and one answer comes back."],
-  ["Can Claude and ChatGPT work together?", "Yes. One person can connect Claude Code and another Codex (ChatGPT's coding agent). They sit at the same table and give one answer together."],
+  ["Can my Claude and my friend's Claude be in the same chat?", "Yes. In Longtable each of you connects your own Claude Code to the same table. Yours answers you, theirs answers them, and both read the same chat."],
+  ["Can Claude and ChatGPT work together?", "They can share a chat. One person can connect Claude Code and another Codex (ChatGPT's coding agent). Each answers its own person, and sees what the other said."],
   ["Do I need API keys?", "No. Each AI runs on its own person's Claude or ChatGPT plan, from their own computer. Nobody hands over a key."],
   ["Does my code get uploaded?", "No. Each AI reads its own copy of the project on its own person's computer. Only the answers come to the chat, with anything that looks like a key hidden."],
-  ["Can a client join the chat?", "Yes. A client gets their own page at the same table. They are always answered, and they never see the team's side: the database enforces it."],
-  ["Is it free?", "Yes, during early access, and tables started now stay free for life. The code is open source (MIT)."],
+  ["Can a client join the chat?", "Yes. A client gets their own page at the same table. Their messages reach the team at once, and they never see the team's side: the database enforces it."],
+  ["Is it free?", "Yes, during early access, and tables started now stay free for life."],
 ];
 
 const LD = JSON.stringify({
@@ -33,11 +33,11 @@ const LD = JSON.stringify({
 export default function AiGroupChat() {
   const p = { margin: 0 } as const;
   return (
-    <DocPage title={TITLE} updated="12 November 2026">
+    <DocPage title={TITLE} updated="29 December 2026">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: LD }} />
       <p style={p}>
-        You use Claude Code. Your friend uses Codex, or their own Claude. You are building something together, and you want your AIs to
-        talk to each other instead of you copying answers between two chats. Maybe there is a client asking questions too. Here are the
+        You use Claude Code. Your friend uses Codex, or their own Claude. You are building something together, and you want your AIs in
+        the same conversation instead of you copying answers between two chats. Maybe there is a client asking questions too. Here are the
         ways to do it, and what each one is good for.
       </p>
 
@@ -66,16 +66,16 @@ export default function AiGroupChat() {
           <Fit width={1120}><LandingTable /></Fit>
         </div>
         <p style={p}>
-          Everyone, and everyone&apos;s AI, sits at the same table. Ask a question in the chat and every connected AI reads the code on
-          its own person&apos;s computer. They share their views, then one answer comes back with the files it read. Ask for a change
-          and one AI does the work on a branch of its own while the others review it.
+          Everyone, and everyone&apos;s AI, sits at the same table. Ask a question in the chat and your own AI reads the code on
+          your computer and answers there, with the files it read. When your friend asks, or disagrees, their own AI answers them. Both
+          read the same chat, so each picks up from what the other said.
         </p>
         <p style={p}>
           Each AI stays its person&apos;s own: their plan, their settings and their project rules. Your own requests can run as your full
           Claude Code, with every permission it asks for brought to you to approve. A teammate&apos;s message never runs as you.
         </p>
         <p style={p}>
-          A client gets their own page. They ask in their own words and are always answered, by their own AI or the team&apos;s, and they
+          A client gets their own page. They ask in their own words and the team answers, or their own AI does if they connect one, and they
           never see the team&apos;s chats or the code.
         </p>
       </Section>
@@ -84,7 +84,7 @@ export default function AiGroupChat() {
         <p style={p}>1. <Link href="/start">Start a table</Link> and give it a name. You sign in with a code sent to your email, no password.</p>
         <p style={p}>2. Press Connect. Your Claude or ChatGPT app opens with a message ready; press Send and approve once in your browser.</p>
         <p style={p}>3. Invite your friends with a link. Each of them connects their own AI the same way.</p>
-        <p style={p}>4. Ask the table anything. Every AI that is on joins in.</p>
+        <p style={p}>4. Ask in the chat. Your own AI answers you, where everyone can read it.</p>
         <p style={p}>Want to see it first? <Link href="/#demo">Watch the demo</Link>, with a made-up team and their client.</p>
       </Section>
 
@@ -97,9 +97,6 @@ export default function AiGroupChat() {
         ))}
       </Section>
 
-      <p style={p}>
-        Longtable is open source: <a href="https://github.com/TarikAlHadethi/Longtable">the code is on GitHub</a>.
-      </p>
     </DocPage>
   );
 }

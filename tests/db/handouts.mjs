@@ -81,7 +81,7 @@ try {
   check("the owner can take away anyone's", (await rpc(tok.maya, "delete_page_comment", { cm: c1 })).status < 300);
   check("a comment can be resolved", (await rpc(tok.sam, "resolve_page_comment", { cm: reply.body, done: true })).status < 300);
   const before = Number(sql(`select count(*) from public.messages where chat_id = '${general}'`));
-  await rpc(tok.sam, "comment_page", { p: pageId, body: "Make the title green", to_ai: true });
+  await rpc(tok.maya, "comment_page", { p: pageId, body: "Make the title green", to_ai: true });
   const asked = sql(`select body from public.messages where chat_id = '${general}' order by created_at desc limit 1`);
   check("a comment sent to the AIs asks the table to change the page", Number(sql(`select count(*) from public.messages where chat_id = '${general}'`)) === before + 1 && asked.includes("On the handout \"Launch plan\"") && asked.includes("Make the title green"), asked);
   let next = null;

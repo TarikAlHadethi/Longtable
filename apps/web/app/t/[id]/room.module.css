@@ -968,3 +968,6 @@
 .planActions { display: inline-flex; gap: 6px; flex-shrink: 0; }
 .planApprove { background: var(--ink); color: var(--card); border-color: var(--ink); }
 .planApprove:hover { opacity: 0.88; }
+
+/* A client's request built in their copy, under their words. */
+.buildIt { align-self: flex-start; margin: 4px 0 0 44px; }

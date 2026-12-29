@@ -1,7 +1,7 @@
-// Every way a round can go, played straight against the database with no AI at all: this file is the connections.
+// Every way a person's requests to their own AI can go, played straight against the database with no AI at all: this file is the connections.
 // It pairs fake connections, takes their jobs through the same functions a real connection calls, and answers with
 // whatever each scenario needs. Fast, repeatable, and it can do what a real AI will not do on demand: fail, go
-// quiet, lie about whose job it is, or hand work to someone who is not there.
+// quiet, or lie about whose job it is.
 //
 //   node --experimental-websocket tests/db/rounds.mjs
 
@@ -82,34 +82,36 @@ try {
   // Take the next job for this person, waiting for the database's own clock to hand it out.
   const take = (name, lane, ms = 20000) => until(() => claim(name, lane), ms);
   const inChat = (chat) => jobsOf(`and chat_id = '${chat}'`);
-  // What the table hears in this chat, decided silent as a listener would: the n listen jobs it takes.
-  async function quiet(chat, n) {
+  // What each of these people's own AI hears in this chat, decided silent as a listener would.
+  async function quiet(chat, ...names) {
     const got = [];
-    for (let i = 0; i < n; i++) {
-      const j = await take("Maya", "light", 12000);
-      if (!j) break;
+    for (const n of names) {
+      const j = await take(n, "light", 12000);
+      if (!j) continue;
       got.push(j);
-      await finish("Maya", j, "", { act: "silent" });
+      await finish(n, j, "", { act: "silent" });
     }
     return got;
   }
   const settled = (chat, ms = 25000) => until(async () => { const js = inChat(chat); return js.length && js.every((j) => !["queued", "running", "waiting"].includes(j.status)) ? js : null; }, ms);
   const cleanSlate = () => sql(`update public.jobs set status = 'skipped', error = 'sim cleanup' where table_id = '${table}' and status in ('queued','running','waiting'); delete from public.listens where table_id = '${table}'`);
 
-  // ================= 1. One AI at the table
+  // ================= 1. One person and their own AI
   await pair("Maya");
+  await pair("Sam");
+  await online("Maya", "Sam");
   {
     const chat = await newChat();
     await say("Sam", chat, "lol");
     await say("Maya", chat, "k");
     await say("Sam", chat, "brb food");
     // Every message is heard and the listener decides (13 Dec 2026): small talk is one listen per person, left silent.
-    const smalltalk = await quiet(chat, 2);
-    check("1a small talk is heard, one listen per person who wrote", smalltalk.length === 2 && smalltalk.every((x) => x.kind === "listen") && new Set(smalltalk.map((x) => x.asker)).size === 2, smalltalk.map((x) => x.asker));
+    const smalltalk = await quiet(chat, "Sam", "Maya");
+    check("1a small talk is heard, one listen per person who wrote", smalltalk.length === 2 && smalltalk.every((x) => x.asker === x.me) && smalltalk.every((x) => x.kind === "listen") && new Set(smalltalk.map((x) => x.asker)).size === 2, smalltalk.map((x) => x.asker));
     check("1a the heard row is gone, not left behind", sql(`select count(*) from public.listens where chat_id = '${chat}'`) === "0");
 
     await say("Sam", chat, "yes");
-    const yes = await quiet(chat, 1);
+    const yes = await quiet(chat, "Sam");
     check("1b a bare yes is heard too", yes.length === 1 && yes[0].question === "yes", yes.map((x) => x.question));
 
     const before = inChat(chat).length;
@@ -117,58 +119,58 @@ try {
     await sleep(8000);
     check("1c a client's words in a team chat never start the AIs", inChat(chat).length === before, show(inChat(chat)));
 
-    await online("Maya");
+    await online("Sam");
     await say("Sam", chat, "can someone fix the login redirect?");
     await say("Sam", chat, "it breaks after the code email");
-    let j = await take("Maya", "light");
+    let j = await take("Sam", "light");
     check("1d two quick messages are one listen, about the newest", j?.kind === "listen" && /code email/.test(j.question) && j.history.some((m) => /login redirect/.test(m.body)), j);
     check("1d the listener is handed the whole chat", j?.history?.length >= 5, j?.history?.length);
-    await finish("Maya", j, "", { act: "silent" });
+    await finish("Sam", j, "", { act: "silent" });
     await sleep(3000);
     check("1d silent leaves nothing in the chat", sql(`select count(*) from public.messages where chat_id = '${chat}' and by_ai`) === "0");
 
     await say("Sam", chat, "hello table, are you there?");
-    j = await take("Maya", "light");
-    await finish("Maya", j, "I am here.", { act: "reply", model: "haiku" });
+    j = await take("Sam", "light");
+    await finish("Sam", j, "I am here.", { act: "reply", model: "haiku" });
     check("1e reply posts the listener's own words", sql(`select body from public.messages where chat_id = '${chat}' and by_ai`) === "I am here.");
 
     await say("Sam", chat, "yes");
-    j = await take("Maya", "light", 12000);
+    j = await take("Sam", "light", 12000);
     check("1f a bare yes right after an AI spoke is heard", j?.kind === "listen", j);
-    await finish("Maya", j, "", { act: "look" });
-    j = await take("Maya", "light");
+    await finish("Sam", j, "", { act: "look" });
+    j = await take("Sam", "light");
     check("1g look makes one read-only job on the light lane", j?.kind === "look" && !j.branch, j);
-    check("1g and long work's lane does not see it", (await claim("Maya", "heavy")) === null);
-    await finish("Maya", j, "The redirect is in auth.ts.", { read: "main @ abc1234", sources: ["auth.ts"] });
+    check("1g and long work's lane does not see it", (await claim("Sam", "heavy")) === null);
+    await finish("Sam", j, "The redirect is in auth.ts.", { read: "main @ abc1234", sources: ["auth.ts"] });
     check("1g a look makes no task", tasksOf(`and chat_id = '${chat}'`).length === 0);
 
     await say("Sam", chat, "please fix that redirect");
-    j = await take("Maya", "light");
-    await finish("Maya", j, "", { act: "work", title: "Fix the login redirect" });
+    j = await take("Sam", "light");
+    await finish("Sam", j, "", { act: "work", title: "Fix the login redirect" });
     const t = tasksOf(`and chat_id = '${chat}'`);
     check("1h work from the listener opens a task with a safe branch", t.length === 1 && t[0].title === "Fix the login redirect" && /^longtable\/fix-the-login-redirect-[0-9a-f]{8}$/.test(t[0].branch) && t[0].member_id === people.Sam.id, t);
-    check("1h the quick lane cannot take the work", (await claim("Maya", "light")) === null);
-    j = await take("Maya", "heavy");
+    check("1h the quick lane cannot take the work", (await claim("Sam", "light")) === null);
+    j = await take("Sam", "heavy");
     check("1h the lone AI's job carries the task's branch", j?.kind === "answer" && j.branch === t[0].branch && j.task_title === "Fix the login redirect", j);
-    const beat = await anon("runner_beat", { token: people.Maya.device, job: j.job_id, note: "editing auth.ts" });
+    const beat = await anon("runner_beat", { token: people.Sam.device, job: j.job_id, note: "editing auth.ts" });
     check("1h a heartbeat is taken and shown", beat.body === true && sql(`select progress from public.jobs where id = '${j.job_id}'`) === "editing auth.ts", beat);
-    await finish("Maya", j, "Fixed.", { changed: true, read: `changed 1 file on ${t[0].branch} @ abc1234` });
+    await finish("Sam", j, "Fixed.", { changed: true, read: `changed 1 file on ${t[0].branch} @ abc1234` });
     check("1h finishing closes the task", tasksOf(`and chat_id = '${chat}'`)[0].status === "done");
 
     // A follow-up goes back to its task.
     await say("Sam", chat, "can you also handle the logout redirect the same way?");
-    j = await take("Maya", "light");
+    j = await take("Sam", "light");
     check("1i the listener is shown the work taken on lately", (j.tasks || []).some((x) => x.id === t[0].id), j.tasks);
-    await finish("Maya", j, "", { act: "work", task: t[0].id, title: "ignored" });
-    j = await take("Maya", "heavy");
+    await finish("Sam", j, "", { act: "work", task: t[0].id, title: "ignored" });
+    j = await take("Sam", "heavy");
     check("1i a follow-up reopens its task and keeps its branch", j?.branch === t[0].branch && tasksOf(`and chat_id = '${chat}'`).length === 1 && tasksOf(`and chat_id = '${chat}'`)[0].status === "working", j?.branch);
-    await finish("Maya", j, "Done too.", { changed: false });
+    await finish("Sam", j, "Done too.", { changed: false });
     check("1i and closes it again", tasksOf(`and chat_id = '${chat}'`)[0].status === "done");
 
     // A listener that fails is not retried.
     await say("Sam", chat, "what is the plan for tomorrow?");
-    j = await take("Maya", "light");
-    await anon("runner_finish", { token: people.Maya.device, job: j.job_id, answer: "", info: { act: "nonsense" } });
+    j = await take("Sam", "light");
+    await anon("runner_finish", { token: people.Sam.device, job: j.job_id, answer: "", info: { act: "nonsense" } });
     await sleep(3000);
     check("1j an unknown act does nothing", inChat(chat).filter((x) => ["queued", "running", "waiting"].includes(x.status)).length === 0, show(inChat(chat)));
   }
@@ -177,447 +179,79 @@ try {
   {
     cleanSlate();
     const chat = await newChat();
-    await online("Maya");
+    await pair("Lee");
+    await online("Sam", "Lee");
     // The second to land carries the earlier time, as happens when two sends cross.
     sql(`insert into public.messages (table_id, chat_id, member_id, body, created_at) values ('${table}', '${chat}', '${people.Lee.id}', 'please add the colours page', now());
          insert into public.messages (table_id, chat_id, member_id, body, created_at) values ('${table}', '${chat}', '${people.Sam.id}', 'please add the animals page', now() - interval '900 milliseconds')`);
-    const a = await take("Maya", "light");
-    const b = await take("Maya", "light", 6000);
+    const a = await take("Lee", "light");
+    const b = await take("Sam", "light", 6000);
     const askers = [a?.asker, b?.asker].sort().join();
-    check("1k two people asking in the same instant are heard as two requests, whichever landed first", a?.kind === "listen" && b?.kind === "listen" && askers === "Lee,Sam", { a: a?.asker, b: b?.asker });
-    if (a) await finish("Maya", a, "", { act: "silent" });
-    if (b) await finish("Maya", b, "", { act: "silent" });
+    check("1k two people asking in the same instant are heard as two requests, each by their own AI", a?.kind === "listen" && b?.kind === "listen" && askers === "Lee,Sam", { a: a?.asker, b: b?.asker });
+    if (a) await finish("Lee", a, "", { act: "silent" });
+    if (b) await finish("Sam", b, "", { act: "silent" });
 
     // Something said right after an AI spoke is heard even when it does not look like a request.
     await say("Sam", chat, "hey table?");
-    const l = await take("Maya", "light");
-    await finish("Maya", l, "Yes?", { act: "reply" });
+    const l = await take("Sam", "light");
+    await finish("Sam", l, "Yes?", { act: "reply" });
     await say("Sam", chat, "for the colours page: teal too");
-    const f = await take("Maya", "light", 12000);
+    const f = await take("Sam", "light", 12000);
     check("1l words that follow an AI are heard whatever their shape", f?.kind === "listen" && /teal/.test(f.question), f?.kind);
-    if (f) await finish("Maya", f, "", { act: "silent" });
+    if (f) await finish("Sam", f, "", { act: "silent" });
     await say("Sam", chat, "nice one");
-    const later = await quiet(chat, 1);
+    const later = await quiet(chat, "Sam");
     check("1l small talk later is heard too, and the listener may leave it", later.length === 1 && /nice one/.test(later[0].question) && inChat(chat).filter((j) => j.kind === "listen").length === 5, show(inChat(chat)));
   }
 
-  // ================= 2. Two Claudes: the full round
-  await pair("Sam");
-  {
-    const chat = await newChat();
-    await online("Maya", "Sam");
-    const r = (await ask("Sam", chat, "Add rate limiting to the API")).body;
-    check("2a asking outright skips the listener", inChat(chat).every((j) => j.kind !== "listen") && !!r.task, r);
-    check("2a the asker's Claude leads, the other gives a view", show(inChat(chat)).sort().join() === "plan:Sam:waiting,view:Maya:queued", show(inChat(chat)));
-    check("2a nothing can be taken before the view is in", (await claim("Sam", "light")) === null && (await claim("Sam", "heavy")) === null);
-    let v = await take("Maya", "light");
-    await finish("Maya", v, "Watch the login route.", { confidence: "high" });
-    let p = await take("Sam", "light");
-    check("2b the plan comes after the view, with the view and the team in it", p?.kind === "plan" && p.views.length === 1 && JSON.stringify(p.team) === '["Maya"]', p);
-    await finish("Sam", p, "I will do all of it.", { mine: "all of it", handoffs: [] });
-    let w = await take("Sam", "heavy");
-    check("2c no handoff: one piece of work for the lead, with no brief", w?.kind === "work" && !w.brief && show(inChat(chat)).filter((x) => x.startsWith("work")).length === 1, show(inChat(chat)));
-    await finish("Sam", w, "Added a limiter.", { changed: true, read: `changed 2 files on ${w.branch} @ aaa1111` });
-    let rv = await take("Maya", "light");
-    check("2d the other one looks it over, and knows where the work is", rv?.kind === "review" && /changed 2 files/.test(rv.work_read ?? "") && (await claim("Sam", "light")) === null, rv);
-    await finish("Maya", rv, "Looks right.", { ok: true });
-    let c = await take("Maya", "light");
-    check("2e then the table's seat reports, once", c?.kind === "combine" && c.worker === "Sam" && c.views.length >= 4, { kind: c?.kind, views: c?.views?.length });
-    await finish("Maya", c, "Sam's Claude added rate limiting.", { read: c.work_read, how: "One did it, one checked." });
-    const js = await settled(chat);
-    check("2e the round ends: every job done, the task done", js.every((j) => j.status === "done") && tasksOf(`and chat_id = '${chat}'`)[0].status === "done", show(js));
-    await sleep(5000);
-    check("2e and stays ended", inChat(chat).length === js.length);
-    check("2e the back room is not in the chat", sql(`select count(*) from public.messages where chat_id = '${chat}' and kind = 'answer'`) === "1"
-      && sql(`select count(*) from public.messages where chat_id = '${chat}' and kind = 'view'`) === "4");
-  }
-
-  // ================= 3. Reviews that keep finding problems: the guard
-  {
-    const chat = await newChat();
-    await online("Maya", "Sam");
-    await ask("Maya", chat, "Rewrite the importer");
-    await finish("Sam", await take("Sam", "light"), "ok", { confidence: "low" });
-    await finish("Maya", await take("Maya", "light"), "mine", { mine: "x", handoffs: [] });
-    for (let go = 0; go < 3; go++) {
-      const w = await take("Maya", "heavy");
-      check(`3 go ${go + 1} is the lead's, at stage ${go}`, w?.kind === "work" && w.stage === go, w && { kind: w.kind, stage: w.stage });
-      await finish("Maya", w, `go ${go + 1}`, { changed: true, read: "changed 1 file on b @ c" });
-      if (go < 2) await finish("Sam", await take("Sam", "light"), "Still broken.", { ok: false });
-    }
-    const c = await take("Maya", "light");
-    check("3 after three goes it reports, with no fourth go and no third review", c?.kind === "combine"
-      && show(inChat(chat)).filter((x) => x.startsWith("work")).length === 3 && show(inChat(chat)).filter((x) => x.startsWith("review")).length === 2, show(inChat(chat)));
-    await finish("Maya", c, "Reported.", {});
-  }
-
-  // ================= 4. Handing parts over
-  await pair("Lee");
-  {
-    const chat = await newChat();
-    await online("Maya", "Sam", "Lee");
-    offline("Lee");
-    await ask("Maya", chat, "Ship the settings page");
-    await finish("Sam", await take("Sam", "light"), "fine", {});
-    check("4 an AI whose computer is closed is not asked for a view", inChat(chat).filter((j) => j.kind === "view").length === 1, show(inChat(chat)));
-    const p = await take("Maya", "light");
-    await finish("Maya", p, "split", { mine: "the form", handoffs: [
-      { to: "sam", what: "the API route" }, { to: "Sam", what: "and its tests" },
-      { to: "Lee", what: "the docs" }, { to: "Dana", what: "the copy" }, { to: "Nobody", what: "the icons" },
-      { to: "Maya", what: "the layout" }, { to: "%", what: "wildcard" }, { to: "", what: "nameless" }, { to: "Sam", what: "   " },
-    ] });
-    const works = inChat(chat).filter((j) => j.kind === "work");
-    const mine = works.find((j) => j.member_id === people.Maya.id);
-    const sams = works.find((j) => j.member_id === people.Sam.id);
-    check("4a parts go only to team Claudes that are on: the lead and Sam", works.length === 2 && !!mine && !!sams, show(works));
-    check("4a Sam's two parts are one job", /the API route/.test(sams?.brief ?? "") && /and its tests/.test(sams?.brief ?? ""), sams?.brief);
-    check("4a what was for an absent person, a client, nobody, or the lead stays with the lead", ["the form", "the docs", "the copy", "the icons", "the layout", "wildcard", "nameless"].every((x) => (mine?.brief ?? "").includes(x)), mine?.brief);
-    const a = await take("Maya", "heavy");
-    const b = await take("Sam", "heavy");
-    check("4b both parts can be taken at the same time", a?.kind === "work" && b?.kind === "work" && a.branch === b.branch, { a: a?.kind, b: b?.kind });
-    await finish("Sam", b, "API done.", { changed: true, read: `changed 1 file on ${b.branch} @ b1` });
-    check("4b nobody looks it over until every part is in", inChat(chat).filter((j) => j.kind === "review").length === 0);
-    await finish("Maya", a, "Form done.", { changed: false });
-    const rs = await until(() => { const x = inChat(chat).filter((j) => j.kind === "review"); return x.length ? x : null; });
-    check("4c with two workers, everyone who is on looks over the whole of it", rs?.length === 2 && rs.every((j) => [people.Maya.id, people.Sam.id].includes(j.member_id)), show(rs ?? []));
-    await finish("Maya", await take("Maya", "light"), "ok", { ok: true });
-    await finish("Sam", await take("Sam", "light"), "ok", { ok: true });
-    const c = await take("Maya", "light");
-    await finish("Maya", c, "Both parts are in.", {});
-    check("4c and it ends", (await settled(chat)).every((j) => ["done", "skipped"].includes(j.status)), show(inChat(chat)));
-  }
-
-  // ================= 5. People who are not there
-  {
-    // The view never comes.
-    let chat = await newChat();
-    await online("Maya", "Sam", "Lee");
-    await ask("Maya", chat, "Tidy the logs");
-    offline("Lee");
-    await finish("Sam", await take("Sam", "light"), "v", {});
-    check("5a an absent AI's view holds the plan back at first", (await claim("Maya", "light")) === null);
-    sql(`update public.jobs set created_at = now() - interval '2 minutes' where chat_id = '${chat}' and status = 'waiting'`);
-    const p = await take("Maya", "light");
-    check("5a after ninety seconds the plan starts without it", p?.kind === "plan" && inChat(chat).some((j) => j.kind === "view" && j.status === "skipped"), show(inChat(chat)));
-    await finish("Maya", p, "all mine", { mine: "x", handoffs: [] });
-
-    // The worker's computer never picks the work up.
-    sql(`update public.jobs set created_at = now() - interval '11 minutes' where chat_id = '${chat}' and kind = 'work'`);
-    const c = await take("Maya", "light");
-    check("5b work nobody picks up for ten minutes is given up on, and the table says so", c?.kind === "combine" && inChat(chat).find((j) => j.kind === "work").status === "skipped", show(inChat(chat)));
-    await finish("Maya", c, "Nothing was done.", {});
-
-    // The worker goes quiet in the middle.
-    cleanSlate();
-    chat = await newChat();
-    await online("Maya", "Sam");
-    await ask("Sam", chat, "Long thing");
-    await finish("Maya", await take("Maya", "light"), "v", {});
-    await finish("Sam", await take("Sam", "light"), "p", { mine: "x", handoffs: [] });
-    const w = await take("Sam", "heavy");
-    sql(`update public.jobs set started_at = now() - interval '9 hours' where id = '${w.job_id}'`);
-    await anon("runner_beat", { token: people.Sam.device, job: w.job_id, note: "still going" });
-    await sleep(5000);
-    check("5c nine hours of work with a heartbeat is still working", inChat(chat).find((j) => j.kind === "work").status === "running", show(inChat(chat)));
-    sql(`update public.jobs set lease_until = now() - interval '11 minutes' where id = '${w.job_id}'`);
-    const c2 = await take("Maya", "light");
-    check("5c work that stops saying it is alive is given up on", c2?.kind === "combine" && inChat(chat).find((j) => j.kind === "work").status === "skipped", show(inChat(chat)));
-    const late = await finish("Sam", w, "late", { changed: true });
-    check("5c and its late answer is refused", !late.ok, late);
-    await finish("Maya", c2, "It stopped.", {});
-
-    // A reviewer who never answers.
-    cleanSlate();
-    chat = await newChat();
-    await online("Maya", "Sam");
-    await ask("Sam", chat, "Review timeout");
-    await finish("Maya", await take("Maya", "light"), "v", {});
-    await finish("Sam", await take("Sam", "light"), "p", { mine: "x", handoffs: [] });
-    await finish("Sam", await take("Sam", "heavy"), "did", { changed: true, read: "changed 1 file on b @ c" });
-    await until(() => inChat(chat).some((j) => j.kind === "review"));
-    sql(`update public.jobs set created_at = now() - interval '3 minutes' where chat_id = '${chat}' and kind = 'review'`);
-    await until(() => inChat(chat).some((j) => j.kind === "combine"));
-    const c3 = await take("Maya", "light");
-    check("5d a look-over nobody gives is skipped after two minutes", c3?.kind === "combine" && inChat(chat).find((j) => j.kind === "review").status === "skipped", show(inChat(chat)));
-    await finish("Maya", c3, "Unreviewed.", {});
-  }
-
-  // ================= 6. Stop, at every point
-  {
-    const stopAt = async (label, advance) => {
-      cleanSlate();
-      const chat = await newChat();
-      await online("Maya", "Sam");
-      await ask("Sam", chat, `Stop me at ${label}`);
-      const running = await advance(chat);
-      const target = inChat(chat).find((j) => ["queued", "running", "waiting"].includes(j.status));
-      const r = await rpc(people.Maya.token, "stop_job", { job: target.id });
-      await sleep(5000);
-      const js = inChat(chat);
-      check(`6 stop during ${label}: nothing is left running and nothing new starts`, r.status < 300 && js.every((j) => ["done", "skipped"].includes(j.status)) && js.filter((j) => j.kind === "combine").every((j) => j.status === "skipped"), show(js));
-      check(`6 stop during ${label}: the task says stopped`, tasksOf(`and chat_id = '${chat}'`)[0]?.status === "stopped", tasksOf(`and chat_id = '${chat}'`));
-      if (running) {
-        const b = await anon("runner_beat", { token: people[running.who].device, job: running.job.job_id, note: "x" });
-        const f = await finish(running.who, running.job, "too late", { changed: true });
-        check(`6 stop during ${label}: the connection is told to stop and cannot finish`, b.body === false && !f.ok, { b: b.body, f: f.status });
-      }
-    };
-    await stopAt("the views", async () => null);
-    await stopAt("the plan", async () => { await finish("Maya", await take("Maya", "light"), "v", {}); return { who: "Sam", job: await take("Sam", "light") }; });
-    await stopAt("the work", async () => {
-      await finish("Maya", await take("Maya", "light"), "v", {});
-      await finish("Sam", await take("Sam", "light"), "p", { mine: "x", handoffs: [] });
-      return { who: "Sam", job: await take("Sam", "heavy") };
-    });
-    await stopAt("the look-over", async (chat) => {
-      await finish("Maya", await take("Maya", "light"), "v", {});
-      await finish("Sam", await take("Sam", "light"), "p", { mine: "x", handoffs: [] });
-      await finish("Sam", await take("Sam", "heavy"), "did", { changed: true, read: "changed 1 file on b @ c" });
-      await until(() => inChat(chat).some((j) => j.kind === "review"));
-      return { who: "Maya", job: await take("Maya", "light") };
-    });
-  }
-
-  // ================= 7. Two people asking at once, and talking while it runs
+  // ================= 8. Reaching for what is not yours
   {
     cleanSlate();
+    unpair("Lee");
     const chat = await newChat();
     await online("Maya", "Sam");
-    offline("Lee");
-    await ask("Maya", chat, "Task one from Maya");
-    await ask("Sam", chat, "Task two from Sam");
-    const ts = tasksOf(`and chat_id = '${chat}'`);
-    check("7a two asks are two tasks on two branches", ts.length === 2 && ts[0].branch !== ts[1].branch, ts);
-    // Each AI owes the other a view; each leads its own.
-    await finish("Sam", await take("Sam", "light"), "v1", {});
-    await finish("Maya", await take("Maya", "light"), "v2", {});
-    const pm = await take("Maya", "light");
-    const ps = await take("Sam", "light");
-    check("7a each leads its own task", pm?.kind === "plan" && ps?.kind === "plan" && pm.branch !== ps.branch && pm.task_title !== ps.task_title, { pm: pm?.task_title, ps: ps?.task_title });
-    await finish("Maya", pm, "p", { mine: "x", handoffs: [] });
-    await finish("Sam", ps, "p", { mine: "y", handoffs: [] });
-    const wm = await take("Maya", "heavy");
-    const ws = await take("Sam", "heavy");
-    check("7b both work at the same time, each on its own branch", wm?.kind === "work" && ws?.kind === "work" && wm.branch !== ws.branch, { wm: wm?.branch, ws: ws?.branch });
-
-    // While they work, people keep talking, and the listener still hears.
-    await say("Lee", chat, "by the way, what does the importer do with empty rows?");
-    const l = await take("Maya", "light");
-    check("7c the table still hears people while long work runs", l?.kind === "listen" && (l.tasks || []).filter((t) => t.status === "working").length >= 2, { kind: l?.kind, tasks: l?.tasks?.length });
-    await finish("Maya", l, "", { act: "silent" });
-
-    await finish("Maya", wm, "one done", { changed: true, read: `changed 1 file on ${wm.branch} @ m1` });
-    await finish("Sam", ws, "two done", { changed: true, read: `changed 1 file on ${ws.branch} @ s1` });
-    const r1 = await take("Sam", "light");
-    const r2 = await take("Maya", "light");
-    check("7d each looks over the other's task, not its own", r1?.kind === "review" && r2?.kind === "review" && r1.branch === wm.branch && r2.branch === ws.branch, { r1: r1?.branch, r2: r2?.branch });
-    await finish("Sam", r1, "ok", { ok: true });
-    await finish("Maya", r2, "ok", { ok: true });
-    for (let i = 0; i < 2; i++) { const c = await take("Maya", "light"); await finish("Maya", c, `report ${i}`, { read: c.work_read }); }
-    const done = tasksOf(`and chat_id = '${chat}'`);
-    check("7e both tasks finish, separately", done.every((t) => t.status === "done") && (await settled(chat)).every((j) => ["done", "skipped"].includes(j.status)), done);
-
-    // One person's AI gets a second long job while busy: it waits its turn, and is not given up on.
-    const chat2 = await newChat();
-    await ask("Sam", chat2, "First long job");
-    await finish("Maya", await take("Maya", "light"), "v", {});
-    await finish("Sam", await take("Sam", "light"), "p", { mine: "x", handoffs: [] });
-    const first = await take("Sam", "heavy");
-    const chat3 = await newChat();
-    await ask("Sam", chat3, "Second long job");
-    await finish("Maya", await take("Maya", "light"), "v", {});
-    await finish("Sam", await take("Sam", "light"), "p", { mine: "x", handoffs: [] });
-    sql(`update public.jobs set created_at = now() - interval '3 hours' where chat_id = '${chat3}' and kind = 'work'`);
-    await sleep(5000);
-    check("7f work waiting behind the same AI's long job is not given up on", inChat(chat3).find((j) => j.kind === "work").status === "queued", show(inChat(chat3)));
-    await finish("Sam", first, "first done", { changed: false });
-    const second = await take("Sam", "heavy");
-    check("7f and it starts when the first is done", second?.kind === "work" && second.question === "Second long job", second?.question);
-    await finish("Sam", second, "second done", { changed: false });
-    for (let i = 0; i < 2; i++) { const c = await take("Maya", "light"); if (c) await finish("Maya", c, "r", {}); }
-  }
-
-  // ================= 8. The wall, and tokens used wrongly
-  {
-    cleanSlate();
-    const chat = await newChat();
-    await online("Maya", "Sam");
-    const asked = (await ask("Sam", chat, "Wall check")).body;
-    const dana = people.Dana.token;
-    const read = async (path) => (await rest(dana, path)).body;
-    check("8a a client reads no tasks, jobs, or heard rows", [await read(`tasks?select=id&table_id=eq.${table}`), await read(`jobs?select=id&table_id=eq.${table}&kind=neq.client`)].every((b) => Array.isArray(b) && b.length === 0)
-      && !Array.isArray(await read("listens?select=chat_id")), [await read(`tasks?select=id`), await read("listens?select=chat_id")]);
+    const asked = (await ask("Maya", chat, "Look at the header")).body;
     const target = inChat(chat)[0];
-    const tries = {
-      stop: await rpc(dana, "stop_job", { job: target.id }),
-      clear: await rpc(dana, "clear_tasks", { t: table }),
-      ask: await rpc(dana, "ask_table", { c: chat, body: "do it" }),
-      start: await rpc(dana, "start_round", { t: table, c: chat, q: asked.message_id, me: people.Dana.id }),
-      advance: await rpc(dana, "advance_round", { r: target.round }),
-      listen: await rpc(dana, "listen_now", {}),
-      final: await rpc(dana, "final_seat_now", { t: table }),
-      insert: await rest(dana, "tasks", { method: "POST", body: JSON.stringify({ table_id: table, chat_id: chat, title: "x", branch: "main" }) }),
-    };
-    check("8b a client can stop, clear, ask, start or steer nothing", Object.values(tries).every((r) => r.status >= 400), Object.fromEntries(Object.entries(tries).map(([k, v]) => [k, v.status])));
-    const jobsBefore = show(inChat(chat)).join();
-    const team = {
-      start: await rpc(people.Sam.token, "start_round", { t: table, c: chat, q: asked.message_id, me: people.Sam.id }),
-      advance: await rpc(people.Sam.token, "advance_round", { r: target.round }),
-      close: await rpc(people.Sam.token, "close_failed_tasks", {}),
-      insert: await rest(people.Sam.token, "tasks", { method: "POST", body: JSON.stringify({ table_id: table, chat_id: chat, title: "x", branch: "main" }) }),
-      update: await rest(people.Sam.token, `tasks?table_id=eq.${table}`, { method: "PATCH", body: JSON.stringify({ branch: "main" }) }),
-      jobs: await rest(people.Sam.token, `jobs?table_id=eq.${table}`, { method: "PATCH", body: JSON.stringify({ status: "done" }) }),
-    };
-    check("8c the team cannot call the inner workings or write tasks and jobs by hand", Object.values(team).every((r) => r.status >= 400) && show(inChat(chat)).join() === jobsBefore
-      && sql(`select count(*) from public.tasks where table_id = '${table}' and branch = 'main'`) === "0", Object.fromEntries(Object.entries(team).map(([k, v]) => [k, v.status])));
-    const none = {
-      claim: await anon("runner_claim", { token: "x".repeat(64) }),
-      beat: await anon("runner_beat", { token: "nope", job: target.id }),
-      tasks: await fetch(`${API}/rest/v1/tasks?select=id`, { headers: { apikey: KEY } }).then(async (r) => ({ status: r.status, body: await r.json() })),
-      stop: await anon("stop_job", { job: target.id }),
-      clear: await anon("clear_tasks", { t: table }),
-      ask: await anon("ask_table", { c: chat, body: "x" }),
-    };
-    check("8d with no sign-in and no real device token, nothing answers", none.claim.status >= 400 && none.beat.status >= 400 && none.stop.status >= 400 && none.clear.status >= 400 && none.ask.status >= 400
-      && (none.tasks.status >= 400 || none.tasks.body.length === 0), Object.fromEntries(Object.entries(none).map(([k, v]) => [k, v.status])));
-
-    // One person's connection reaching for another's job.
-    const v = await take("Maya", "light");
+    check("8a asking outright makes one job, for the asker's own AI", inChat(chat).length === 1 && target.kind === "answer" && target.member_id === people.Maya.id && asked.task === target.task_id, show(inChat(chat)));
+    check("8b nobody else's connection is handed it", (await claim("Sam", "heavy")) === null && (await claim("Sam", "light")) === null);
+    const v = await take("Maya", "heavy");
     const wrong = {
       finish: await anon("runner_finish", { token: people.Sam.device, job: v.job_id, answer: "mine now", info: {} }),
       fail: await anon("runner_fail", { token: people.Sam.device, job: v.job_id, reason: "x" }),
       beat: await anon("runner_beat", { token: people.Sam.device, job: v.job_id, note: "x" }),
     };
     check("8e one person's connection cannot finish, fail or keep alive another's job", !wrong.finish.ok && !wrong.fail.ok && wrong.beat.body === false, { finish: wrong.finish.status, fail: wrong.fail.status, beat: wrong.beat.body });
-    await finish("Maya", v, "v", { parts: [{ member: people.Lee.id, brief: "sneaked in" }], act: "work", task: "not-a-uuid", changed: true });
-    const p = await take("Sam", "light");
-    // A plan that tries everything.
-    const big = "x".repeat(200000);
-    const evil = await finish("Sam", p, "plan " + big, {
-      mine: big, handoffs: [...Array(300)].map((_, i) => ({ to: "Maya", what: `part ${i} ${"y".repeat(500)}` })).concat([{ to: "Maya'; drop table public.tasks; --", what: "sql" }, { to: null, what: null }, "not an object", 7]),
-      parts: [{ member: "00000000-0000-0000-0000-000000000000", brief: "not a member" }], task: asked.task,
-    });
-    const works = inChat(chat).filter((j) => j.kind === "work");
-    check("8f a view cannot plant parts, and a huge or hostile plan stays in bounds", evil.ok && works.length === 2 && works.every((j) => (j.brief ?? "").length <= 4000 * 2 + 10)
-      && works.every((j) => [people.Maya.id, people.Sam.id].includes(j.member_id)) && sql("select count(*) from public.tasks") !== "", { ok: evil.ok, status: evil.status, body: JSON.stringify(evil.body).slice(0, 200), works: show(works), lens: works.map((j) => (j.brief ?? "").length) });
-    check("8f the stored plan text is cut to size", Number(sql(`select max(char_length(body)) from public.messages where chat_id = '${chat}'`)) <= 8000);
-    cleanSlate();
+    await finish("Maya", v, "The header is fine." + "x".repeat(20000), { parts: [{ member: people.Sam.id, brief: "sneaked in" }], act: "work", task: "not-a-uuid", mine: "x", handoffs: [{ to: "Sam", what: "the rest" }] });
+    check("8f an answer cannot hand anything to another person's AI, whatever it sends", inChat(chat).length === 1, show(inChat(chat)));
+    check("8f the stored answer is cut to size", Number(sql(`select max(char_length(body)) from public.messages where chat_id = '${chat}'`)) <= 8000);
 
-    // Another table's task cannot be continued from here.
     const other = await startTable(browser, `other-${run}@example.test`, "Other table", "Olga");
     const otherToken = await accessToken(other.context);
-    const otherChat = (await rest(otherToken, `chats?select=id&table_id=eq.${other.tableId}`)).body[0].id;
     const cross = {
       tasks: (await rest(otherToken, `tasks?select=id&table_id=eq.${table}`)).body,
       stop: await rpc(otherToken, "stop_job", { job: target.id }),
-      clear: await rpc(otherToken, "clear_tasks", { t: table }),
       ask: await rpc(otherToken, "ask_table", { c: chat, body: "x" }),
     };
-    check("8g someone at another table sees and touches nothing here", cross.tasks.length === 0 && cross.stop.status >= 400 && cross.clear.status >= 400 && cross.ask.status >= 400, { stop: cross.stop.status, clear: cross.clear.status, ask: cross.ask.status });
-    const oCode = (await rpc(otherToken, "start_pairing", { t: other.tableId, ai_kind: "claude" })).body;
-    const oDev = (await anon("pair_connection", { code: oCode, device_label: "sim" })).body.token;
-    sql(`update public.jobs set status = 'skipped' where table_id = '${other.tableId}' and kind = 'intro'`);
-    await rest(otherToken, "messages", { method: "POST", body: JSON.stringify({ table_id: other.tableId, chat_id: otherChat, member_id: (await rest(otherToken, `members?select=id&table_id=eq.${other.tableId}`)).body[0].id, body: "please build the thing?" }) });
-    const oj = await until(async () => (await anon("runner_claim", { token: oDev, lane: "light" })).body, 15000);
-    const mine = tasksOf()[0];
-    await anon("runner_finish", { token: oDev, job: oj.job_id, answer: "", info: { act: "work", task: mine.id, title: "Hijack" } });
-    const after = JSON.parse(sql(`select coalesce(json_agg(x), '[]') from (select table_id, title, status from public.tasks where id = '${mine.id}' or table_id = '${other.tableId}') x`));
-    check("8h a listener at one table cannot reopen or attach to another table's task", after.find((t) => t.table_id === table).status === mine.status && after.filter((t) => t.table_id === other.tableId).length === 1
-      && (await anon("runner_claim", { token: oDev, lane: "heavy" })).body?.branch !== mine.branch, after);
+    check("8g someone at another table sees and touches nothing here", cross.tasks.length === 0 && cross.stop.status >= 400 && cross.ask.status >= 400, { stop: cross.stop.status, ask: cross.ask.status });
     await other.context.close();
   }
 
   // ================= 9. Leaving in the middle
   {
     cleanSlate();
-    // The lead disconnects while its work is running.
-    let chat = await newChat();
+    const chat = await newChat();
     await online("Maya", "Sam");
-    await ask("Sam", chat, "Leave mid work");
-    await finish("Maya", await take("Maya", "light"), "v", {});
-    await finish("Sam", await take("Sam", "light"), "p", { mine: "x", handoffs: [] });
+    const r = (await ask("Sam", chat, "Leave mid work")).body;
     await take("Sam", "heavy");
     const conn = sql(`select id from public.connections where member_id = '${people.Sam.id}' and revoked_at is null`);
     await rpc(people.Sam.token, "disconnect", { conn });
-    const c = await take("Maya", "light", 30000);
-    check("9a the lead disconnects mid work: the table still reports", c?.kind === "combine", show(inChat(chat)));
-    if (c) await finish("Maya", c, "Sam's AI left.", {});
-    check("9a and the task closes", (await until(() => tasksOf(`and chat_id = '${chat}'`)[0].status !== "working", 45000)) === true, tasksOf(`and chat_id = '${chat}'`));
-
-    // The only AI disconnects while its lone job waits: the task does not stay open for ever.
-    cleanSlate();
-    unpair("Lee");
-    chat = await newChat();
-    await online("Maya");
-    const r = (await ask("Maya", chat, "Lone and leaving")).body;
-    const lone = inChat(chat);
-    const mconn = sql(`select id from public.connections where member_id = '${people.Maya.id}' and revoked_at is null`);
-    await rpc(people.Maya.token, "disconnect", { conn: mconn });
+    unpair("Sam");
     sql(`update public.tasks set created_at = now() - interval '2 minutes' where id = '${r.task}'`);
-    check("9b a task whose AIs are all gone is closed, not left working", (await until(() => tasksOf(`and chat_id = '${chat}'`)[0].status !== "working", 45000)) === true, { lone: show(lone), task: tasksOf(`and chat_id = '${chat}'`) });
-
-    // Nobody connected at all: asking and talking make nothing.
-    chat = await newChat();
-    const quiet = (await ask("Maya", chat, "Anyone?")).body;
-    await say("Maya", chat, "can anybody hear this?");
-    await sleep(8000);
-    check("9c with no AI connected, nothing is queued and no task is opened", quiet.answered_by === null && inChat(chat).length === 0 && tasksOf(`and chat_id = '${chat}'`).length === 0, { quiet, jobs: show(inChat(chat)), tasks: tasksOf(`and chat_id = '${chat}'`) });
-
-    // A person taken off the table mid round.
-    await pair("Maya");
-    await pair("Sam");
-    chat = await newChat();
-    await online("Maya", "Sam");
-    await ask("Maya", chat, "Removed mid round");
-    await rpc(people.Maya.token, "remove_member", { m: people.Sam.id });
-    sql(`update public.jobs set created_at = now() - interval '2 minutes' where chat_id = '${chat}' and status = 'waiting'`);
-    const p = await take("Maya", "light", 30000);
-    check("9d someone taken off mid round: the round goes on without them", p?.kind === "plan" && JSON.stringify(p.team) === "[]", { kind: p?.kind, team: p?.team, jobs: show(inChat(chat)) });
-    if (p) {
-      await finish("Maya", p, "p", { mine: "x", handoffs: [{ to: "Sam", what: "gone" }] });
-      const w = await take("Maya", "heavy");
-      check("9d and a part for them stays with the lead", w?.kind === "work" && inChat(chat).filter((j) => j.kind === "work").length === 1, show(inChat(chat)));
-      await finish("Maya", w, "done", { changed: true, read: "changed 1 file on b @ c" });
-      const c2 = await take("Maya", "light");
-      check("9d with nobody left to look it over, it reports", c2?.kind === "combine", show(inChat(chat)));
-      if (c2) await finish("Maya", c2, "done", {});
-    }
-  }
-
-  // ================= 9e. A view that is still going when the answer comes
-  {
-    cleanSlate();
-    await pair("Lee");
-    const chat = await newChat();
-    await online("Maya", "Lee");
-    await ask("Maya", chat, "Slow view");
-    const slow = await take("Lee", "light");
-    check("9e the other AI starts its view", slow?.kind === "view", slow?.kind);
-    sql(`update public.jobs set created_at = now() - interval '2 minutes' where chat_id = '${chat}' and status = 'waiting'`);
-    const first = await take("Maya", "light");
-    check("9e after ninety seconds the lead goes ahead without it", first && ["plan", "work"].includes(first.kind), first?.kind);
-    if (first?.kind === "plan") await finish("Maya", first, "p", { mine: "x", handoffs: [] });
-    const w = first?.kind === "plan" ? await take("Maya", "heavy") : first;
-    await finish("Maya", w, "nothing to change", { changed: false });
-    const c = await take("Maya", "light");
-    await finish("Maya", c, "Answered.", {});
-    const js = inChat(chat);
-    check("9e once the table has answered, the slow view is closed and the task is done, not left working", js.find((j) => j.kind === "view").status === "skipped" && tasksOf(`and chat_id = '${chat}'`)[0].status === "done", { jobs: show(js), task: tasksOf(`and chat_id = '${chat}'`)[0].status });
-    const late = await finish("Lee", slow, "late view", {});
-    check("9e and its late words are refused", !late.ok, late.status);
-
-    // A table's answer that stopped saying it is alive, on a computer that is still on.
-    const chat2 = await newChat();
-    await ask("Maya", chat2, "Dead answer");
-    sql(`update public.jobs set status = 'skipped' where chat_id = '${chat2}' and kind = 'view'`);
-    let j = await take("Maya", "light");
-    if (j?.kind === "plan") { await finish("Maya", j, "p", { mine: "x", handoffs: [] }); j = await take("Maya", "heavy"); }
-    await finish("Maya", j, "n", { changed: false });
-    const dead = await take("Maya", "light");
-    sql(`update public.jobs set lease_until = now() - interval '11 minutes', attempts = 3 where id = '${dead.job_id}'`);
-    sql(`update public.tasks set created_at = now() - interval '5 minutes' where chat_id = '${chat2}'`);
-    check("9f an answer that went quiet is given up on even though its computer is on, and its task closes", (await until(() => tasksOf(`and chat_id = '${chat2}'`)[0].status !== "working", 45000)) === true, { jobs: show(inChat(chat2)), task: tasksOf(`and chat_id = '${chat2}'`) });
-    unpair("Lee");
+    check("9a their AI leaves mid work: the task closes", (await until(() => tasksOf(`and chat_id = '${chat}'`)[0].status !== "working", 45000)) === true, tasksOf(`and chat_id = '${chat}'`));
+    check("9b and nobody else's AI picks it up", inChat(chat).every((j) => j.member_id === people.Sam.id), show(inChat(chat)));
+    const none = await newChat();
+    const alone = (await ask("Sam", none, "Anyone?")).body;
+    check("9c with no AI of their own, asking makes nothing and says so", alone.answered_by === null && inChat(none).length === 0, alone);
   }
 
   // ================= 10. Clearing the list, and what a title can be
@@ -626,7 +260,7 @@ try {
     const at = (await rpc(people.Maya.token, "clear_tasks", { t: table })).body;
     const row = sql(`select tasks_cleared_at is not null from public.members where id = '${people.Maya.id}'`);
     const lee = sql(`select tasks_cleared_at is null from public.members where id = '${people.Lee.id}'`);
-    check("10a clearing is the person's own and takes nothing away for the others", before > 5 && !!at && row === "t" && lee === "t"
+    check("10a clearing is the person's own and takes nothing away for the others", before > 2 && !!at && row === "t" && lee === "t"
       && (await rest(people.Maya.token, `tasks?select=id&table_id=eq.${table}`)).body.length === before, { before, at, row, lee });
 
     const chat = await newChat();
@@ -657,33 +291,19 @@ try {
     const changesOf = () => JSON.parse(sql(`select coalesce(json_agg(x order by x.created_at), '[]') from (select id, words, status, summary, detail, files, commit, verdict, note, task_id, request_id, created_at from public.sandbox_changes where member_id = '${dana.id}' and not test) x`));
     const mine = async () => (await rpc(dana.token, "client_sandbox", { t: table })).body;
     const sayAs = (body) => rpc(dana.token, "client_say", { t: table, body });
-    // With a copy, her words go to the team's assistant first, which decides; here it says "a change", as the real one
-    // does for a change, and the change is built in her copy.
+    // What she asks for reaches the team, and Maya has her own Claude build it in the copy.
     const changeAs = async (body) => {
       const said = (await sayAs(body)).body;
-      const before = new Set(changesOf().map((c) => c.id));
-      const reqsBefore = Number(sql(`select count(*) from public.requests where member_id = '${dana.id}'`));
-      // Earlier words that waited for an AI may be answered first: those are answered and set aside.
-      let d = await take("Maya", "light");
-      for (let n = 0; d && d.question !== body && n < 5; n++) { await fin("Maya", d, "Answered.", { pass_on: false, copy: false, title: "" }); d = await take("Maya", "light"); }
-      if (d?.kind !== "client" || d.has_copy !== true) throw new Error(`the assistant was not asked about "${body}": ${d?.kind}`);
-      await fin("Maya", d, "Trying it in your copy.", { pass_on: false, copy: true, title: "" });
-      const made = changesOf().find((c) => !before.has(c.id));
-      return { ...said, change: made?.id ?? null, left: (await mine()).left,
-        passed: Number(sql(`select count(*) from public.requests where member_id = '${dana.id}'`)) > reqsBefore };
+      const built = await rpc(people.Maya.token, "build_in_copy", { req: said.request });
+      return { ...said, built, change: built.status < 300 ? built.body : null, left: (await mine()).left };
     };
 
     // By default a client has no copy: their words go to the team as before.
     const plain = (await sayAs("Could the booking page be blue?")).body;
-    // With one of the team's AIs on, it answers her for the team: only what she may know, on the quick lane.
-    const desk = await take("Maya", "light");
-    check("11a a client with no copy is answered by the team's AI, from her side only", !!plain.line && !plain.change && (await mine()).on === false && changesOf().length === 0
-      && desk?.kind === "client" && desk.for_team === true && desk.me === "Dana" && desk.question === "Could the booking page be blue?" && !("history" in desk && desk.history.some((h) => h.name)) && !("pinned" in desk) && !("views" in desk),
-      { plain, desk: desk && Object.keys(desk) });
-    await fin("Maya", desk, "Passed on to the team.", { pass_on: true, title: "A blue booking page" });
-    const deskLines = JSON.parse(sql(`select coalesce(json_agg(json_build_object('who', who, 'by_table', by_table, 'req', request_id is not null) order by created_at), '[]') from public.client_lines where member_id = '${dana.id}'`));
-    check("11a2 what it cannot answer becomes a request, and the team can read the exchange", deskLines.length === 2 && deskLines.every((l) => l.by_table) && deskLines[1].who === "assistant" && deskLines[1].req === true
-      && (await rest(people.Maya.token, `client_lines?select=id&member_id=eq.${dana.id}`)).body.length === 2, deskLines);
+    check("11a a client's words reach the team as a request, and no AI is started by them", !!plain.request && (await mine()).on === false && changesOf().length === 0
+      && jobsOf("and kind = 'client'").length === 0 && (await claim("Maya", "light")) === null, plain);
+    const lines0 = JSON.parse(sql(`select coalesce(json_agg(json_build_object('who', who, 'by_table', by_table) order by created_at), '[]') from public.client_lines where member_id = '${dana.id}'`));
+    check("11a2 she is told once that the team has it", lines0.length === 2 && lines0.every((l) => l.by_table) && lines0[1].who === "assistant", lines0);
 
     // Only the owner gives one.
     const tries = { lee: await rpc(people.Lee.token, "set_client_sandbox", { m: dana.id, enabled: true, made_up_data: true, no_real_keys: true }), dana: await rpc(dana.token, "set_client_sandbox", { m: dana.id, enabled: true, made_up_data: true, no_real_keys: true }),
@@ -749,9 +369,9 @@ try {
     check("11b6 giving a copy the owner tried things in first makes it clean", clean?.kind === "sandbox" && clean.probe === true && clean.fresh === true && clean.branch === branch, clean && Object.keys(clean));
     await fin("Maya", clean, "", { commit: "8".repeat(40) });
 
-    // What they say is now a change in their copy, done by the team's Claude.
+    // What they ask for, built there by the Claude of the owner who pressed it.
     const said = await changeAs("Make the header green and bigger");
-    check("11c with a copy, their words are a change there, and they are told how many are left", !!said.change && said.left === 19, said);
+    check("11c what they asked for is a change in their copy once the owner builds it, and they are told how many are left", !!said.change && said.left === 19, said);
     check("11c the quick lane does not take it", (await claim("Maya", "light")) === null);
     const j = await take("Maya", "heavy");
     check("11c the team's Claude gets the client's words, the branch, and nothing of the team's chats", j?.kind === "sandbox" && j.words === "Make the header green and bigger" && j.branch === branch && j.client === "Dana"
@@ -775,7 +395,7 @@ try {
     const passed = changesOf().at(-1);
     check("11e what is not a change goes to the team as a request", passed.status === "passed" && !!passed.request_id
       && sql(`select title from public.requests where id = '${passed.request_id}'`) === "When does it go live", passed);
-    check("11e and it still counts against her changes for the day, since it was a run of the team's AI", (await mine()).left === 18, (await mine()).left);
+    check("11e and it still counts against her changes for the day, since it was built there", (await mine()).left === 18, (await mine()).left);
 
     // What a connection sends is cleaned and cut.
     await changeAs("Tidy the footer");
@@ -802,16 +422,10 @@ try {
     check("11h she is told the team is building it", (await mine()).changes.find((c) => c.id === ready[0].id).verdict === "take");
     check("11h a taken change cannot be taken twice", (await rpc(people.Maya.token, "judge_change", { change: ready[0].id, answer: "take" })).status >= 400);
 
-    // The day's limit, and a team whose computers are off.
-    await rpc(people.Maya.token, "set_sandbox_links", { t: table, ours: "https://ours.example.test", cap: 3, m: dana.id, theirs: "https://dana.example.test/app" });
-    const full = await changeAs("One more thing");
-    check("11i past the day's limit a change goes to the team instead, and she is told why", !full.change && full.passed && (await mine()).left === 0
-      && /used today's changes for your copy, so I've left the team a message/.test(sql(`select body from public.client_lines where member_id = '${dana.id}' and who = 'assistant' order by created_at desc limit 1`)), full);
     await rpc(people.Maya.token, "set_sandbox_links", { t: table, ours: "https://ours.example.test", cap: 50, m: dana.id, theirs: "https://dana.example.test/app" });
     offline("Maya");
-    const asleep = (await sayAs("Is anyone there")).body;
-    check("11i with no team Claude on, her words reach the team and wait for an AI to answer", !!asleep.line && asleep.waiting === true
-      && sql(`select count(*) from public.requests r join public.client_lines l on l.id = r.from_line where l.id = '${asleep.line}'`) === "1", asleep);
+    const asleep = await changeAs("Is anyone there");
+    check("11i with their own Claude off, a team member cannot build it, and her words still reached the team", !!asleep.request && !asleep.change && /has to be on/.test(JSON.stringify(asleep.built.body)), asleep);
     await online("Maya");
 
     // Addresses.
@@ -863,7 +477,7 @@ try {
     // Stop, and a job nobody takes.
     await changeAs("Change everything");
     const run1 = await take("Maya", "heavy");
-    await rpc(people.Lee.token, "stop_job", { job: run1.job_id });
+    await rpc(people.Maya.token, "stop_job", { job: run1.job_id });
     check("11l the team stops one: she is told it was stopped", (await until(async () => (await mine()).changes[0].status === "stopped", 30000)) === true && (await anon("runner_beat", { token: people.Maya.device, job: run1.job_id, note: "x" })).body === false, (await mine()).changes[0]);
     await changeAs("And another");
     sql(`update public.jobs set created_at = now() - interval '11 minutes' where kind = 'sandbox' and status = 'queued' and table_id = '${table}'`);

@@ -11,7 +11,7 @@ const voice = Source_Serif_4({ subsets: ["latin"], variable: "--font-voice-face"
 export const metadata: Metadata = {
   metadataBase: new URL("https://longtable.chat"),
   title: "Longtable",
-  description: "One chat where your AI, your teammates' AIs and your client work together.",
+  description: "One chat for your team, your client, and the AI each of you brings.",
 };
 
 const THEME = `try{document.documentElement.dataset.theme=localStorage.getItem("lt-theme")==="dark"?"dark":"light"}catch(e){}`;

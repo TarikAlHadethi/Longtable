@@ -498,37 +498,6 @@ async function smallTable(db, roles) {
   return { t, ids, act, seat, done };
 }
 
-// A round's leftovers are closed once its answer is over, but only the stale ones (E1): a view whose AI is still at
-// it, with its lease running and its computer on, is never cut; the same view long past its lease is.
-async function slowView(db) {
-  const { t, ids, act, done } = await smallTable(db, ["owner", "developer"]);
-  const tokens = [];
-  for (const id of ids) {
-    const code = (await act(id, `select to_jsonb(public.start_pairing('${t}'::uuid, 'claude'))`)).ok;
-    const paired = await db.json(`select chaos.act(null::uuid, $chaosq$select public.pair_connection('${code}', 'chaos')$chaosq$)`);
-    tokens.push(paired.ok.token);
-  }
-  await db.q(`update public.jobs set status = 'skipped', error = 'not this check' where table_id = '${t}' and kind = 'intro'`);
-  const general = await db.one(`select id from public.chats where table_id = '${t}' and is_general`);
-  await act(ids[0], `select public.ask_table('${general}'::uuid, 'what does the login page do?', '[]'::jsonb)`);
-  const claim = await db.json(`select chaos.act(null::uuid, $chaosq$select public.runner_claim('${tokens[1]}', 'light')$chaosq$)`);
-  const view = claim.ok?.job_id;
-  let why = "";
-  if (!view || claim.ok.kind !== "view") why = `the check could not set itself up (${JSON.stringify(claim).slice(0, 120)})`;
-  else {
-    await db.q(`insert into public.jobs (table_id, chat_id, member_id, question_id, kind, status, round, task_id, error)
-      select table_id, chat_id, member_id, question_id, 'combine', 'skipped', round, task_id, 'given up on' from public.jobs where id = '${view}'`);
-    await db.q("select public.close_failed_tasks()");
-    const working = await db.one(`select status from public.jobs where id = '${view}'`);
-    await db.q(`update public.jobs set lease_until = now() - interval '11 minutes' where id = '${view}'`);
-    await db.q("select public.close_failed_tasks()");
-    const stale = await db.one(`select status from public.jobs where id = '${view}'`);
-    why = working !== "running" ? `a view still being worked on was cut (${working})` : stale !== "skipped" ? `a view long past its lease was left ${stale}` : "";
-  }
-  await done();
-  return why;
-}
-
 // Deleting a chat while a decision about a client's request is being made in it (D3): the deletion waits for the
 // decision, then sends the request back to the team. It must never be left "being decided" with nothing deciding it.
 async function deleteDuringDecision(db, db2) {
@@ -610,8 +579,6 @@ try {
   if (back) { found.set("Q4 coming back", back); console.log(`BROKEN Q4 a person taken off can come back: ${back}`); }
   const raced = await sayWhileRemoved(db, db2);
   if (raced) { found.set("P4 raced", raced); console.log(`BROKEN P4 ${raced}`); }
-  const slow = await slowView(db);
-  if (slow) { found.set("E1 slow view", slow); console.log(`BROKEN E1 ${slow}`); }
   const stuck = await deleteDuringDecision(db, db2);
   if (stuck) { found.set("D3 delete during decision", stuck); console.log(`BROKEN D3 ${stuck}`); }
   const locked = await deleteDuringDelivery(db, db2);

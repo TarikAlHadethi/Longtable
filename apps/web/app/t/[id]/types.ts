@@ -152,10 +152,10 @@ export const JOB_COLUMNS = "id, chat_id, member_id, kind, round, status, error, 
 export type SandboxChange = {
   id: string; member_id: string; words: string; status: "working" | "ready" | "nothing" | "passed" | "failed" | "stopped";
   summary: string | null; detail: string | null; files: string[]; commit: string | null; stale: boolean;
-  verdict: "take" | "differently" | "no" | null; note: string | null; task_id: string | null; created_at: string; finished_at: string | null; test?: boolean;
+  verdict: "take" | "differently" | "no" | null; note: string | null; task_id: string | null; created_at: string; finished_at: string | null; test?: boolean; from_request?: string | null;
   undone?: "undoing" | "undone" | "stuck" | null;
 };
-export const CHANGE_COLUMNS = "id, member_id, words, status, summary, detail, files, commit, stale, verdict, note, task_id, created_at, finished_at, test, undone";
+export const CHANGE_COLUMNS = "id, member_id, words, status, summary, detail, files, commit, stale, verdict, note, task_id, created_at, finished_at, test, undone, from_request";
 // One piece of work the AIs took on: its title, the branch it is on, and how it ended.
 // kept: whether finished work was put into the project's main branch ("Keep it", or by itself where the table says so).
 export type Task = { id: string; chat_id: string; member_id: string | null; title: string; branch: string; status: "working" | "done" | "stopped"; result: string | null; created_at: string; finished_at: string | null;

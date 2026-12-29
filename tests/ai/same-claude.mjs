@@ -8,7 +8,7 @@
 // Both connections run here, each in its own settings folder, on this computer's Claude Code sign-in, on Haiku.
 // The project is a scratch repository made for this run.
 //
-//   node tests/ai/work.mjs
+//   node tests/ai/same-claude.mjs
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";

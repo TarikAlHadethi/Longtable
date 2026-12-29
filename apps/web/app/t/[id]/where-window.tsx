@@ -82,7 +82,7 @@ export function WhereWindow({ tableId, mine, onClose, onOlderWay }: {
           <div className={s.done} data-testid="where-ready">
             <span className={s.doneLogo}><AiLogo kind="claude" size={44} /><i><Check size={13} stroke={3} /></i></span>
             <div className={s.title}>Your Claude is here</div>
-            <p className={s.lead}>It answers whenever your computer is on.</p>
+            <p className={s.lead}>It answers you whenever your computer is on, and nobody else.</p>
             <button className="btn" onClick={onClose}>Done</button>
           </div>
         ) : devices === null ? (

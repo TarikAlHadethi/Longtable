@@ -37,7 +37,7 @@ try {
   const chatId = sql(`select id from public.chats where table_id = '${tableId}' and is_general`);
 
   // A running job of Maya's, as the connection would have claimed it.
-  const job = sql(`insert into public.jobs (table_id, member_id, kind, chat_id, status, started_at) values ('${tableId}', '${mayaId}', 'look', '${chatId}', 'running', now()) returning id`).split(/\r?\n/)[0];
+  const job = sql(`insert into public.jobs (table_id, member_id, kind, chat_id, status, started_at, asked_by) values ('${tableId}', '${mayaId}', 'look', '${chatId}', 'running', now(), '${mayaId}') returning id`).split(/\r?\n/)[0];
 
   check("full Claude Code is on by default, working in its person's own folder", sql(`select bool_and(full_claude and in_folder) from public.connections where table_id = '${tableId}' and kind = 'claude'`) === "t");
   check("a new connection starts in Auto, so almost nothing needs its person", sql(`select bool_and(mode = 'auto') from public.connections where table_id = '${tableId}' and kind = 'claude'`) === "t");
@@ -275,7 +275,7 @@ try {
 
   // Turned off again: no new keys.
   await rpc(tok.maya, "set_full_claude", { conn: conn.maya, full_on: false });
-  const job2 = sql(`insert into public.jobs (table_id, member_id, kind, chat_id, status, started_at) values ('${tableId}', '${mayaId}', 'look', '${chatId}', 'running', now()) returning id`).split(/\r?\n/)[0];
+  const job2 = sql(`insert into public.jobs (table_id, member_id, kind, chat_id, status, started_at, asked_by) values ('${tableId}', '${mayaId}', 'look', '${chatId}', 'running', now(), '${mayaId}') returning id`).split(/\r?\n/)[0];
   const off = await anon("runner_job_key", { token: device.maya, job: job2 });
   check("turned off, it gets no key", off.status >= 400, off);
   sql(`update public.jobs set status = 'done' where id = '${job2}'`);

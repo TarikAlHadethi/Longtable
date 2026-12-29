@@ -47,7 +47,7 @@ try {
   sql(`insert into public.tasks (table_id, chat_id, title, branch, status) values ('${tableId}', '${general}', 'Priya CSV export', 'longtable/priya-csv-${run.slice(-4)}ab', 'working')`);
   sql(`insert into public.client_lines (table_id, member_id, who, body) values ('${tableId}', '${ids.Elena}', 'client', 'what is under way?')`);
   const line = sql(`select id from public.client_lines where table_id = '${tableId}' and member_id = '${ids.Elena}' order by created_at desc limit 1`);
-  const cj = sql(`insert into public.jobs (table_id, member_id, kind, line_id, status) values ('${tableId}', '${ids.Elena}', 'client', '${line}', 'skipped') returning id`).split(/\s/)[0];
+  const cj = sql(`insert into public.jobs (table_id, member_id, kind, line_id, status, asked_by) values ('${tableId}', '${ids.Elena}', 'client', '${line}', 'skipped', '${ids.Elena}') returning id`).split(/\s/)[0];
   const payload = () => JSON.parse(sql(`select public.client_job_payload(j) from public.jobs j where j.id = '${cj}'`));
   sql(`insert into public.tasks (table_id, chat_id, title, branch, status) values ('${tableId}', '${general}', 'Faster search', 'longtable/faster-search-${run.slice(-4)}cd', 'done')`);
   check("Elena's assistant is never told of work named after another client", !JSON.stringify(payload().work).includes("Priya CSV"), payload().work);

@@ -98,6 +98,9 @@ create or replace function chaos.broken() returns setof text language sql as $f$
   -- O5: one plan and one table's answer per round (a Stop marker is not an answer).
   union all select format('O5 round %s has %s plans', round, count(*)) from public.jobs where kind = 'plan' and round is not null group by round having count(*) > 1
   union all select format('O5 round %s has %s answers', round, count(*)) from public.jobs where kind = 'combine' and round is not null and not (status = 'skipped' and coalesce(error, '') like 'stopped by%') group by round having count(*) > 1
+  -- P53: an AI runs only for its own person, whatever made the run.
+  union all select format('P53 %s job %s is on %s''s AI for somebody else', j.kind, j.id, j.member_id) from public.jobs j
+    where j.kind <> 'keep' and j.status in ('queued', 'running', 'waiting') and public.job_person(j) is distinct from j.member_id
   -- O6, E6, E7: a job's fields agree with its status; attempts stay 0 to 3.
   union all select format('O6 running job %s (%s) has no %s', id, kind, case when lease_until is null then 'lease' when connection_id is null then 'connection' else 'start time' end) from public.jobs
     where status = 'running' and (lease_until is null or connection_id is null or started_at is null)

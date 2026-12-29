@@ -66,12 +66,12 @@ try {
   check("and never carried the list", !JSON.stringify(ear.heard).includes("ship-clinic") && !JSON.stringify(ear.heard).includes(SECRET_LINE));
   await ear.stop();
 
-  // Maya runs her own command at the table. Sam's AI gives its view: it gets the name she typed, never what it is for.
+  // Maya runs her own command at the table. Her own AI alone gets it; Sam's is handed nothing.
   const general = (await rest(tok.maya, `chats?select=id&table_id=eq.${tableId}&is_general=is.true`)).body[0].id;
   const claims = async (body) => {
     await rpc(tok.maya, "ask_table", { c: general, body });
     const got = { maya: null, sam: null };
-    for (let i = 0; i < 40 && (!got.maya || !got.sam); i++) {
+    for (let i = 0; i < 40 && !got.maya; i++) {
       for (const who of ["maya", "sam"]) {
         if (got[who]) continue;
         for (const lane of ["light", "heavy"]) {
@@ -81,17 +81,16 @@ try {
           if (got[who]) break;
         }
       }
-      if (!got.maya || !got.sam) await sleep(400);
+      if (!got.maya) await sleep(400);
     }
     return got;
   };
   const own = await claims("/ship-clinic the booking page");
   check("Maya's own AI is told it is hers and what it is for", own.maya?.command?.mine === true && own.maya.command.about === SECRET_LINE, own.maya?.command);
-  check("Sam's AI is told only the name she typed", own.sam?.command?.name === "ship-clinic" && own.sam.command.mine === false && !("about" in own.sam.command), own.sam?.command);
-  check("nothing in Sam's AI's job holds what her command is for", !!own.sam && !JSON.stringify(own.sam).includes(SECRET_LINE));
+  check("Sam's AI is handed nothing of her request", own.sam === null, own.sam);
   await sleep(1500);
   const built = await claims("/security-review the sign-in page");
-  check("a built-in command is described to any AI", built.sam?.command?.name === "security-review" && /security/i.test(built.sam.command.about || ""), built.sam?.command);
+  check("a built-in command is described to the asker's AI", built.maya?.command?.name === "security-review" && /security/i.test(built.maya.command.about || ""), built.maya?.command);
 
   // Sam types Maya's command: it is not his, so nothing of hers comes with it.
   await rpc(tok.sam, "ask_table", { c: general, body: "/ship-clinic now" });

@@ -87,10 +87,10 @@ export function ConnectModal({ tableId, tableName, audience = "team", connected,
         audience === "client"
           ? `It lets my ${name} answer me there on my own plan. It gets no code and changes no files.`
           : kind === "claude"
-            ? `It answers my team's questions on my own plan. My own requests there run as my Claude Code in this folder, with my settings, and ask me in Longtable before anything they do not already allow. My teammates' requests work in a separate copy and never change my files.`
-            : `It answers my team's questions on my own plan, from its own copy of the committed code. Only its answers leave this computer, and it never changes my files.`,
+            ? `It works only for me, on my own plan: my requests there run as my Claude Code in this folder, with my settings, and ask me in Longtable before anything they do not already allow. Nobody else's requests run on it.`
+            : `It works only for me, on my own plan, from its own copy of the committed code. Only its answers leave this computer, and it never changes my files.`,
         // A careful AI checks what it is asked to run: say plainly what the package is and where to check it.
-        `It is Longtable's open-source connection: the npm package longtable${version ? ` (version ${version})` : ""}, published with provenance from github.com/TarikAlHadethi/Longtable (packages/connect), which you can read first. I chose to connect it.`,
+        `It is Longtable's connection: the npm package longtable${version ? ` (version ${version})` : ""} (MIT licence), whose code you can read in the package first. I chose to connect it.`,
         "If you would rather not run it yourself, show me the command so I can run it.",
       ].join("\n")
     : "";

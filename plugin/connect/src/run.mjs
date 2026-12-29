@@ -181,6 +181,14 @@ async function workClientLook(rpc, seat, engines, job) {
   } finally { closeTree(tree); }
 }
 
+// Whether a job is somebody else's request: another person's message, or a client's words for the team's assistant.
+// The server never hands one out; this is the same rule held on the person's own computer, so their plan never works
+// for anyone else whatever a server says. Keeping finished work asks no AI anything.
+export function forSomeoneElse(job) {
+  if (job.kind === "keep") return false;
+  return !!job.for_team || (!!job.asker && job.asker !== job.me) || ["view", "review", "plan", "combine"].includes(job.kind);
+}
+
 // A team member's ChatGPT: no tools, so the connection packs the related code into the question. The schema and the
 // result are the same as Claude's, and so is everything the table does with them.
 async function workPacked(rpc, seat, engines, job, copy) {
@@ -534,6 +542,11 @@ async function workKeep(rpc, seat, job) {
 async function work(rpc, seat, engines, raw) {
   let job = cleanNames(raw);
   log(`${job.kind} job ${job.job_id} for ${job.me}`);
+  if (forSomeoneElse(job)) {
+    trip(`a ${job.kind} job for someone else was refused`);
+    await failed(rpc, seat, job, new Error(`${job.me}'s AI works only for ${job.me}`));
+    return;
+  }
   // The table's repository, when the owner set one this computer knows, is where the team's code is read from and
   // where branches land, for this job and every kind of work below.
   const source = seat.source ? sourceFor(seat, job.repo, job.use_repo) : seat.source;

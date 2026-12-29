@@ -30,7 +30,7 @@ const listen = sql(`select status from public.jobs where table_id='${o.tableId}'
 const owner = sql(`select id from public.members where table_id='${o.tableId}' and role='owner'`);
 const general0 = sql(`select id from public.chats where table_id='${o.tableId}' and is_general`);
 sql(`update public.jobs set status='done' where table_id='${o.tableId}' and kind='listen'`);
-sql(`insert into public.jobs (table_id, chat_id, member_id, kind, status) values ('${o.tableId}', '${general0}', '${owner}', 'look', 'queued')`);
+sql(`insert into public.jobs (table_id, chat_id, member_id, kind, status, asked_by) values ('${o.tableId}', '${general0}', '${owner}', 'look', 'queued', '${owner}')`);
 await sleep(5000);
 const t2 = await o.page.locator("[data-testid=thinking]").count();
 sql(`update public.jobs set status='done' where table_id='${o.tableId}' and status <> 'done'`);

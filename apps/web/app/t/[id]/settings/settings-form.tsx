@@ -10,7 +10,7 @@ import styles from "./settings.module.css";
 import { ClientSettings, PeopleSettings, type Person } from "./people-settings";
 import { Switch } from "../seat-windows";
 
-type Extra = { undo_seconds: number; client_chat: string | null; final_seat: string | null; when_final_offline: string; keep_work?: "auto" | "ask" | null };
+type Extra = { undo_seconds: number; client_chat: string | null; keep_work?: "auto" | "ask" | null };
 type Github = { connected: boolean; repo: string; last_event_at: string | null } | null;
 
 
@@ -21,7 +21,7 @@ type Db = ReturnType<typeof browserClient>;
 // moment it is shown.
 export async function loadSettings(supabase: Db, tableId: string): Promise<SettingsData> {
   const [row, hub, who, box, code] = await Promise.all([
-    supabase.from("tables").select("undo_seconds, client_chat, final_seat, when_final_offline, keep_work").eq("id", tableId).maybeSingle(),
+    supabase.from("tables").select("undo_seconds, client_chat, keep_work").eq("id", tableId).maybeSingle(),
     supabase.rpc("github_status", { t: tableId }),
     supabase.from("client_settings").select("member_id, answered_by").eq("table_id", tableId),
     supabase.from("table_sandbox").select("preview_url, cap, paths, scope, blocked, builder").eq("table_id", tableId).maybeSingle(),
@@ -37,7 +37,7 @@ export async function loadSettings(supabase: Db, tableId: string): Promise<Setti
     repo: code.error ? undefined : ((code.data as { repo_url: string } | null)?.repo_url ?? null) };
 }
 
-// Settings in plain words: the table, who writes the final answer, GitHub, your data, and the people at the table.
+// Settings in plain words: the table, GitHub, your data, and the people at the table.
 // It opens inside the room at once and fills in the table's own settings a moment later.
 export function SettingsForm({ table, me, people, chats, data, onData, onRenamed, onRemoved, onChanged, mainOwner = null, myRole = "owner", focus = null, part = "general", joins = [], onJoinAnswered }: {
   table: { id: string; name: string };
@@ -63,8 +63,6 @@ export function SettingsForm({ table, me, people, chats, data, onData, onRenamed
   const [name, setName] = useState(table.name);
   const [undo, setUndo] = useState(data?.extra ? String(data.extra.undo_seconds) : "");
   const [requests, setRequests] = useState(data?.extra?.client_chat ?? "");
-  const [seat, setSeat] = useState(data?.extra?.final_seat ?? "");
-  const [offline, setOffline] = useState(data?.extra?.when_final_offline ?? "wait");
   const [saved, setSaved] = useState("");
   const [error, setError] = useState("");
   const team = people.filter((p) => p.role !== "client");
@@ -101,7 +99,7 @@ export function SettingsForm({ table, me, people, chats, data, onData, onRenamed
     let cancelled = false;
     loadSettings(supabase, table.id).then((d) => {
       if (cancelled || !d.extra) return;
-      setUndo(String(d.extra.undo_seconds)); setRequests(d.extra.client_chat ?? ""); setSeat(d.extra.final_seat ?? ""); setOffline(d.extra.when_final_offline);
+      setUndo(String(d.extra.undo_seconds)); setRequests(d.extra.client_chat ?? "");
       kept.current = d.extra;
       setLoaded(true);
       setGithubState(d.github);
@@ -195,16 +193,6 @@ export function SettingsForm({ table, me, people, chats, data, onData, onRenamed
     keep({ keep_work: on ? "auto" : "ask" });
   }
 
-  async function saveAnswers(e: React.FormEvent) {
-    e.preventDefault();
-    setError("");
-    setSaved("");
-    const { error } = await supabase.rpc("set_final_seat", { t: table.id, seat: seat || null, offline });
-    if (error) return setError(error.message);
-    setSaved("answers");
-    keep({ final_seat: seat || null, when_final_offline: offline });
-  }
-
   return (
     <div className={`${styles.cols} ${loaded ? "" : styles.loadingForm}`} data-testid="settings-panel">
         {error && <div className={`error ${styles.wide}`} role="alert">{error}</div>}
@@ -227,7 +215,7 @@ export function SettingsForm({ table, me, people, chats, data, onData, onRenamed
         <form className={styles.card} onSubmit={saveRepo} aria-label="Where the code is">
           <div className={styles.cardTitle}>Where the code is</div>
           <div className="note">The repository your team shares. Each AI reads the code from it and puts its branches there, once its person says yes in their AI&apos;s window. Your own requests still work in your own folder.</div>
-          {data?.repo === null && <div className="note" data-testid="no-repo">Until it is set, each AI only sees the code on its own person&apos;s computer, so your AIs cannot look over each other&apos;s work.</div>}
+          {data?.repo === null && <div className="note" data-testid="no-repo">Until it is set, each AI only sees the code on its own person&apos;s computer, so a teammate&apos;s AI cannot see work yours has not pushed.</div>}
           <label className="label" htmlFor="s-repo">Repository address</label>
           <input id="s-repo" className="field" placeholder="https://github.com/your-team/your-project" maxLength={250} value={repo}
             onChange={(e) => { typedRepo.current = true; setRepo(e.target.value); }} data-testid="table-repo" />
@@ -237,21 +225,6 @@ export function SettingsForm({ table, me, people, chats, data, onData, onRenamed
           </div>
           <Switch on={keepsWork} onChange={(v) => { if (loaded) void setKeepWork(v); }} testid="keep-work" title="Keep finished work by itself"
             about="When an AI finishes, its work goes into the main branch. Off: press Keep it under the work." />
-        </form>
-
-        <form className={styles.card} onSubmit={saveAnswers} aria-label="Final answers">
-          <div className={styles.cardTitle}>Final answers</div>
-          <label className="label" htmlFor="s-seat">Whose AI writes the final answer</label>
-          <Select id="s-seat" value={seat} onChange={setSeat}
-            options={[{ value: "", label: "The owner's (default)" }, ...team.map((p) => ({ value: p.id, label: `${p.display_name}'s` }))]} />
-          <div className={styles.radios} role="radiogroup" aria-label="When their computer is off">
-            <label><input type="radio" name="offline" checked={offline === "wait"} onChange={() => setOffline("wait")} /> Wait for it</label>
-            <label><input type="radio" name="offline" checked={offline === "next"} onChange={() => setOffline("next")} /> Let another connected AI write it</label>
-          </div>
-          <div className={styles.actions}>
-            <button className="btn" disabled={!loaded}>Save</button>
-            {saved === "answers" && <span className={styles.saved} role="status">Saved</span>}
-          </div>
         </form>
 
         </>}

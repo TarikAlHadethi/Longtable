@@ -7,7 +7,7 @@ export const metadata = { title: "Terms · Longtable" };
 export default function Terms() {
   const p = { margin: 0 } as const;
   return (
-    <DocPage title="Terms of use" updated="18 October 2026" note="This page is written in plain words and will be reviewed by a lawyer before paid plans launch.">
+    <DocPage title="Terms of use" updated="29 December 2026" note="This page is written in plain words and will be reviewed by a lawyer before paid plans launch.">
       <p style={p}>By starting a table, joining one, or connecting an AI to one, you agree to these terms. If you do not agree, do not use Longtable.</p>
 
       <Section title="What Longtable is">
@@ -20,8 +20,8 @@ export default function Terms() {
       <Section title="Who runs it">
         <p style={p}>
           The hosted service at longtable.chat is run by Clarus LLC, a company licensed in the Sharjah Media City (Shams) free
-          zone, United Arab Emirates. In these terms, &quot;we&quot; means Clarus LLC. Longtable&apos;s source code is open source
-          under the MIT licence, held by Tarik Al Hadethi; these terms cover the hosted service, not the code.
+          zone, United Arab Emirates. In these terms, &quot;we&quot; means Clarus LLC. The Longtable code we have
+          published is under the MIT licence, held by Tarik Al Hadethi; these terms cover the hosted service, not the code.
         </p>
       </Section>
 
@@ -32,7 +32,7 @@ export default function Terms() {
         </p>
         <p style={p}>
           Early access ends on a date announced on longtable.chat at least 30 days ahead. Tables started after it may be on a
-          paid plan; tables started before it stay free. The open-source code is free to run yourself, always.
+          paid plan; tables started before it stay free. Code we have published stays free to run yourself under its licence.
         </p>
       </Section>
 
@@ -54,14 +54,15 @@ export default function Terms() {
       <Section title="Your own AI">
         <p style={p}>
           When you connect Claude Code or Codex, it runs on your own account with Anthropic or OpenAI, and their terms apply to that use.
+          It works only for you: Longtable does not let anyone else at a table use it, and you may not use Longtable to share, sell or lend your AI plan.
           You are responsible for staying within your plan and their rules. Longtable is not made by, or affiliated with, Anthropic or OpenAI.
         </p>
       </Section>
 
       <Section title="AI answers and changes">
         <p style={p}>
-          AI answers can be wrong, and changes the AIs make can break things. They go to a branch of your repository for people to look over,
-          never straight to your main branch. Check anything that matters before you rely on it, merge it, or tell a client.
+          AI answers can be wrong, and changes the AIs make can break things. Your AI changes files in your own folder, or on a
+          branch of its own when you choose that, and finished branches can be set to join your main branch by themselves. Check anything that matters before you rely on it, merge it, or tell a client.
         </p>
       </Section>
 

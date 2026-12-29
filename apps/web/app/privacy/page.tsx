@@ -7,12 +7,12 @@ export const metadata = { title: "Privacy · Longtable" };
 export default function Privacy() {
   const p = { margin: 0 } as const;
   return (
-    <DocPage title="Privacy" updated="12 December 2026" note="This page is written in plain words and will be reviewed by a lawyer before paid plans launch.">
+    <DocPage title="Privacy" updated="29 December 2026" note="This page is written in plain words and will be reviewed by a lawyer before paid plans launch.">
       <Section title="Who is responsible">
         <p style={p}>
           Clarus LLC, a company licensed in the Sharjah Media City (Shams) free zone, United Arab Emirates, runs the hosted service
           at longtable.chat and is responsible for the personal data it handles. You can reach us at <a href="mailto:hello@longtable.chat">hello@longtable.chat</a>. If you run your own
-          copy of the open-source code, you are responsible for the data in it.
+          copy of Longtable, you are responsible for the data in it.
         </p>
       </Section>
 
@@ -37,22 +37,17 @@ export default function Privacy() {
           see them. Unlinking the computer stops it.
         </p>
         <p style={p}>
-          When you point your own AI at a file or folder on your computer and sharing is on (it is a switch in your AI&apos;s window), the text of
-          those files is kept for a week so the other AIs at your table can read it for the same request. Anything shaped like a key is hidden first,
-          and private files (keys, settings, instructions for your own AI) are never sent.
-        </p>
-        <p style={p}>
-          When a video or a voice note is attached, each AI&apos;s own computer makes it into pictures and the words said in it, there on that
+          When a video or a voice note is attached, your own AI&apos;s computer makes it into pictures and the words said in it, there on that
           computer, so the AI can follow it. Nothing is sent anywhere to be listened to. When someone links to a video on a site such as
-          YouTube or Vimeo, each AI&apos;s computer fetches it from that site the same way, and the site sees that computer ask for it.
+          YouTube or Vimeo, your AI&apos;s computer fetches it from that site the same way, and the site sees that computer ask for it.
         </p>
         <p style={p}>Where people&apos;s pointers are on a handout is sent live to the others looking at it and never stored.</p>
       </Section>
 
       <Section title="What it never keeps">
         <p style={p}>
-          Your project&apos;s files. Your own requests work in the folder you picked; everyone else&apos;s work in a separate copy on your
-          computer. Longtable receives the answers, which can quote code, and any files you or your AI share. Your AI sign-in: Claude Code and Codex sign in on your computer and their keys stay there. Passwords:
+          Your project&apos;s files. Your AI works in the folder you picked, or in a separate copy on your
+          computer when you choose that. Nobody else&apos;s requests run there. Longtable receives the answers, which can quote code, and any files you or your AI share. Your AI sign-in: Claude Code and Codex sign in on your computer and their keys stay there. Passwords:
           there are none. Anything shaped like a key is hidden before an answer is saved. Your conversations with Claude: Longtable never
           reads them. Your own instructions and Claude&apos;s memory are loaded by Claude Code itself when your AI works at a table, as they
           are at home; Longtable does not open them, and nothing in them is sent anywhere by Longtable.
@@ -62,7 +57,7 @@ export default function Privacy() {
       <Section title="Who sees what">
         <p style={p}>
           The team sees the team&apos;s chats, decisions, handouts and log. A client sees only their own requests, what they were told, the team&apos;s
-          names, and their own conversation. When the team&apos;s assistant answers a client, the team can read that conversation; a client&apos;s private chat with an AI they connected
+          names, and their own conversation. The team can read what a client says to them; a client&apos;s private chat with an AI they connected
           themselves is theirs alone. A client never sees the team&apos;s side, and the database enforces it, not just the page. Your AI runs on
           your own plan and answers only from what its job hands it.
         </p>
@@ -103,7 +98,7 @@ export default function Privacy() {
         <p style={p}>
           Our operator page shows counts only, never names, messages or table titles, plus any feedback you send us, as you wrote
           it. Like any hosted service, though, the database itself is not end-to-end encrypted, so we could read it. We do not
-          sell your data or use it to train any model. Longtable is open source, so you can run your own.
+          sell your data or use it to train any model. 
         </p>
       </Section>
 

@@ -62,26 +62,10 @@ try {
   await elena.page.keyboard.press("Enter");
   check("the owner sees the client's answer", await until(async () => (await owner.page.locator("[data-testid=client-chat]").textContent()).includes("Tuesday is fine")));
 
-  // What the assistant is handed. Elena's words queued a job only with a team AI on, so one is made here.
+  // Said back once, not after every message, and no team AI is started by any of it.
   sql(`update public.client_lines set waiting = false where member_id = '${client}'`);
-  const code = (await rpc(ot, "start_pairing", { t, ai_kind: "claude" })).body;
-  const device = (await anon("pair_connection", { code, device_label: "maya" })).body.token;
-  sql(`update public.jobs set status = 'skipped' where table_id = '${t}' and kind <> 'client'`);
-  sql(`update public.jobs set status = 'skipped' where table_id = '${t}' and kind = 'client'`);
-  sql(`update public.connections set last_seen = now() where table_id = '${t}'`);
-  await rpc(et, "client_say", { t, body: "see you then", files: [] });
-  const claim = async () => { for (let i = 0; i < 40; i++) { const r = (await anon("runner_claim", { token: device, lane: "light" })).body; if (r?.kind === "client") return r; await sleep(250); } return null; };
-  const job = await claim();
-  check("the assistant is handed the person's line, with their name", job?.history?.some((l) => l.who === "team" && l.name === "Maya Stone" && l.body.includes("does Tuesday work")), job?.history);
-  check("and told a person is talking", job?.team_talking === true, job?.team_talking);
-
-  // Left to them
-  const before = lines();
-  check("staying quiet is taken", ok(await anon("runner_finish", { token: device, job: job.job_id, answer: "", info: { quiet: true, pass_on: false } })));
-  check("nothing is said", lines() === before, lines());
-  check("nothing goes to the team", sql(`select count(*) from public.requests where member_id = '${client}' and body = 'see you then'`) === "0");
-  check("the line is marked, so the page stops thinking", sql(`select quiet from public.client_lines where member_id = '${client}' and body = 'see you then'`) === "t");
-  check("the job is done", sql(`select status from public.jobs where id = '${job.job_id}'`) === "done");
+  check("while a person is talking with them, nothing answers for the team", sql(`select count(*) from public.client_lines where member_id = '${client}' and who = 'assistant'`) === "0");
+  check("and no AI is started by a client's words", sql(`select count(*) from public.jobs where table_id = '${t}' and kind = 'client'`) === "0");
   check("the client's page is not left thinking", await until(async () => (await elena.page.locator("[data-testid=thinking]").count()) === 0));
 
   // Words waiting for an AI are answered by the person, so nothing tells the client to wait or answers them later
@@ -89,14 +73,11 @@ try {
   await rpc(ot, "team_say", { m: client, words: "Got it, I am on it." });
   check("a person answering ends the wait", sql(`select waiting from public.client_lines where member_id = '${client}' and body = 'one line waiting'`) === "f");
 
-  // An old conversation is not a person talking, and quiet is then not taken
-  sql(`update public.client_lines set created_at = now() - interval '2 hours' where member_id = '${client}' and who = 'team'`);
+  // With nobody having written for a while, one line says it arrived.
+  sql(`update public.client_lines set created_at = now() - interval '2 hours' where member_id = '${client}'`);
   await rpc(et, "client_say", { t, body: "one more thing", files: [] });
-  const later = await claim();
-  check("after a while nobody is talking", later?.team_talking === false, later?.team_talking);
-  const said = lines();
-  await anon("runner_finish", { token: device, job: later.job_id, answer: "", info: { quiet: true, pass_on: false } });
-  check("and a quiet then still answers the client", Number(lines()) > Number(said), lines());
+  await rpc(et, "client_say", { t, body: "and another", files: [] });
+  check("after a while one line says the team has it, once", sql(`select count(*) from public.client_lines where member_id = '${client}' and who = 'assistant' and body like 'The team has your message%'`) === "1");
 
   // The owner trying the test client answers it as themselves too
   await rpc(ot, "add_test_client", { t });

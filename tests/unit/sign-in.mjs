@@ -23,8 +23,20 @@ check("a Claude sign-in an older version kept is deleted", !existsSync(old));
 check("the computer's own Longtable key is not", existsSync(device));
 check("the log says so, once, with nothing of it", /deleted the Claude sign-in/.test(readFileSync(join(home, "runner.log"), "utf8")) && !/left by an older/.test(readFileSync(join(home, "runner.log"), "utf8")));
 
-process.env.CLAUDE_CODE_OAUTH_TOKEN = "from-somewhere";
-check("a sign-in in the environment never reaches a run", !("CLAUDE_CODE_OAUTH_TOKEN" in childEnv()) && !("CLAUDE_CODE_OAUTH_TOKEN" in fullEnv()));
+// A person who signs their Claude Code in with their own key or cloud provider keeps doing so; a running Claude Code
+// session's own sign-in is that session's, and never reaches a run.
+delete process.env.CLAUDECODE;
+process.env.ANTHROPIC_API_KEY = "their-own";
+check("a person's own way of signing in reaches their Claude Code", childEnv().ANTHROPIC_API_KEY === "their-own" && fullEnv().ANTHROPIC_API_KEY === "their-own");
+process.env.CLAUDECODE = "1";
+check("a running session's sign-in never does", !("ANTHROPIC_API_KEY" in childEnv()) && !("ANTHROPIC_API_KEY" in fullEnv()));
+delete process.env.CLAUDECODE;
+delete process.env.ANTHROPIC_API_KEY;
+
+const { forSomeoneElse } = await import("../../packages/connect/src/run.mjs");
+check("a request of the person's own is taken", ["answer", "work", "look", "listen", "client", "sandbox"].every((kind) => !forSomeoneElse({ kind, me: "Sam", asker: "Sam" })));
+check("anyone else's is refused, whatever the kind", ["answer", "work", "look", "listen", "client"].every((kind) => forSomeoneElse({ kind, me: "Sam", asker: "Maya" })) && forSomeoneElse({ kind: "client", me: "Sam", for_team: true }) && ["view", "review", "plan", "combine"].every((kind) => forSomeoneElse({ kind, me: "Sam", asker: "Sam" })));
+check("keeping finished work asks no AI, so it is not refused", !forSomeoneElse({ kind: "keep", me: "Sam", asker: "Maya" }));
 
 const src = fileURLToPath(new URL("../../packages/connect/", import.meta.url));
 const code = ["bin", "src"].flatMap((d) => readdirSync(join(src, d)).filter((f) => /\.(mjs|cjs)$/.test(f)).map((f) => [f, readFileSync(join(src, d, f), "utf8")]));

@@ -42,8 +42,10 @@ try {
   const general = (await rest(tok.maya, `chats?select=id&table_id=eq.${tableId}&is_general=is.true`)).body[0].id;
 
   // ---- D12: a listen's lease, and no second try
-  sql(`insert into public.jobs (table_id, chat_id, member_id, kind, question_id)
-       select '${tableId}', '${general}', '${ids["Maya Stone"]}', 'listen', (select id from public.messages where chat_id = '${general}' order by created_at desc limit 1)`);
+  const words = sql(`insert into public.messages (table_id, chat_id, member_id, body) values ('${tableId}', '${general}', '${ids["Maya Stone"]}', 'a note') returning id`).split("\n")[0];
+  sql(`delete from public.listens where chat_id = '${general}'`);
+  sql(`insert into public.jobs (table_id, chat_id, member_id, kind, question_id) select '${tableId}', '${general}', '${ids["Maya Stone"]}', 'listen', '${words}'
+        where not exists (select 1 from public.jobs where question_id = '${words}' and kind = 'listen')`);
   let listenJob = null;
   for (let i = 0; i < 20 && !listenJob; i++) { const j = (await anon("runner_claim", { token: device.maya, lane: "light" })).body; if (j?.kind === "listen") listenJob = j; else await sleep(300); }
   const lease = listenJob ? Number(sql(`select extract(epoch from lease_until - now())::int from public.jobs where id = '${listenJob.job_id}'`)) : -1;
@@ -52,33 +54,17 @@ try {
   const after = listenJob ? sql(`select status from public.jobs where id = '${listenJob.job_id}'`) : "";
   check("a failed listen is not tried again", after === "failed", after);
 
-  // ---- D14: a first name two people share is nobody in particular
-  await rpc(tok.maya, "ask_table", { c: general, body: "Split the booking page between us" });
-  let plan = null;
-  for (let i = 0; i < 60 && !plan; i++) {
-    const j = (await anon("runner_claim", { token: device.maya, lane: "light" })).body;
-    if (j?.kind === "plan") plan = j;
-    else if (j?.job_id) await anon("runner_finish", { token: device.maya, job: j.job_id, answer: "fine", info: {} });
-    else { for (const d of [device.a, device.b]) { const v = (await anon("runner_claim", { token: d, lane: "light" })).body; if (v?.job_id) await anon("runner_finish", { token: d, job: v.job_id, answer: "a view", info: {} }); } await sleep(500); }
-  }
-  check("Maya's ask starts with a plan", !!plan, plan);
-  if (plan) {
-    await anon("runner_finish", { token: device.maya, job: plan.job_id, answer: "the plan", info: { mine: "the header", handoffs: [{ to: "Sam", what: "the form" }, { to: "Sam Berg", what: "the footer" }] } });
-    const parts = JSON.parse(sql(`select coalesce(outcome -> 'parts', '[]') from public.jobs where id = '${plan.job_id}'`) || "[]");
-    const to = (who) => parts.filter((p) => p.member === ids[who]).map((p) => p.brief).join(" | ");
-    check("a part for \"Sam\", which two people are called, goes to neither of them and stays with the lead", !to("Sam Ali").includes("the form") && !to("Sam Berg").includes("the form") && to("Maya Stone").includes("the form"), parts);
-    check("a part for a full name goes to that one person", to("Sam Berg").includes("the footer") && !to("Sam Ali").includes("the footer"), parts);
-  }
-
-  // ---- D13: a client hears live that the team's assistant is answering
+  // ---- D13: a client hears live that their own assistant is answering
   const ear = await listen(tok.elena, `client:${tableId}:${ids.Elena}`);
   check("the client can listen on their own channel", ear.status === "SUBSCRIBED", ear.status);
+  const hers = (await rpc(tok.elena, "start_pairing", { t: tableId, ai_kind: "claude" })).body;
+  device.elena = (await anon("pair_connection", { code: hers, device_label: "elena" })).body.token;
+  await hello();
   await rpc(tok.elena, "client_say", { t: tableId, body: "Where are we on the booking page?", files: [] });
   await sleep(2500);
   const heardJob = ear.heard.find((m) => m?.table === "jobs" && m?.record?.kind === "client");
   check("the client's page hears live that their question is being answered", !!heardJob && heardJob.record.member_id === ids.Elena, ear.heard.map((m) => m?.table));
   check("and hears nothing of the team's own work on that channel", !ear.heard.some((m) => m?.table === "jobs" && m?.record?.kind !== "client"));
-  check("what it hears is only which job, its kind and its state", !!heardJob && Object.keys(heardJob.record).every((k) => ["id", "kind", "status", "member_id", "created_at", "stage"].includes(k)), heardJob?.record);
   await ear.stop();
 } catch (e) {
   results.error = String(e?.stack || e).slice(0, 900);

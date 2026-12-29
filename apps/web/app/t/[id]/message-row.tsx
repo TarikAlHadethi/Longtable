@@ -19,7 +19,7 @@ export const NONE: never[] = [];
 // The first names a message can ping with @: the team's people, never a client.
 const pingNames = (members: Map<string, Member>) => [...[...members.values()].filter((p) => p.role !== "client" && !p.test).map((p) => firstName(p.display_name)), "Claude", "ChatGPT"];
 
-export const MessageRow = memo(function MessageRow({ m, who, mine, follows, held, supabase, members, views, pages, onOpenPage, repo, again, onRun, onOpenFile, fresh = false, task, onKeep, onApprove, changeable = false, onEdit, onTakeBack, onRewind }: {
+export const MessageRow = memo(function MessageRow({ m, who, mine, follows, held, supabase, members, views, pages, onOpenPage, repo, again, onRun, onOpenFile, fresh = false, task, onKeep, onApprove, changeable = false, onEdit, onTakeBack, onRewind, onBuild }: {
   m: Message; who: Member | undefined; mine: boolean; follows: boolean; held: boolean; supabase: ReturnType<typeof browserClient>;
   members: Map<string, Member>; views: Message[]; pages: Page[]; onOpenPage: (id: string) => void; repo: string | null; again: boolean; onRun?: (line: string) => void; onOpenFile?: OpenFile;
   // Arrived while the chat is open (only these move in; what was there when it opened is simply there).
@@ -28,6 +28,8 @@ export const MessageRow = memo(function MessageRow({ m, who, mine, follows, held
   // One's own message that no AI has started on yet can have its words changed, or be taken back.
   changeable?: boolean; onEdit?: (m: Message, words: string) => Promise<boolean>; onTakeBack?: (m: Message) => void;
   onRewind?: (m: Message) => void;
+  // A client's request that can be built in their own copy, by the Claude of whoever presses it.
+  onBuild?: (request: string) => void;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
   const arrive = fresh ? styles.fresh : "";
@@ -51,6 +53,7 @@ export const MessageRow = memo(function MessageRow({ m, who, mine, follows, held
           {!onlyFileNames(m.body, m.meta?.files) && <div className={styles.bubble} data-bubble="stone">{m.body}</div>}
         </div>
         {m.meta?.files?.length ? <div className={styles.clientFiles}><Files supabase={supabase} files={m.meta.files} /></div> : null}
+        {onBuild && m.meta?.request && <button type="button" className={`btn btn-quiet ${styles.buildIt}`} onClick={() => onBuild(m.meta!.request!)} data-testid="build-in-copy">Build it in their copy</button>}
         <span className={styles.sayWhen}><Time iso={m.created_at} /></span>
       </div>
     );

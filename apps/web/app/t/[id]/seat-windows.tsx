@@ -70,7 +70,6 @@ export function AiWindow({ tableId, me, person, conn, commands, on, busy, onSpee
   const plan = prettyPlan(conn?.limits?.plan);
   const model = conn ? prettyModel(conn.model_choice) ?? (conn.kind === "claude" ? "Opus 5.5" : prettyModel(conn.limits?.model) ?? "Its own default") : "";
   const open = live?.open_paths !== false;
-  const share = live?.share_paths !== false;
   return (
     <div className={`${room.modalBack} ${shut ? room.closing : ""}`} onClick={close}>
       <div className={`${room.modal} ${s.window}`} onClick={(e) => e.stopPropagation()} role="dialog" aria-label={mine ? `Your ${ai}` : `${person.display_name}'s ${ai}`} data-testid="ai-window">
@@ -125,7 +124,7 @@ export function AiWindow({ tableId, me, person, conn, commands, on, busy, onSpee
             it): whoever may change settings can never send their AI's work somewhere on their own. */}
         {mine && live && conn?.kind === "claude" && tableRepo && live.use_repo !== tableRepo && repoKey(conn.limits?.reads?.repo) !== repoKey(tableRepo) && (
           <div className={s.ask} data-testid="use-repo">
-            <p>The team&apos;s code is at <b>{repoKey(tableRepo)}</b>. Use it for your {ai}? Teammates&apos; requests will read it and put their branches there, and in your folder it may push only there.</p>
+            <p>The team&apos;s code is at <b>{repoKey(tableRepo)}</b>. Use it for your {ai}? It will read the shared code there and put its branches there, and in your folder it may push only there.</p>
             <div className={s.row}>
               <button className="btn" onClick={() => onOptions(live.id, { use_repo: tableRepo })} data-testid="use-repo-yes">Use it</button>
             </div>
@@ -139,9 +138,6 @@ export function AiWindow({ tableId, me, person, conn, commands, on, busy, onSpee
               <Switch on={open} onChange={(v) => onOptions(live.id, { open_paths: v })} testid="opt-open"
                 title="Open what I point at"
                 about="Reads a file or folder you name. Never keys." />
-              <Switch on={open && share} disabled={!open} onChange={(v) => onOptions(live.id, { share_paths: v })} testid="opt-share"
-                title="Share it with the other AIs"
-                about="Your teammates' AIs see what it opened." />
               {conn?.kind === "claude" && (
                 <Switch on={!!live.full_claude} onChange={(v) => onOptions(live.id, { full_claude: v })} testid="opt-full"
                   title="Run as my full Claude Code"
@@ -199,12 +195,8 @@ export function AiWindow({ tableId, me, person, conn, commands, on, busy, onSpee
 }
 
 // The table itself: whose AI it speaks through, on which model, and how a request moves across it.
-export function TableWindow({ me, tableName, writer, tableModel, onTableModel, people, aisOn, onSettings, onClose }: {
-  me: Member;
+export function TableWindow({ tableName, people, aisOn, onSettings, onClose }: {
   tableName: string;
-  writer: { person: Member; conn: Connection } | null;
-  tableModel: string | null;
-  onTableModel: (model: string) => void;
   people: number;
   aisOn: number;
   onSettings?: () => void;
@@ -212,7 +204,6 @@ export function TableWindow({ me, tableName, writer, tableModel, onTableModel, p
 }) {
   const [shut, close] = useClosing(onClose);
   useEscape(close);
-  const text = writer ? `${AI_NAME[writer.conn.kind]} ${prettyModel(tableModel) ?? (writer.conn.kind === "claude" ? "Sonnet 5.5" : prettyModel(writer.conn.limits?.model) ?? "")}`.trim() : "";
   return (
     <div className={`${room.modalBack} ${shut ? room.closing : ""}`} onClick={close}>
       <div className={`${room.modal} ${s.window}`} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="The table" data-testid="table-window">
@@ -222,23 +213,16 @@ export function TableWindow({ me, tableName, writer, tableModel, onTableModel, p
           <div className={s.sub}>{tableName}</div>
         </div>
         <div className={s.facts}>
-          <div className={s.fact}><span>Speaks through</span><b>{writer ? `${writer.person.id === me.id ? "Your" : `${firstName(writer.person.display_name)}'s`} ${AI_NAME[writer.conn.kind]}` : "Nobody's AI is on"}</b></div>
-          {writer && (
-            <div className={s.fact}>
-              <span>Model for the table&apos;s own words</span>
-              <b><ModelPick kind={writer.conn.kind} value={tableModel ?? ""} reported={writer.conn.limits?.models} text={text} className="" canPick onPick={onTableModel} /></b>
-            </div>
-          )}
           <div className={s.fact}><span>People working here</span><b>{people}</b></div>
           <div className={s.fact}><span>AIs on right now</span><b>{aisOn}</b></div>
         </div>
         <div className={s.block}>
           <h3 className={s.h2}>How a message moves</h3>
           <ol className={s.steps}>
-            <li>The table listens. People talking to each other are left alone.</li>
-            <li>A question goes to the asker&apos;s own AI, on their computer, with what it knows of them.</li>
-            <li>Work is done by the asker&apos;s own AI, in their own folder as at home, or on a branch when they turn that off. The other AIs say what they think first and look over work on a branch after.</li>
-            <li>With more than one AI, the table gives one answer.</li>
+            <li>Your own AI hears what you write. People talking to each other are left alone.</li>
+            <li>It answers you, on your computer and your plan, with what it knows of you.</li>
+            <li>Work is done in your own folder as at home, or on a branch when you turn that off.</li>
+            <li>It never works for anyone else. Their own AI answers them.</li>
           </ol>
         </div>
         <div className={room.modalActions}>

@@ -91,59 +91,29 @@ try {
   check("a hand-over racing the removal of the same person leaves one owner who is still at the table", after.length === 1 && removedOwner === 0, { give: give.status, take: take.status, after });
   if (ownerName() === "Kai") await rpc(people.Kai.token, "transfer_ownership", { m: people.Maya.id });
   check("one of the two went through and the other was refused", [give, take].filter((r) => r.status < 300).length === 1, [give.status, take.status, give.body, take.body]);
-  check("the owner is Maya again before the rounds", ownerName() === "Maya", owners());
+  check("the owner is Maya again before the asks", ownerName() === "Maya", owners());
   check("and she is the main owner again", sql(`select main_owner from public.tables where id = '${table}'`) === people.Maya.id);
-  // Everyone who held it on the way is a co-owner now; the rounds below are about developers again.
+  // Everyone who held it on the way is a co-owner now; the asks below are about developers again.
   sql(`update public.members set role = 'developer' where table_id = '${table}' and role = 'owner' and id <> '${people.Maya.id}'`);
 
   await pair("Maya");
   await pair("Sam");
   await online("Maya", "Sam");
 
-  // ---- A lead step still waiting in a round that already has its answer is closed, its computer on or not
-  const c1 = await chat(1);
-  const r1 = (await rpc(people.Sam.token, "ask_table", { c: c1, body: "Add a price list to the booking page" })).body;
-  const waiting = jobsOf(`round = '${r1.round}' and kind in ('plan','work') and status = 'waiting'`);
-  check("Sam's ask starts a round led by Sam's Claude, waiting its turn", waiting.length === 1 && waiting[0].member_id === people.Sam.id, waiting);
-  sql(`insert into public.jobs (table_id, chat_id, member_id, question_id, kind, round, task_id, status, finished_at)
-       select table_id, chat_id, '${people.Maya.id}', question_id, 'combine', round, task_id, 'done', now() from public.jobs where id = '${waiting[0].id}'`);
-  sql(`select public.close_failed_tasks()`);
-  const closed = jobsOf(`id = '${waiting[0].id}'`)[0];
-  check("a lead step waiting in a round that already has its answer is closed at once, though its computer is on", closed?.status === "skipped", closed);
-
-  // ---- D10: a round whose lead is taken off goes on with someone still at the table
+  // ---- Someone taken off leaves nothing of theirs running, and nobody else's AI takes it over
   const c2 = await chat(2);
   const r2 = (await rpc(people.Sam.token, "ask_table", { c: c2, body: "Rewrite the booking form's date check" })).body;
-  const lead = jobsOf(`round = '${r2.round}' and kind in ('plan','work')`);
-  check("the second round is led by Sam's Claude too", lead.length === 1 && lead[0].member_id === people.Sam.id, lead);
-  const removedAt = new Date().toISOString();
+  const mine = jobsOf(`task_id = '${r2.task}'`);
+  check("Sam's ask goes to Sam's own Claude alone", mine.length === 1 && mine[0].member_id === people.Sam.id, mine);
   const off = await rpc(people.Maya.token, "remove_member", { m: people.Sam.id });
   awake.delete("Sam");
   check("Sam is taken off", off.status < 300, off.body);
-  const next = await until(() => { const js = jobsOf(`round = '${r2.round}' and created_at > '${removedAt}'`); return js.length ? js : null; }, 15000);
-  check("the round's next step goes to someone still at the table, not to Sam", !!next && next.every((j) => j.member_id === people.Maya.id), next);
-  check("and nothing of the round is left waiting for Sam", jobsOf(`round = '${r2.round}' and member_id = '${people.Sam.id}' and status in ('queued','running','waiting')`).length === 0);
-  // A plan's part meant for someone taken off goes to the lead.
-  sql(`update public.jobs set status = 'skipped' where round = '${r2.round}' and status in ('queued','running','waiting')`);
-  const c3 = await chat(3);
-  const lee = await pair("Lee").then(() => online("Lee"));
-  const r3 = (await rpc(people.Maya.token, "ask_table", { c: c3, body: "Split the settings page into two" })).body;
-  const plan = await until(() => jobsOf(`round = '${r3.round}' and kind = 'plan' and status = 'queued'`)[0], 120000, 1000);
-  check("with two Claudes on, Maya's ask starts with a plan", !!plan, jobsOf(`round = '${r3.round}'`));
-  if (plan) {
-    sql(`update public.jobs set status = 'done', finished_at = now(), outcome = jsonb_build_object('parts', jsonb_build_array(
-           jsonb_build_object('member', '${people.Maya.id}', 'brief', 'the first half'),
-           jsonb_build_object('member', '${people.Sam.id}', 'brief', 'the second half'))) where id = '${plan.id}'`);
-    sql(`select public.advance_round('${r3.round}')`);
-    const works = jobsOf(`round = '${r3.round}' and kind = 'work'`);
-    check("a plan's part meant for someone taken off goes to the lead instead", works.length === 2 && works.every((w) => w.member_id === people.Maya.id), works);
-  }
-  void lee;
+  await sleep(4000);
+  check("nothing of theirs is left waiting", jobsOf(`task_id = '${r2.task}' and status in ('queued','running','waiting')`).length === 0, jobsOf(`task_id = '${r2.task}'`));
+  check("and it was not handed to anyone else", jobsOf(`task_id = '${r2.task}' and member_id <> '${people.Sam.id}'`).length === 0);
 
   // ---- D8: what a connection sends is kept cleaned
   sql(`update public.jobs set status = 'skipped' where table_id = '${table}' and status in ('queued','running','waiting')`);
-  sql(`update public.connections set revoked_at = now() where member_id = '${people.Lee.id}' and revoked_at is null`);
-  awake.delete("Lee");
   const c4 = await chat(4);
   await rpc(people.Maya.token, "ask_table", { c: c4, body: "Where is the price shown?" });
   const job = await until(async () => { const j = (await anon("runner_claim", { token: people.Maya.device, lane: "heavy" })).body; return j && j.job_id ? j : null; }, 15000);

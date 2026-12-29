@@ -37,20 +37,14 @@ try {
   const asked = async () => (await rest(tokens.Maya, `requests?select=body&table_id=eq.${table}&member_id=eq.${id("Elena")}`)).body.map((r) => r.body);
   const told = () => sql(`select count(*) from public.client_lines where member_id = '${id("Elena")}' and who = 'assistant' and request_id is not null`);
 
-  // ---- a client's question outlives the AI that was answering it
-  await pair("Sam");
+  // ---- a client's question outlives the AI of their own that was answering it
+  await pair("Elena");
   await rpc(tokens.Elena, "client_say", { t: table, body: "Could invoices go out on the first of the month?" });
-  const conn = sql(`select id from public.connections where member_id = '${id("Sam")}' and revoked_at is null`);
-  await rpc(tokens.Sam, "disconnect", { conn });
-  delete device.Sam;
-  // It reaches the team, and waits for the next team AI to answer her (17 Oct 2026: never a they-have-your-message).
-  const waits = () => sql(`select count(*) from public.client_lines where member_id = '${id("Elena")}' and who = 'client' and waiting`);
-  check("a client's question goes on to the team when the AI answering it is disconnected, and waits for the next AI", (await asked()).some((b) => /first of the month/.test(b)) && waits() === "1", { asked: await asked(), waits: waits() });
-  await pair("Lee");
-  await rpc(tokens.Elena, "client_say", { t: table, body: "And could the logo be a little larger?" });
+  const conn = sql(`select id from public.connections where member_id = '${id("Elena")}' and revoked_at is null`);
+  await rpc(tokens.Elena, "disconnect", { conn });
+  delete device.Elena;
+  check("a client's question goes on to the team when their own AI is disconnected while answering it", (await asked()).some((b) => /first of the month/.test(b)), { asked: await asked() });
   await rpc(tokens.Maya, "remove_member", { m: id("Lee") });
-  delete device.Lee;
-  check("and when the person whose AI was answering is taken off the table", (await asked()).some((b) => /logo be a little larger/.test(b)) && waits() === "2", { asked: await asked(), waits: waits() });
 
   // ---- what one connection shares for a request stays a few files, however many times it calls
   await pair("Maya");

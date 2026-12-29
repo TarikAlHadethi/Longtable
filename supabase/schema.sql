@@ -1012,6 +1012,46 @@ end;
 $$;
 
 --
+-- Name: build_in_copy(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.build_in_copy(req uuid) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  r public.requests;
+  seat uuid;
+  change uuid;
+begin
+  select * into r from public.requests where id = req for update;
+  if not found or not public.may(r.table_id, 'clients') then
+    raise exception 'that is not yours to build';
+  end if;
+  if not exists (select 1 from public.sandboxes s join public.members m on m.id = s.member_id and m.removed_at is null
+                  where s.member_id = r.member_id and s.mode = 'sandbox') then
+    raise exception 'that client has no copy of their own';
+  end if;
+  if exists (select 1 from public.sandbox_changes c where c.from_request = req and c.status in ('working', 'ready')
+               and c.undone is distinct from 'undone' and c.verdict is distinct from 'no') then
+    raise exception 'that one is already in their copy';
+  end if;
+  seat := public.copy_seat(r.table_id);
+  if seat is null then
+    if public.copy_builder(r.table_id) is not null and public.copy_builder(r.table_id) is distinct from public.my_member_id(r.table_id) then
+      raise exception 'only % can build in copies here: their computer builds them',
+        (select split_part(x.display_name, ' ', 1) from public.members x where x.id = public.copy_builder(r.table_id));
+    end if;
+    raise exception 'your own Claude has to be on to build it';
+  end if;
+  insert into public.sandbox_changes (table_id, member_id, words, from_request) values (r.table_id, r.member_id, left(r.body, 4000), req) returning id into change;
+  insert into public.jobs (table_id, member_id, kind, change_id) values (r.table_id, seat, 'sandbox', change);
+  perform public.log_activity(r.table_id, seat, 'sandbox.asked', change, jsonb_build_object('request', req));
+  return change;
+end;
+$$;
+
+--
 -- Name: can_see_chat(uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1203,12 +1243,7 @@ $$;
 CREATE FUNCTION public.client_desk_seat(t uuid) RETURNS uuid
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO ''
-    AS $$
-  select cn.member_id
-    from public.connections cn join public.members m on m.id = cn.member_id and m.role in ('owner', 'developer') and m.removed_at is null
-   where cn.table_id = t and cn.revoked_at is null and cn.last_seen > now() - interval '60 seconds'
-   order by (cn.member_id = public.final_seat_now(t)) desc, cn.created_at limit 1;
-$$;
+    AS $$ select null::uuid; $$;
 
 --
 -- Name: jobs; Type: TABLE; Schema: public; Owner: -
@@ -1248,6 +1283,7 @@ CREATE TABLE public.jobs (
     todos jsonb DEFAULT '[]'::jsonb NOT NULL,
     draft text,
     planned boolean DEFAULT false NOT NULL,
+    asked_by uuid,
     CONSTRAINT jobs_client_shape CHECK (((kind = 'client'::text) = ((line_id IS NOT NULL) AND (chat_id IS NULL)))),
     CONSTRAINT jobs_kind_check CHECK ((kind = ANY (ARRAY['answer'::text, 'view'::text, 'combine'::text, 'intro'::text, 'client'::text, 'work'::text, 'review'::text, 'listen'::text, 'look'::text, 'plan'::text, 'sandbox'::text, 'notes'::text, 'keep'::text])))
 );
@@ -1350,12 +1386,7 @@ $$;
 CREATE FUNCTION public.client_look_seat(t uuid) RETURNS uuid
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO ''
-    AS $$
-  select cn.member_id
-    from public.connections cn join public.members m on m.id = cn.member_id and m.role in ('owner', 'developer') and m.removed_at is null
-   where cn.table_id = t and cn.revoked_at is null and cn.kind = 'claude' and cn.last_seen > now() - interval '60 seconds'
-   order by (cn.member_id = public.final_seat_now(t)) desc, cn.created_at limit 1;
-$$;
+    AS $$ select null::uuid; $$;
 
 --
 -- Name: client_overview(uuid); Type: FUNCTION; Schema: public; Owner: -
@@ -1546,10 +1577,6 @@ declare
   sb public.sandboxes;
   line uuid;
   job uuid;
-  seat uuid;
-  change uuid;
-  used integer;
-  most integer;
   req uuid;
   has boolean := coalesce(jsonb_array_length(files), 0) > 0;
 begin
@@ -1583,26 +1610,23 @@ begin
     raise exception 'that is a lot for one message; keep it under 4,000 characters';
   end if;
 
-  -- A client with their own copy is answered by the team's assistant like anyone: it answers, looks at the project,
-  -- sends a change on to their copy (runner_finish), or passes it to the team. It decides, not a word check.
+  -- A client with their own copy talks with the team: someone there has their own Claude build it (build_in_copy).
   select * into sb from public.sandboxes where member_id = me.id and mode = 'sandbox';
 
   select * into ai from public.connections
    where member_id = me.id and revoked_at is null and last_seen > now() - interval '60 seconds'
    order by last_seen desc limit 1;
   if not found or sb.member_id is not null or coalesce((select cs.answered_by from public.client_settings cs where cs.member_id = me.id), 'own') = 'table' then
-    -- The team's assistant answers, from what this client may know. With no team AI on, the words reach the team and
-    -- wait for an AI, which answers the moment one comes on (answer_waiting_clients).
-    seat := public.client_desk_seat(t);
-    insert into public.client_lines (table_id, member_id, who, body, by_table, waiting) values (t, me.id, 'client', words, true, seat is null) returning id into line;
-    if seat is null then
-      -- Nobody's AI is on: the team still sees it in their chat at once, and an AI answers the client the moment one
-      -- comes on.
-      perform public.pass_on_request(me.id, words, null, line, false);
-      return jsonb_build_object('line', line, 'waiting', true);
+    -- People answer: it reaches the team's chat at once. Said back in one line, not after every message, and not
+    -- while someone from the team is already talking with them.
+    insert into public.client_lines (table_id, member_id, who, body, by_table) values (t, me.id, 'client', words, true) returning id into line;
+    req := public.pass_on_request(me.id, words, null, line, false);
+    if not exists (select 1 from public.client_lines x where x.member_id = me.id and x.who in ('team', 'assistant') and x.by_table
+                     and x.created_at > now() - interval '1 hour') then
+      insert into public.client_lines (table_id, member_id, who, body, request_id, by_table)
+        values (t, me.id, 'assistant', 'The team has your message. Someone will answer you here.', req, true);
     end if;
-    insert into public.jobs (table_id, member_id, kind, line_id, subject) values (t, seat, 'client', line, me.id) returning id into job;
-    return jsonb_build_object('line', line, 'job', job);
+    return jsonb_build_object('line', line, 'request', req);
   end if;
   insert into public.client_lines (table_id, member_id, who, body) values (t, me.id, 'client', words) returning id into line;
   insert into public.jobs (table_id, member_id, kind, line_id) values (t, me.id, 'client', line) returning id into job;
@@ -1679,7 +1703,7 @@ begin
     raise exception 'there is nothing to take back';
   end if;
   if not public.undo_in_copy(ch) then
-    raise exception 'the team''s computers are off right now, so it cannot be taken back yet; try again in a while';
+    raise exception 'ask the team to take it back: one of them does it from their side';
   end if;
   perform public.log_activity(t, me.id, 'sandbox.undo', ch.id, '{}'::jsonb);
   return ch.id;
@@ -1902,24 +1926,6 @@ CREATE FUNCTION public.copy_builder(t uuid) RETURNS uuid
 $$;
 
 --
--- Name: copy_jobs_go_to_builder(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.copy_jobs_go_to_builder() RETURNS trigger
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
-declare
-  b uuid := public.copy_builder(new.table_id);
-begin
-  if b is not null then
-    new.member_id := b;
-  end if;
-  return new;
-end;
-$$;
-
---
 -- Name: copy_seat(uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1929,9 +1935,10 @@ CREATE FUNCTION public.copy_seat(t uuid) RETURNS uuid
     AS $$
   select cn.member_id
     from public.connections cn join public.members mem on mem.id = cn.member_id and mem.role in ('owner', 'developer') and mem.removed_at is null
-   where cn.table_id = t and cn.revoked_at is null and cn.kind = 'claude' and cn.last_seen > now() - interval '60 seconds'
+   where cn.table_id = t and cn.member_id = public.my_member_id(t) and cn.revoked_at is null and cn.kind = 'claude'
+     and cn.last_seen > now() - interval '60 seconds'
      and (public.copy_builder(t) is null or cn.member_id = public.copy_builder(t))
-   order by (cn.member_id = public.final_seat_now(t)) desc, cn.created_at limit 1;
+   limit 1;
 $$;
 
 --
@@ -3230,6 +3237,44 @@ end;
 $$;
 
 --
+-- Name: job_person(public.jobs); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.job_person(j public.jobs) RETURNS uuid
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select case
+    when j.kind = 'client' then (select l.member_id from public.client_lines l where l.id = j.line_id and j.subject is null and l.who = 'client')
+    when j.kind = 'intro' then j.member_id
+    when j.question_id is not null then (select m.member_id from public.messages m where m.id = j.question_id and not m.by_ai)
+    else j.asked_by
+  end;
+$$;
+
+--
+-- Name: jobs_for_own_person(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.jobs_for_own_person() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  if new.kind = 'keep' or new.status not in ('queued', 'running', 'waiting') then
+    return new;
+  end if;
+  if new.asked_by is null and new.question_id is null and new.kind in ('sandbox', 'notes') then
+    new.asked_by := public.my_member_id(new.table_id);
+  end if;
+  if public.job_person(new) is distinct from new.member_id then
+    raise exception 'tripwire: an AI works only for its own person (%)', new.kind;
+  end if;
+  return new;
+end;
+$$;
+
+--
 -- Name: jobs_never_in_no_ai_room(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -3254,29 +3299,12 @@ CREATE FUNCTION public.jobs_stay_in_room() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
     AS $$
-declare
-  asker uuid;
-  inside uuid;
 begin
   if new.chat_id is null or not public.chat_is_private(new.chat_id) or public.member_sees_chat(new.chat_id, new.member_id) then
     return new;
   end if;
-  if new.kind in ('view', 'review') then
-    return null;
-  end if;
-  select m.member_id into asker from public.messages m where m.id = new.question_id;
-  select cn.member_id into inside
-    from public.connections cn join public.members mem on mem.id = cn.member_id and mem.role in ('owner', 'developer') and mem.removed_at is null
-   where cn.table_id = new.table_id and cn.revoked_at is null and public.member_sees_chat(new.chat_id, cn.member_id)
-     and (new.kind not in ('work', 'plan', 'notes') or cn.kind = 'claude')
-   order by (cn.member_id = asker) desc, (cn.last_seen > now() - interval '60 seconds') desc, cn.last_seen desc nulls last
-   limit 1;
-  new.member_id := coalesce(inside, case when public.member_sees_chat(new.chat_id, asker) then asker end,
-                            (select ch.created_by from public.chats ch where ch.id = new.chat_id));
-  if new.member_id is null or not public.member_sees_chat(new.chat_id, new.member_id) then
-    return null;
-  end if;
-  return new;
+  -- Never handed to someone else inside: an AI works only for its own person.
+  return null;
 end;
 $$;
 
@@ -3496,7 +3524,6 @@ declare
   l public.listens;
   who uuid;
   latest uuid;
-  seat uuid;
   n integer := 0;
   skipped timestamptz;
 begin
@@ -3510,8 +3537,6 @@ begin
       continue;
     end if;
     delete from public.listens where chat_id = l.chat_id;
-    seat := public.final_seat_now(l.table_id);
-    continue when seat is null;
     skipped := null;
     -- Each person who wrote is heard on their own: two people asking for two things at the same moment are two
     -- requests, and each goes to its own person's AI.
@@ -3541,7 +3566,11 @@ begin
       -- A message that was asked outright already has the AIs on it, and one already heard is not heard again (the chat's
       -- window can reach back over it while someone's own run takes their words).
       continue when latest is null or exists (select 1 from public.jobs j where j.question_id = latest);
-      insert into public.jobs (table_id, chat_id, member_id, question_id, kind) values (l.table_id, l.chat_id, seat, latest, 'listen');
+      -- Heard by their own AI, when it is on. Nobody else's hears for them.
+      continue when not public.member_sees_chat(l.chat_id, who) or not exists (
+        select 1 from public.connections cn join public.members me on me.id = cn.member_id and me.role in ('owner', 'developer') and me.removed_at is null
+         where cn.member_id = who and cn.revoked_at is null and cn.last_seen > now() - interval '60 seconds');
+      insert into public.jobs (table_id, chat_id, member_id, question_id, kind) values (l.table_id, l.chat_id, who, latest, 'listen');
       n := n + 1;
       -- Plainly for the AI, and their own Claude is on: it starts now, beside the listener.
       if exists (select 1 from public.messages m join public.members me on me.id = m.member_id
@@ -4061,14 +4090,17 @@ begin
     continue when (select max(m.created_at) from public.messages m where m.chat_id = ch.id) > now() - interval '60 seconds'
               and (select count(*) from public.messages m where m.chat_id = ch.id and m.kind in ('chat', 'answer')
                      and m.created_at > coalesce(ch.noted_at, '-infinity'::timestamptz)) < 15;
+    -- Kept by the Claude of whoever made the chat, and only once they have written there since the last notes: what
+    -- other people say never starts someone's AI.
     select cn.member_id into seat
       from public.connections cn join public.members mem on mem.id = cn.member_id and mem.role in ('owner', 'developer') and mem.removed_at is null
-     where cn.table_id = ch.table_id and cn.revoked_at is null and cn.kind = 'claude' and cn.last_seen > now() - interval '60 seconds'
+     where cn.member_id = ch.created_by and cn.revoked_at is null and cn.kind = 'claude' and cn.last_seen > now() - interval '60 seconds'
        and public.member_sees_chat(ch.id, cn.member_id)
-     order by (cn.member_id = ch.created_by) desc, cn.created_at
+       and exists (select 1 from public.messages m where m.chat_id = ch.id and m.member_id = cn.member_id and m.kind = 'chat' and not m.by_ai
+                     and m.created_at > coalesce(ch.noted_at, '-infinity'::timestamptz))
      limit 1;
     continue when seat is null;
-    insert into public.jobs (table_id, chat_id, member_id, kind) values (ch.table_id, ch.id, seat, 'notes');
+    insert into public.jobs (table_id, chat_id, member_id, asked_by, kind) values (ch.table_id, ch.id, seat, seat, 'notes');
     n := n + 1;
   end loop;
   return n;
@@ -4356,11 +4388,11 @@ begin
   end if;
   seat := public.copy_seat(who.table_id);
   if seat is null and public.copy_builder(who.table_id) is not null then
-    raise exception '%''s computer builds this table''s copies, and their Claude is not on right now',
+    raise exception 'only % can do this: their computer builds this table''s copies, and their Claude has to be on',
       (select split_part(x.display_name, ' ', 1) from public.members x where x.id = public.copy_builder(who.table_id));
   end if;
   if seat is null then
-    raise exception 'connect your team''s Claude first: it is what makes the copy';
+    raise exception 'connect your own Claude first: it is what makes the copy';
   end if;
   select tc.repo_url into repo from public.table_code tc where tc.table_id = who.table_id;
   if repo is null then
@@ -4970,6 +5002,8 @@ begin
     where member_id = c.member_id
       and (status = 'queued' or (status = 'running' and lease_until < now()))
       and attempts < 3
+      -- Checked again as it is handed out: an AI works only for its own person.
+      and (kind = 'keep' or public.job_person(jobs) = member_id)
       and (kind not in ('work', 'plan', 'sandbox') or c.kind = 'claude')
       and (chat_id is null or public.member_sees_chat(chat_id, member_id))
       -- Keeping finished work is known only to connections from 0.1.74 on.
@@ -5067,7 +5101,8 @@ begin
     -- their own computer that they point at. Never true for anyone else's message.
     'own_paths', coalesce(q.member_id = c.member_id and c.open_paths, false),
     -- Whether what they point at may also be handed to the other AIs working on the same request.
-    'share_paths', coalesce(q.member_id = c.member_id and c.open_paths and c.share_paths, false),
+    -- Nothing on a person's computer is sent for other people's AIs: none of them works on this person's request.
+    'share_paths', false,
     -- What another person's AI read from their own computer and shared for this request. Never this AI's own.
     'materials', (select coalesce(jsonb_agg(jsonb_build_object('from', mem.display_name, 'name', rm.name, 'body', rm.body) order by rm.created_at), '[]'::jsonb)
                     from public.round_materials rm join public.members mem on mem.id = rm.member_id
@@ -5422,7 +5457,8 @@ begin
   end if;
   if j.kind = 'sandbox' then
     select * into ch from public.sandbox_changes where id = j.change_id for update;
-    if coalesce((info ->> 'pass_on')::boolean, false) and ch.test then
+    -- One built from a client's request is not passed on again: the request is already the team's.
+    if coalesce((info ->> 'pass_on')::boolean, false) and (ch.test or ch.from_request is not null) then
       update public.sandbox_changes set status = 'nothing', finished_at = now(), summary = left(clean, 1200),
              detail = public.hide_secrets(left(coalesce(info ->> 'detail', ''), 4000)) where id = ch.id;
     elsif coalesce((info ->> 'pass_on')::boolean, false) then
@@ -5482,12 +5518,8 @@ begin
     if act = 'look' and exists (select 1 from public.jobs e where e.question_id = j.question_id and e.kind = 'look' and e.early and e.status in ('queued', 'running', 'waiting', 'done')) then
       null;
     elsif act = 'look' then
-      -- A look is done by the Claude of whoever asked, when it is on: it is the one that knows what they know. Else by
-      -- the table's seat. The other AIs that are on give their views first.
-      perform public.start_look(j.table_id, j.chat_id, j.question_id,
-        coalesce((select cn.member_id from public.connections cn
-                   where cn.member_id = q.member_id and cn.revoked_at is null and cn.last_seen > now() - interval '60 seconds' limit 1), j.member_id),
-        false);
+      -- Done by the Claude of whoever asked, which is the one that heard them.
+      perform public.start_look(j.table_id, j.chat_id, j.question_id, j.member_id, false);
     elsif act = 'work' and q.id is not null then
       -- A follow-up goes on with the task it belongs to; anything else is a new task with its own branch.
       select t2.id into tk from public.tasks t2 where t2.table_id = j.table_id and t2.id::text = coalesce(info ->> 'task', '');
@@ -6498,13 +6530,11 @@ begin
   -- it stands before it is theirs. The connection does it, with no AI asked anything.
   if enabled and exists (select 1 from public.sandbox_changes c where c.member_id = m and c.test and c.status = 'ready')
      and not exists (select 1 from public.sandbox_changes c where c.member_id = m and not c.test) then
-    select cn.member_id into seat
-      from public.connections cn join public.members mm on mm.id = cn.member_id and mm.role in ('owner', 'developer')
-     where cn.table_id = who.table_id and cn.revoked_at is null and cn.kind = 'claude'
-     order by (cn.last_seen > now() - interval '60 seconds') desc, (cn.member_id = public.final_seat_now(who.table_id)) desc, cn.created_at limit 1;
-    if seat is not null then
-      insert into public.jobs (table_id, member_id, kind, subject, brief) values (who.table_id, seat, 'sandbox', m, 'fresh');
+    seat := public.copy_seat(who.table_id);
+    if seat is null then
+      raise exception 'turn your own Claude on first: it puts the copy back as it was before the client gets it';
     end if;
+    insert into public.jobs (table_id, member_id, kind, subject, brief) values (who.table_id, seat, 'sandbox', m, 'fresh');
   end if;
   -- The client's page hears that what it can do has changed.
   perform realtime.send(jsonb_build_object('table', 'sandbox_changes', 'record', jsonb_build_object('id', m, 'status', 'mode')),
@@ -6577,10 +6607,6 @@ begin
   end if;
   insert into public.table_sandbox (table_id, builder) values (t, m)
     on conflict (table_id) do update set builder = excluded.builder;
-  -- Copy jobs still waiting go to the new builder.
-  if m is not null then
-    update public.jobs set member_id = m where table_id = t and kind = 'sandbox' and status = 'queued' and member_id <> m;
-  end if;
   perform public.log_activity(t, public.my_member_id(t), 'sandbox.builder', null, jsonb_build_object('builder', m));
 end;
 $$;
@@ -7073,23 +7099,11 @@ CREATE FUNCTION public.start_look(t uuid, c uuid, q uuid, writer uuid, early_ bo
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
     AS $$
-declare
-  r uuid := gen_random_uuid();
-  s uuid;
-  others integer := 0;
 begin
-  for s in select distinct cn.member_id
-             from public.connections cn join public.members m on m.id = cn.member_id
-            where cn.table_id = t and cn.revoked_at is null and cn.last_seen > now() - interval '60 seconds'
-              and m.role in ('owner', 'developer') and m.removed_at is null and public.member_sees_chat(c, m.id)
-              and cn.member_id <> writer loop
-    insert into public.jobs (table_id, chat_id, member_id, question_id, kind, round, early) values (t, c, s, q, 'view', r, early_);
-    others := others + 1;
-  end loop;
-  -- With nobody else on, the look starts now; else it waits for the views (release_rounds, at most 90 seconds).
-  insert into public.jobs (table_id, chat_id, member_id, question_id, kind, early, round, status)
-    values (t, c, writer, q, 'look', early_, case when others > 0 then r end,
-            case when others > 0 then 'waiting'::public.job_status else 'queued'::public.job_status end);
+  if not exists (select 1 from public.messages m where m.id = q and m.member_id = writer) then
+    return;
+  end if;
+  insert into public.jobs (table_id, chat_id, member_id, question_id, kind, early) values (t, c, writer, q, 'look', early_);
 end;
 $$;
 
@@ -7130,20 +7144,11 @@ CREATE FUNCTION public.start_round(t uuid, c uuid, q uuid, me uuid, task uuid DE
     SET search_path TO ''
     AS $$
 declare
-  seats uuid[];
-  final uuid;
-  offline text;
-  online_seat uuid;
-  r uuid := gen_random_uuid();
-  s uuid;
-  worker uuid;
-  claudes integer;
   name text;
 begin
-  select array_agg(cn.member_id order by cn.created_at) into seats
-    from public.connections cn join public.members m on m.id = cn.member_id and m.role in ('owner', 'developer') and public.member_sees_chat(c, m.id)
-   where cn.table_id = t and cn.revoked_at is null;
-  if seats is null then
+  -- Their own AI answers, on or not (it takes it when its computer is back); nobody else's does.
+  if not exists (select 1 from public.connections cn join public.members m on m.id = cn.member_id and m.role in ('owner', 'developer')
+                  where cn.member_id = me and cn.table_id = t and cn.revoked_at is null) or not public.member_sees_chat(c, me) then
     return jsonb_build_object('message_id', q, 'answered_by', null);
   end if;
 
@@ -7163,56 +7168,9 @@ begin
     update public.tasks set status = 'working', finished_at = null where id = task;
   end if;
 
-  select cn.member_id into online_seat
-    from public.connections cn join public.members m on m.id = cn.member_id and m.role in ('owner', 'developer') and public.member_sees_chat(c, m.id)
-   where cn.table_id = t and cn.revoked_at is null and cn.last_seen > now() - interval '60 seconds'
-   order by cn.created_at limit 1;
-  select coalesce(tb.final_seat, tb.main_owner), tb.when_final_offline
-    into final, offline from public.tables tb where tb.id = t;
-  if not (final = any (seats)) then
-    final := coalesce(online_seat, seats[1]);
-  elsif offline = 'next' and online_seat is not null and not exists (
-      select 1 from public.connections cn where cn.member_id = final and cn.revoked_at is null
-        and cn.last_seen > now() - interval '60 seconds') then
-    final := online_seat;
-  end if;
-
-  if array_length(seats, 1) = 1 then
-    insert into public.jobs (table_id, chat_id, member_id, question_id, kind, task_id) values (t, c, final, q, 'answer', task);
-    perform public.log_activity(t, me, 'table.asked', q, jsonb_build_object('answered_by', final, 'task', task));
-    return jsonb_build_object('message_id', q, 'answered_by', final, 'task', task);
-  end if;
-
-  select cn.member_id into worker
-    from public.connections cn join public.members m on m.id = cn.member_id and m.role in ('owner', 'developer') and public.member_sees_chat(c, m.id)
-   where cn.table_id = t and cn.revoked_at is null and cn.kind = 'claude' and cn.last_seen > now() - interval '60 seconds'
-   order by (cn.member_id = me) desc, cn.created_at limit 1;
-  select count(distinct cn.member_id) into claudes
-    from public.connections cn join public.members m on m.id = cn.member_id and m.role in ('owner', 'developer') and public.member_sees_chat(c, m.id)
-   where cn.table_id = t and cn.revoked_at is null and cn.kind = 'claude' and cn.last_seen > now() - interval '60 seconds';
-  if worker is not null then
-    foreach s in array seats loop
-      -- Only an AI that is on right now is asked for its view: one whose computer is closed would hold everyone up.
-      if s <> worker and exists (select 1 from public.connections cn where cn.member_id = s and cn.revoked_at is null and cn.last_seen > now() - interval '60 seconds') then
-        insert into public.jobs (table_id, chat_id, member_id, question_id, kind, round, task_id) values (t, c, s, q, 'view', r, task);
-      end if;
-    end loop;
-    -- With another Claude there to hand parts to, the work starts with a plan.
-    insert into public.jobs (table_id, chat_id, member_id, question_id, kind, round, status, task_id)
-      values (t, c, worker, q, case when claudes >= 2 then 'plan' else 'work' end, r, 'waiting', task);
-    perform public.log_activity(t, me, 'table.asked', q, jsonb_build_object('answered_by', final, 'worker', worker, 'round', r, 'task', task));
-    return jsonb_build_object('message_id', q, 'answered_by', final, 'worker', worker, 'round', r, 'task', task);
-  end if;
-
-  foreach s in array seats loop
-    if s <> final and exists (select 1 from public.connections cn where cn.member_id = s and cn.revoked_at is null and cn.last_seen > now() - interval '60 seconds') then
-      insert into public.jobs (table_id, chat_id, member_id, question_id, kind, round, task_id) values (t, c, s, q, 'view', r, task);
-    end if;
-  end loop;
-  insert into public.jobs (table_id, chat_id, member_id, question_id, kind, round, status, task_id)
-    values (t, c, final, q, 'combine', r, 'waiting', task);
-  perform public.log_activity(t, me, 'table.asked', q, jsonb_build_object('answered_by', final, 'round', r, 'task', task));
-  return jsonb_build_object('message_id', q, 'answered_by', final, 'round', r, 'task', task);
+  insert into public.jobs (table_id, chat_id, member_id, question_id, kind, task_id) values (t, c, me, q, 'answer', task);
+  perform public.log_activity(t, me, 'table.asked', q, jsonb_build_object('answered_by', me, 'task', task));
+  return jsonb_build_object('message_id', q, 'answered_by', me, 'task', task);
 end;
 $$;
 
@@ -7470,12 +7428,9 @@ begin
   if (select count(*) from public.sandbox_changes c where c.member_id = m and c.test and c.created_at > now() - interval '1 hour') >= 20 then
     raise exception 'that is a lot of tests in one hour';
   end if;
-  select cn.member_id into seat
-    from public.connections cn join public.members mem on mem.id = cn.member_id and mem.role in ('owner', 'developer')
-   where cn.table_id = sb.table_id and cn.revoked_at is null and cn.kind = 'claude' and cn.last_seen > now() - interval '60 seconds'
-   order by (cn.member_id = public.my_member_id(sb.table_id)) desc, cn.created_at limit 1;
+  seat := public.copy_seat(sb.table_id);
   if seat is null then
-    raise exception 'connect your team''s Claude first';
+    raise exception 'your own Claude has to be on for this, on the computer that builds the copies';
   end if;
   insert into public.sandbox_changes (table_id, member_id, words, test) values (sb.table_id, m, words, true) returning id into change;
   insert into public.jobs (table_id, member_id, kind, change_id) values (sb.table_id, seat, 'sandbox', change);
@@ -7525,8 +7480,6 @@ declare
 begin
   begin perform public.listen_now(); exception when others then raise warning 'tripwire: listen_now %', sqlerrm; end;
   if s % 2 = 0 then
-    begin perform public.release_rounds(); exception when others then raise warning 'tripwire: release_rounds %', sqlerrm; end;
-    begin perform public.advance_rounds(); exception when others then raise warning 'tripwire: advance_rounds %', sqlerrm; end;
     begin perform public.deliver_due(); exception when others then raise warning 'tripwire: deliver_due %', sqlerrm; end;
   end if;
   if s % 5 = 0 then
@@ -7648,6 +7601,7 @@ CREATE TABLE public.sandbox_changes (
     finished_at timestamp with time zone,
     test boolean DEFAULT false NOT NULL,
     undone text,
+    from_request uuid,
     CONSTRAINT sandbox_changes_note_check CHECK (((note IS NULL) OR (char_length(note) <= 1000))),
     CONSTRAINT sandbox_changes_status_check CHECK ((status = ANY (ARRAY['working'::text, 'ready'::text, 'nothing'::text, 'passed'::text, 'failed'::text, 'stopped'::text]))),
     CONSTRAINT sandbox_changes_undone_check CHECK ((undone = ANY (ARRAY['undoing'::text, 'undone'::text, 'stuck'::text]))),
@@ -9322,12 +9276,6 @@ CREATE TRIGGER connections_broadcast AFTER INSERT OR UPDATE ON public.connection
 CREATE TRIGGER connections_forget_commands BEFORE INSERT OR UPDATE ON public.connections FOR EACH ROW EXECUTE FUNCTION public.forget_commands_on_end();
 
 --
--- Name: jobs copy_jobs_go_to_builder; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER copy_jobs_go_to_builder BEFORE INSERT OR UPDATE OF member_id ON public.jobs FOR EACH ROW WHEN ((new.kind = 'sandbox'::text)) EXECUTE FUNCTION public.copy_jobs_go_to_builder();
-
---
 -- Name: decisions decisions_broadcast; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -9356,6 +9304,12 @@ CREATE TRIGGER jobs_never_in_no_ai_room BEFORE INSERT ON public.jobs FOR EACH RO
 --
 
 CREATE TRIGGER jobs_stay_in_room BEFORE INSERT OR UPDATE OF member_id ON public.jobs FOR EACH ROW EXECUTE FUNCTION public.jobs_stay_in_room();
+
+--
+-- Name: jobs jobs_the_own_person; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER jobs_the_own_person BEFORE INSERT OR UPDATE OF member_id, status, kind, question_id, asked_by ON public.jobs FOR EACH ROW EXECUTE FUNCTION public.jobs_for_own_person();
 
 --
 -- Name: join_requests join_requests_broadcast; Type: TRIGGER; Schema: public; Owner: -
@@ -9901,6 +9855,13 @@ ALTER TABLE ONLY public.job_thinking
     ADD CONSTRAINT job_thinking_member_id_fkey FOREIGN KEY (member_id) REFERENCES public.members(id) ON DELETE CASCADE;
 
 --
+-- Name: jobs jobs_asked_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.jobs
+    ADD CONSTRAINT jobs_asked_by_fkey FOREIGN KEY (asked_by) REFERENCES public.members(id) ON DELETE CASCADE;
+
+--
 -- Name: jobs jobs_change_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10270,6 +10231,13 @@ ALTER TABLE ONLY public.round_materials
 
 ALTER TABLE ONLY public.sandbox_changes
     ADD CONSTRAINT sandbox_changes_decided_by_fkey FOREIGN KEY (decided_by) REFERENCES public.members(id) ON DELETE SET NULL;
+
+--
+-- Name: sandbox_changes sandbox_changes_from_request_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sandbox_changes
+    ADD CONSTRAINT sandbox_changes_from_request_fkey FOREIGN KEY (from_request) REFERENCES public.requests(id) ON DELETE SET NULL;
 
 --
 -- Name: sandbox_changes sandbox_changes_member_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -11360,6 +11328,14 @@ GRANT ALL ON FUNCTION public.broadcast_team_change() TO authenticated;
 GRANT ALL ON FUNCTION public.broadcast_team_change() TO service_role;
 
 --
+-- Name: FUNCTION build_in_copy(req uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.build_in_copy(req uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.build_in_copy(req uuid) TO authenticated;
+GRANT ALL ON FUNCTION public.build_in_copy(req uuid) TO service_role;
+
+--
 -- Name: FUNCTION can_see_chat(c uuid); Type: ACL; Schema: public; Owner: -
 --
 
@@ -11626,13 +11602,6 @@ GRANT ALL ON FUNCTION public.connection_for(token text) TO service_role;
 
 REVOKE ALL ON FUNCTION public.copy_builder(t uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.copy_builder(t uuid) TO service_role;
-
---
--- Name: FUNCTION copy_jobs_go_to_builder(); Type: ACL; Schema: public; Owner: -
---
-
-REVOKE ALL ON FUNCTION public.copy_jobs_go_to_builder() FROM PUBLIC;
-GRANT ALL ON FUNCTION public.copy_jobs_go_to_builder() TO service_role;
 
 --
 -- Name: FUNCTION copy_seat(t uuid); Type: ACL; Schema: public; Owner: -
@@ -12037,6 +12006,21 @@ GRANT ALL ON FUNCTION public.is_team(t uuid) TO service_role;
 
 REVOKE ALL ON FUNCTION public.job_for_key(key text) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.job_for_key(key text) TO service_role;
+
+--
+-- Name: FUNCTION job_person(j public.jobs); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.job_person(j public.jobs) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.job_person(j public.jobs) TO service_role;
+
+--
+-- Name: FUNCTION jobs_for_own_person(); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.jobs_for_own_person() TO anon;
+GRANT ALL ON FUNCTION public.jobs_for_own_person() TO authenticated;
+GRANT ALL ON FUNCTION public.jobs_for_own_person() TO service_role;
 
 --
 -- Name: FUNCTION jobs_never_in_no_ai_room(); Type: ACL; Schema: public; Owner: -

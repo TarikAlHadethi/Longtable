@@ -61,7 +61,7 @@ try {
   const third = taskOf("Formulas page");
   sql(`update public.tasks set status = 'working' where id = '${third}'`);
   await report("0.1.73");
-  const oldJob = sql(`insert into public.jobs (table_id, chat_id, member_id, kind, task_id, status, outcome) values ('${table}', '${general}', '${maya}', 'answer', '${third}', 'running', '{"changed": true}') returning id`);
+  const oldJob = sql(`insert into public.jobs (table_id, chat_id, member_id, kind, task_id, status, outcome, asked_by) values ('${table}', '${general}', '${maya}', 'answer', '${third}', 'running', '{"changed": true}', '${maya}') returning id`);
   sql(`update public.jobs set connection_id = (select id from public.connections where table_id = '${table}' and revoked_at is null limit 1), attempts = 1, lease_until = now() + interval '5 minutes' where id = '${oldJob}'`);
   await anon("runner_finish", { token: device, job: oldJob, answer: "Done.", info: { read: "changed 1 file on x @ abc1234", changed: true } });
   check("an older connection is never asked to keep", sql(`select coalesce(kept, '-') from public.tasks where id = '${third}'`) === "-" && sql(`select count(*) from public.jobs where task_id = '${third}' and kind = 'keep'`) === "0");

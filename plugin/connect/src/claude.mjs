@@ -63,13 +63,21 @@ export function installClaude() {
 }
 
 // A clean environment: only what the operating system needs, so Claude Code finds its own sign-in.
-// Nothing from the parent process leaks in: no API keys, no settings from whatever started the connection.
-// apiKey is only for the evals in CI, on the owner's own key; a person's Claude Code always uses its own sign-in.
+// No other settings of whatever started the connection leak in. apiKey is only for the evals in CI.
+// The ways a person can have signed their own Claude Code in from their environment: their own API key, or their own
+// cloud provider. Longtable never sets, reads or turns off any of them. Inside a running Claude Code session they are
+// that session's own, not the person's, so they are left out: a connection started there restarts from the system.
+const SIGN_IN = /^(ANTHROPIC_|CLAUDE_CODE_USE_|CLAUDE_CODE_OAUTH_TOKEN$|CLAUDE_CODE_SKIP_.*_AUTH$|AWS_|GOOGLE_APPLICATION_CREDENTIALS$|CLOUD_ML_REGION$|VERTEX_|AZURE_)/;
+export function ownSignIn(from = process.env) {
+  return from.CLAUDECODE ? {} : Object.fromEntries(Object.entries(from).filter(([k]) => SIGN_IN.test(k)));
+}
+
 export function childEnv(apiKey = null) {
   const keep = ["PATH", "Path", "PATHEXT", "SYSTEMROOT", "SystemRoot", "WINDIR", "COMSPEC", "TEMP", "TMP",
     "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "HOME", "USER", "LANG", "SHELL"];
   const env = {};
   for (const k of keep) if (process.env[k] !== undefined) env[k] = process.env[k];
+  Object.assign(env, ownSignIn());
   if (apiKey) env.ANTHROPIC_API_KEY = apiKey;
   // Claude Code's own update checks and reports held every start back about three seconds (measured: 5.2 s to 2.0 s for
   // the same one-line answer). The table's own runs need none of it; a person's full Claude Code keeps theirs, as at home.
@@ -80,7 +88,7 @@ export function childEnv(apiKey = null) {
 }
 
 // A full Claude Code run gets the person's own environment, as their Claude Code at home would (their PATH, their git
-// and their tools), and Claude Code's own sign-in: never an API key or another account from whatever started it.
+// and their tools), and their own sign-in, whichever kind it is.
 // Every character that can carry a repository address on past its end.
 // (The table's repository is only ever an https or ssh address, whose names use few of these; the rest are here so
 // an address on this computer, a path, is held to the same rule.)
@@ -90,7 +98,8 @@ const CONTINUES = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz01234
 // every push; null leaves pushing to the person, as at home). `hooksOff`: git hooks point at an empty folder.
 export function fullEnv({ hooksOff = true, pushTo = [] } = {}) {
   const env = { ...process.env };
-  for (const k of Object.keys(env)) if (/^(ANTHROPIC_|CLAUDE_CODE_OAUTH_TOKEN$|CLAUDE_CODE_USE_|OPENAI_API_KEY$|LT_)/.test(k)) delete env[k];
+  const own = ownSignIn();
+  for (const k of Object.keys(env)) if (/^(ANTHROPIC_|CLAUDE_CODE_OAUTH_TOKEN$|CLAUDE_CODE_USE_|OPENAI_API_KEY$|LT_)/.test(k) && !(k in own)) delete env[k];
   env.LONGTABLE_RUN = "1";
   // A permission request waits for its person as long as they take, as at home: Claude Code's own limit on a tool call
   // (the approval is one) is set to a week, unless they set their own.

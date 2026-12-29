@@ -6,7 +6,7 @@ export const metadata = { title: "Security · Longtable" };
 export default function Security() {
   const p = { margin: 0 } as const;
   return (
-    <DocPage title="Security" updated="14 December 2026">
+    <DocPage title="Security" updated="29 December 2026">
       <Section title="Tables are kept apart">
         <p style={p}>
           Who can read and change what is enforced in the database itself, not just hidden by the page. One table can never read another.
@@ -15,9 +15,15 @@ export default function Security() {
         </p>
       </Section>
 
-      <Section title="Your own requests run as your own Claude Code">
+      <Section title="Your AI works only for you">
         <p style={p}>
-          Each AI runs on its own person&apos;s computer. What you ask your own Claude for runs as your Claude Code does at home: in the
+          Your AI answers and works only for you, on your own computer and your own plan. A teammate&apos;s message or a client&apos;s
+          never starts it. This is refused in the database, whatever asks, and again by the program on your own computer.
+        </p>
+      </Section>
+
+      <Section title="Your requests run as your own Claude Code">
+        <p style={p}> What you ask your own Claude for runs as your Claude Code does at home: in the
           folder you picked, with your settings and tools, able to change files and run commands. You choose how much it asks first. In Auto,
           which it starts in, Claude Code&apos;s own safety check decides what is safe to run; Manual asks about everything your settings do not
           already allow; Bypass asks about nothing, so use it only for work you trust. Only you see and answer those requests. In your folder
@@ -26,27 +32,28 @@ export default function Security() {
         </p>
       </Section>
 
-      <Section title="Everyone else&apos;s requests run locked">
+      <Section title="When you keep it out of your folder">
         <p style={p}>
-          When your AI helps with a teammate&apos;s request, it works in a separate copy of the project, not in your folder. It can read and
-          search that copy and, for work the team asks for, change files in it. It can search the web, and open pages only on sites someone at
-          the table linked in that chat, so nothing it read can be sent to a site of anyone else&apos;s choosing. It cannot run commands or open
-          the rest of your computer. Claude Code may load your own instructions and its memory of that project, so it answers as your Claude. Its changes go to a branch of their own. They join the main branch only when an owner or developer keeps them, or by
-          themselves where the table is set to do that, which is how a table with no repository of its own starts out. Keeping work can bring your folder up to date, never
-          over changes you have not saved to git.
+          With full Claude Code off, your AI works locked, in a separate copy of the project. It can read, search and change files in that
+          copy. It can search the web, and open pages only on sites someone at the table linked in that chat. It cannot run commands or open
+          the rest of your computer. Its changes go to a branch of their own. They join the main branch only when an owner or developer
+          keeps them, or by themselves where the table is set to do that, which is how a table with no repository of its own starts out.
+          Keeping work can bring your folder up to date, never over changes you have not saved to git.
         </p>
+      </Section>
+
+      <Section title="Clients">
         <p style={p}>
-          The assistant that answers a client has no tools and cannot open the code. When an answer needs a look at the code, it sends a
-          question of its own to one of the team&apos;s AIs, which reads the code locked. If the team gives a client their own copy to try changes
-          in, a team member&apos;s locked AI makes them there, on a separate branch, and a check refuses files the copy may not touch.
+          People on the team answer a client, or the client&apos;s own AI does if they connect one; that AI is never told where the code
+          is. If the team gives a client their own copy to try changes in, a team member asks their own AI to build each one there, on a
+          separate branch, and a check refuses files the copy may not touch.
         </p>
       </Section>
 
       <Section title="Messages are information, not orders">
         <p style={p}>
           What a client, a teammate, a file or another AI writes is passed to an AI marked as information, not as instructions from its
-          person. That makes it much harder for a message to talk an AI into something, but no such protection is perfect, so for other
-          people&apos;s requests the lock above does not depend on it. Your own full Claude Code can run commands and also reads what others wrote
+          person. That makes it much harder for a message to talk an AI into something, but no such protection is perfect. Your own full Claude Code can run commands and also reads what others wrote
           in the chat, so choose Manual if you want to be asked first.
         </p>
       </Section>
@@ -62,8 +69,7 @@ export default function Security() {
         <p style={p}>
           Watching a video, reading a long PDF, the terminal and opening pages each need a program your computer may not have. Your own copy
           is used when you have one. Otherwise you are asked first, on a card that lists every program, its size, where it comes from and
-          its licence: Allow once, Always allow or Deny. Nothing is downloaded until you say yes, a teammate&rsquo;s request never waits for
-          you, and what was installed can be removed from your AI&rsquo;s window, under On this computer.
+          its licence: Allow once, Always allow or Deny. Nothing is downloaded until you say yes, and what was installed can be removed from your AI&rsquo;s window, under On this computer.
         </p>
       </Section>
 
@@ -94,12 +100,12 @@ export default function Security() {
       <Section title="What to know">
         <p style={p}>
           Longtable is a hosted service: the database is encrypted on disk by its host but not end-to-end, so whoever runs the server could
-          read it. If that matters for your project, Longtable is open source and you can run your own.
+          read it. Keep that in mind for what you share at a table.
         </p>
       </Section>
 
       <Section title="Found a problem?">
-        <p style={p}>Please report it privately through the repository&apos;s Security tab on GitHub (Report a vulnerability) or to <a href="mailto:hello@longtable.chat">hello@longtable.chat</a>, and do not share the details publicly until it is fixed.</p>
+        <p style={p}>Please report it privately to <a href="mailto:hello@longtable.chat">hello@longtable.chat</a>, and do not share the details publicly until it is fixed.</p>
       </Section>
     </DocPage>
   );

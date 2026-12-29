@@ -7,7 +7,7 @@
 // Both connections run here, each in its own settings folder, on this computer's Claude Code sign-in, on Haiku.
 // The project is a scratch repository made for this run.
 //
-//   node tests/ai/work.mjs
+//   node tests/ai/listen.mjs
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -69,7 +69,7 @@ try {
   runners.push(await connect(owner.page, homes[0]));
   await owner.page.waitForFunction(() => document.querySelectorAll("[data-ai='intro']").length >= 1, null, { timeout: 180000 });
   const token = await accessToken(owner.context);
-  const jobs = async () => (await rest(token, `jobs?select=kind,status,outcome,error&table_id=eq.${owner.tableId}&kind=neq.intro&order=created_at`)).body;
+  const jobs = async () => (await rest(token, `jobs?select=kind,status,outcome,error&table_id=eq.${owner.tableId}&kind=neq.intro&order=created_at,kind`)).body;
   const say = async (page, text) => { await page.fill("textarea", text); await page.click("button:has-text('Send')"); };
   const settle = async (n, ms = 120000) => {
     const until = Date.now() + ms;
@@ -81,15 +81,15 @@ try {
     }
   };
 
-  // Small talk is heard (every message is) and the listener stays out of it.
+  // Small talk is heard by its writer's own AI, which stays out of it; someone with no AI of their own is heard by nobody's.
   await say(dev.page, "lol brb");
   await say(owner.page, "k");
-  let all = await settle(2);
-  check("small talk is heard and left alone", all.length === 2 && all.every((j) => j.kind === "listen" && j.outcome?.act === "silent"), JSON.stringify(all));
+  let all = await settle(1);
+  check("small talk is heard and left alone", all.length === 1 && all.every((j) => j.kind === "listen" && j.outcome?.act === "silent"), JSON.stringify(all));
   const base = all.length;
 
   // People talking to each other: the listener hears it and stays out.
-  await say(dev.page, "Maya can you send me the figma link later? I need it for the meeting tomorrow");
+  await say(owner.page, "Sam can you send me the figma link later? I need it for the meeting tomorrow");
   all = await settle(base + 1);
   check("people talking to each other get no AI", all.length === base + 1 && all[base].kind === "listen" && all[base].outcome?.act === "silent", JSON.stringify(all));
   const aiBefore = await owner.page.locator("[data-ai='true']").count();

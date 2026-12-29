@@ -82,7 +82,7 @@ try {
   };
   await rpc(tok.sam, "ask_table", { c: generalChat, body: "sam asks: open example.com in the browser", files: [] });
   const samJob = await until(() => claimFor("sam asks: open example.com in the browser"), 8000);
-  check("a teammate's question on their AI never runs as their full Claude Code (so never with their browser)", samJob && !samJob.none && samJob.full === false, samJob);
+  check("a teammate's question never reaches their AI at all", !samJob || !!samJob.none, samJob);
   if (samJob?.job_id) sql(`update public.jobs set status = 'done' where id = '${samJob.job_id}'`);
   await rpc(tok.maya, "ask_table", { c: generalChat, body: "maya asks: check the home page", files: [] });
   const mayaJob = await until(() => claimFor("maya asks: check the home page"), 8000);

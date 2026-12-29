@@ -84,7 +84,7 @@ function shortAgo(iso: string) {
   return mins < 1 ? "now" : mins < 60 ? `${mins}m` : mins < 24 * 60 ? `${Math.floor(mins / 60)}h` : `${Math.floor(mins / 1440)}d`;
 }
 
-export function Room({ table, me, initialMembers, initialChats, initialMessages, initialDecisions, initialJobs, initialConnections, initialRequests, initialChatId, initialView, initialTableModel, initialTasks, initialChanges, initialSandboxes, initialSandboxSettings, initialSandbox }: {
+export function Room({ table, me, initialMembers, initialChats, initialMessages, initialDecisions, initialJobs, initialConnections, initialRequests, initialChatId, initialView, initialTasks, initialChanges, initialSandboxes, initialSandboxSettings, initialSandbox }: {
   table: { id: string; name: string; main_owner?: string | null };
   me: Member;
   initialMembers: Member[];
@@ -96,7 +96,6 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
   initialRequests: Request[];
   initialChatId: string;
   initialView: View;
-  initialTableModel: string | null;
   initialTasks: Task[];
   initialChanges: SandboxChange[];
   initialSandboxes: SandboxRow[];
@@ -152,7 +151,6 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
   const [mainOwnerId, setMainOwnerId] = useState<string | null>(table.main_owner ?? null);
   const [inviting, setInviting] = useState(false);
   // The model the table's own answer is written on; null leaves it to the AI that writes it.
-  const [tableModel, setTableModel] = useState(initialTableModel);
   const [online, setOnline] = useState<Set<string>>(() => new Set([me.id]));
   const [live, setLive] = useState(false);
   const [gone, setGone] = useState(false);
@@ -716,8 +714,6 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
       } else if (name === "approvals") {
         // Only an id and whose it is come over the team's channel; the request itself is read by its person alone.
         if ((record as { member_id?: string }).member_id === me.id) readApprovals();
-      } else if (name === "table_ai") {
-        setTableModel(((record as { model?: string | null }).model) ?? null);
       } else if (name === "requests") {
         const r = record as unknown as Request;
         setRequests((prev) => [...prev.filter((x) => x.id !== r.id), r]);
@@ -1314,12 +1310,6 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
   );
 
   // Model choices show at once, and go back if the table did not keep them.
-  async function setTableModelKept(model: string) {
-    const before = tableModel;
-    setTableModel(model || null);
-    const { error } = await supabase.rpc("set_table_model", { t: table.id, model });
-    if (error) { setTableModel(before); didNotTake("The table's model was not changed. Try again."); }
-  }
   async function setModelKept(conn: string, model: string) {
     const before = connections.find((c) => c.id === conn)?.model_choice ?? null;
     setConnections((prev) => prev.map((c) => (c.id === conn ? { ...c, model_choice: model || null } : c)));
@@ -1334,6 +1324,16 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
     supabase.rpc("approve_plan", { m: id }).then(({ error }: { error: { message?: string } | null }) => {
       if (error) didNotTake("The plan was not approved. Try again.");
       catchUp(true);
+    });
+  }
+  // A client's request built in their copy by this person's own Claude: asked for by them, so it is their own request.
+  const [building, setBuilding] = useState<string[]>([]);
+  function buildInCopy(request: string) {
+    setBuilding((b) => [...b, request]);
+    supabase.rpc("build_in_copy", { req: request }).then(({ error }: { error: { message?: string } | null }) => {
+      if (!error) return catchUp(true);
+      setBuilding((b) => b.filter((x) => x !== request));
+      didNotTake(error.message && !/^[A-Z0-9]{5}$/.test(error.message) ? `Not built: ${error.message}.` : "It was not started. Try again.");
     });
   }
   // Stopping work says so when it did not stop.
@@ -1554,8 +1554,6 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
           <main className={`${styles.main} ${styles.stage}`}>
             <TableView table={{ id: table.id, name: tableName, main_owner: mainOwnerId }} me={self} members={members} connections={connections} jobs={jobs} online={online} messages={messages}
               chats={chats} onOpenChat={openChat} onConnect={() => setConnectOpen(true)}
-              tableModel={tableModel}
-              onTableModel={(model) => setTableModelKept(model)}
               onModel={(conn, model) => setModelKept(conn, model)} onInvite={mayInvite ? () => setInviting(true) : undefined}
               onPerson={(id) => openPerson(id)} onAi={setAiOf} onTable={() => setTableOpen(true)} />
           </main>
@@ -1637,6 +1635,8 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
                 return <Fragment key={m.local_key ?? m.id}>{day}<MessageRow m={m} who={byId.get(m.member_id)} mine={m.member_id === me.id} follows={follows} held={held} supabase={supabase} members={byId}
                   fresh={isFresh(m)} task={m.by_ai && m.meta?.task ? taskById.get(m.meta.task) : undefined} onKeep={keepTask}
                   onApprove={m.id === planToApprove ? approvePlan : undefined}
+                  onBuild={m.kind === "client" && mayClients && myConnection && byId.get(m.member_id)?.client_mode === "sandbox" && ["asked", "answered"].includes(requestById.get(m.meta?.request ?? "")?.status ?? "")
+                    && !building.includes(m.meta?.request ?? "") && !changes.some((c) => c.from_request === m.meta?.request && c.verdict !== "no" && c.undone !== "undone" && ["working", "ready"].includes(c.status)) ? buildInCopy : undefined}
                   views={m.meta?.round ? viewsByRound.get(m.meta.round) ?? NONE : NONE} pages={m.meta?.job ? pagesByJob.get(m.meta.job) ?? NONE : NONE}
                   onOpenPage={setOpenPage} repo={tableRepo ?? null} onRun={local && m.by_ai && m.member_id === me.id ? runLine : undefined} onOpenFile={local ? openFile : undefined}
                   changeable={m.member_id === me.id && !m.by_ai && (m.kind ?? "chat") === "chat" && !m.state && m.created_at > aiFrom} onEdit={editMessage} onTakeBack={takeBack}
@@ -1749,11 +1749,8 @@ export function Room({ table, me, initialMembers, initialChats, initialMessages,
       })()}
       {tableOpen && (() => {
         const onNow = connections.filter((c) => isOnline(c) && byId.get(c.member_id)?.role !== "client");
-        const w = onNow.find((c) => c.member_id === mainOwnerId) ?? onNow.find((c) => byId.get(c.member_id)?.role === "owner") ?? onNow[0];
         return (
-          <TableWindow me={self} tableName={tableName} writer={w && byId.get(w.member_id) ? { person: byId.get(w.member_id)!, conn: w } : null}
-            tableModel={tableModel} people={members.filter((m) => m.role !== "client").length} aisOn={onNow.length}
-            onTableModel={(model) => setTableModelKept(model)}
+          <TableWindow tableName={tableName} people={members.filter((m) => m.role !== "client").length} aisOn={onNow.length}
             onSettings={maySettings ? () => openSettings() : undefined} onClose={() => setTableOpen(false)} />
         );
       })()}

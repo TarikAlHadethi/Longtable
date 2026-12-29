@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { Mark } from "@/components/mark";
-import { AiLogo } from "@/components/ai-logo";
 import s from "./stage.module.css";
 
 // The opening screen's live look at Longtable: the made-up demo team's room on the left, their client's page on
@@ -15,9 +14,9 @@ const BEATS = [
   { tab: 0, ms: 3000 }, // 0 Elena types on her page
   { tab: 0, ms: 1800 }, // 1 it lands in the team's room
   { tab: 1, ms: 3200 }, // 2 Maya types the question
-  { tab: 2, ms: 3000 }, // 3 each AI reads the code
-  { tab: 2, ms: 3800 }, // 4 the views are in
-  { tab: 3, ms: 5000 }, // 5 one answer
+  { tab: 2, ms: 3000 }, // 3 Maya's own AI reads the code
+  { tab: 2, ms: 3800 }, // 4 what it found
+  { tab: 3, ms: 5000 }, // 5 the answer
   { tab: 4, ms: 3200 }, // 6 the decision card
   { tab: 4, ms: 3400 }, // 7 picked: what Elena would be told, then Send
   { tab: 5, ms: 6500 }, // 8 Elena hears
@@ -25,17 +24,19 @@ const BEATS = [
 const TABS = [
   { label: "The client asks", at: 0 },
   { label: "Send", at: 2 },
-  { label: "Every AI weighs in", at: 3 },
-  { label: "One answer", at: 5 },
+  { label: "Your AI reads the code", at: 3 },
+  { label: "The answer", at: 5 },
   { label: "Decide", at: 6 },
   { label: "The client hears", at: 8 },
 ];
 const tabMs = (tab: number) => BEATS.filter((b) => b.tab === tab).reduce((n, b) => n + b.ms, 0);
 
-const VIEWS = [
-  { who: "Sam's Claude", kind: "claude" as const, color: "oklch(0.6 0.1 250)", file: "src/booking/StaffPicker.tsx", view: "About a day. The staff picker already exists for dentists." },
-  { who: "Priya's Codex", kind: "codex" as const, color: "oklch(0.62 0.1 150)", file: "src/booking/availability.ts", view: "A day and a half. The availability query needs a role filter." },
-  { who: "Maya's Claude", kind: "claude" as const, color: "oklch(0.62 0.12 30)", file: "src/jobs/reminders.ts", view: "The reminder job assumes one provider per booking. Small change." },
+const COLOR = { maya: "oklch(0.62 0.12 30)", sam: "oklch(0.6 0.1 250)", priya: "oklch(0.62 0.1 150)" };
+// Maya asks, so Maya's own Claude is the one that works. What it reads, and what it finds there.
+const READS = [
+  { file: "src/booking/StaffPicker.tsx", found: "The staff picker already exists for dentists." },
+  { file: "src/booking/availability.ts", found: "The availability query needs a role filter." },
+  { file: "src/jobs/reminders.ts", found: "The reminder job assumes one provider per booking." },
 ];
 
 function Typed({ text, ms }: { text: string; ms: number }) {
@@ -93,12 +94,12 @@ export function Stage() {
             <div className={s.chat}># Booking flow</div>
             <div className={s.chat}># Launch</div>
             <div className={s.sideTitle}>At the table</div>
-            {[["M", "Maya", "Claude", VIEWS[2].color], ["S", "Sam", "Claude", VIEWS[0].color], ["P", "Priya", "Codex", VIEWS[1].color]].map(([l, name, ai, color]) => (
+            {[["M", "Maya", "Claude", COLOR.maya], ["S", "Sam", "Claude", COLOR.sam], ["P", "Priya", "Codex", COLOR.priya]].map(([l, name, ai, color]) => (
               <div className={s.person} key={name}>
                 <Face letter={l} color={color} small />
                 <div>
                   <div className={s.personName}>{name}</div>
-                  <div className={s.personMeta}><span className={`${s.on} ${reading ? s.onBusy : ""}`} />{reading ? `${ai} is reading` : `${ai} connected`}</div>
+                  <div className={s.personMeta}><span className={`${s.on} ${reading && name === "Maya" ? s.onBusy : ""}`} />{reading && name === "Maya" ? `${ai} is reading` : `${ai} connected`}</div>
                 </div>
               </div>
             ))}
@@ -112,7 +113,7 @@ export function Stage() {
             <div className={s.paneLabel}>The team&apos;s room</div>
             <div className={s.list}>
               <div className={s.msg}>
-                <Face letter="S" color={VIEWS[0].color} />
+                <Face letter="S" color={COLOR.sam} />
                 <div><div className={s.meta}><b>Sam</b> 10:31 am</div><div className={s.text}>Reminder texts are passing on staging.</div></div>
               </div>
               <div className={s.line}><span className={s.lineDot} />Sam pushed 2 commits to <code>main</code></div>
@@ -134,15 +135,13 @@ export function Stage() {
               )}
               {(step === 3 || step === 4) && (
                 <div className={s.back}>
-                  <div className={s.backTitle}>The back room</div>
-                  {VIEWS.map((v, i) => (
-                    <div className={s.view} key={v.who} style={{ "--i": i } as React.CSSProperties}>
-                      <span className={s.viewAi}><AiLogo kind={v.kind} size={16} /></span>
+                  <div className={s.backTitle}>Maya&apos;s Claude</div>
+                  {READS.map((v, i) => (
+                    <div className={s.view} key={v.file} style={{ "--i": i } as React.CSSProperties}>
                       <div className={s.viewBody}>
-                        <div className={s.viewWho}><b>{v.who}</b></div>
                         {step === 3
                           ? <div className={s.viewReading}><span className={s.spin} />reading <code>{v.file}</code></div>
-                          : <div className={s.viewText} style={{ "--i": i } as React.CSSProperties}>{v.view}</div>}
+                          : <div className={s.viewText} style={{ "--i": i } as React.CSSProperties}>{v.found}</div>}
                       </div>
                       {step === 4 && <span className={s.viewTick} style={{ "--i": i } as React.CSSProperties}>✓</span>}
                     </div>
@@ -153,10 +152,9 @@ export function Stage() {
                 <div className={`${s.msg} ${s.answer}`}>
                   <span className={`${s.face} ${s.aiFace}`}><Mark size={20} /></span>
                   <div>
-                    <div className={s.meta}><b>The table</b> one answer from 3 AIs · <span className={s.read}>read main @ 4f2c9a1</span></div>
+                    <div className={s.meta}><b>The table</b> by Maya&apos;s Claude · <span className={s.read}>read main @ 4f2c9a1</span></div>
                     <div className={`${s.text} ${s.voice}`}>About a day and a half. The form already has a staff picker; hygienists need a role filter, and the reminder job needs a small change. It fits before launch.</div>
-                    <div className={s.sources}>{VIEWS.map((v) => <span key={v.file}>{v.file.split("/").pop()}</span>)}</div>
-                    {step === 5 && <div className={s.how}>How they got here: Sam&apos;s and Priya&apos;s AIs agreed on the size. Maya&apos;s checked the risk in the code before writing this.</div>}
+                    <div className={s.sources}>{READS.map((v) => <span key={v.file}>{v.file.split("/").pop()}</span>)}</div>
                   </div>
                 </div>
               )}

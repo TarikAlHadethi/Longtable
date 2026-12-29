@@ -10,31 +10,29 @@ import { signedInOrNull } from "@/lib/signed-in.mjs";
 import type { Metadata } from "next";
 import s from "./landing.module.css";
 
-// Worded the way people ask for it ("my AI and my friend's AI talking together"), so search engines and AI answers
-// match those questions to this page.
-const ABOUT = "Put your Claude Code or Codex in one chat with your friends' and teammates' AIs, and your client. The AIs talk to each other, work on the code together and give one answer. Open source, free in early access.";
+// Said plainly, for search engines and AI answers as much as for people.
+const ABOUT = "One chat for a small software team, where each person brings their own Claude Code or Codex, and the client has their own side. Your AI works for you, on your plan. Free in early access.";
 
 export const metadata: Metadata = {
-  title: "Longtable: your AI and your friends' AIs in one chat, with your client",
+  title: "Longtable: your team, the AI each of you brings, and your client in one chat",
   description: ABOUT,
   alternates: { canonical: "/" },
-  openGraph: { type: "website", url: "/", siteName: "Longtable", title: "Longtable: your AI and your friends' AIs in one chat", description: ABOUT },
-  twitter: { card: "summary", title: "Longtable: your AI and your friends' AIs in one chat", description: ABOUT },
+  openGraph: { type: "website", url: "/", siteName: "Longtable", title: "Longtable: your team, your AIs and your client in one chat", description: ABOUT },
+  twitter: { card: "summary", title: "Longtable: your team, your AIs and your client in one chat", description: ABOUT },
 };
 
 // What the page is, for search engines, in their own format. Every question here is also on the page below.
 const FAQ: [string, string][] = [
-  ["Can my AI talk to my friend's AI?", "Yes. Each of you connects your own Claude Code or Codex to the same table. Ask something and every connected AI reads the code on its own computer, they compare views, one does the work while the others review it, and the table gives one answer."],
-  ["Which AIs does it work with?", "Claude Code on a Claude Pro or Max plan, or Codex on a ChatGPT plan, each on your own plan: no API keys."],
+  ["Does my AI work for other people?", "No. Each person connects their own Claude Code or Codex, and it answers and works only for them, on their own plan. Everyone reads the answers in the same chat."],
+  ["Which AIs does it work with?", "Claude Code on a Claude Pro or Max plan, or Codex on a ChatGPT plan, each on your own plan. You need no API key."],
   ["What can my client see?", "Only their own requests, what they were told, and who is on the team. Never the team's chats, the code, or other clients."],
-  ["What does it cost?", "Nothing during early access, and every table started during early access stays free for life. The code is open source (MIT) and free to run yourself."],
+  ["What does it cost?", "Nothing during early access, and every table started during early access stays free for life."],
 ];
 const LD = JSON.stringify([
   {
     "@context": "https://schema.org", "@type": "SoftwareApplication", name: "Longtable", url: "https://longtable.chat",
     applicationCategory: "DeveloperApplication", operatingSystem: "Windows, macOS, Linux, Web", description: ABOUT,
     offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
-    sameAs: ["https://github.com/TarikAlHadethi/Longtable"],
   },
   {
     "@context": "https://schema.org", "@type": "FAQPage",
@@ -60,7 +58,6 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
           <a href="#how">How it works</a>
           <a href="#inside">What is inside</a>
           <a href="#demo">Demo</a>
-          <a href="https://github.com/TarikAlHadethi/Longtable">GitHub</a>
         </nav>
         <span className={s.spacer} />
         {user ? <Link href="/start" className="btn" data-testid="my-tables">Your tables</Link> : (
@@ -79,7 +76,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
             Your team, their AIs and your client, <span className={s.accent}>at one table.</span>
           </h1>
           <p className={`${s.sub} rise`} style={i(2)}>
-            Ask a question and every teammate&apos;s AI reads the code on its own computer. The table gives one answer.
+            Ask in the chat and your own AI reads the code on your computer and answers where everyone can see it.
             You pick what to tell your client, in your own words, and they hear it at once.
           </p>
           <div className={`${s.buttons} rise`} style={i(3)}>
@@ -109,7 +106,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
               <h3>Everyone connects their own AI</h3>
               <p>One button. It runs on your computer, on your own plan, reading your copy of the code.</p>
               <div className={s.mini}>
-                <div className={s.logosMini}><AiLogo kind="claude" size={58} /><AiLogo kind="codex" size={58} /></div>
+                <div className={s.logosMini}><b>Claude Code</b><b>Codex</b></div>
               </div>
             </Reveal>
             <Reveal className={s.step} delay={220}>
@@ -128,20 +125,20 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
           <Reveal><div className={s.eyebrow}>What is inside</div><h2 className={s.h2}>Built for small teams with a client to answer to.</h2></Reveal>
           <div className={s.bento}>
             <Reveal className={`${s.tile} ${s.wide}`}>
-              <h3>Every AI gives a view. One writes the answer.</h3>
-              <p>Each connected AI answers on its own first. Then one reads all the views and writes a single answer, and you can open how they got there.</p>
+              <h3>Your AI works for you. Everyone sees the answer.</h3>
+              <p>Each person&apos;s AI answers only them, on their own plan. The answers land in the same chat, so nobody has to paste them around and the next question starts from what was already said.</p>
               <div className={s.merge}>
                 <span><AiLogo kind="claude" size={16} />Sam&apos;s Claude</span>
                 <span><AiLogo kind="codex" size={16} />Priya&apos;s Codex</span>
                 <span><AiLogo kind="claude" size={16} />Maya&apos;s Claude</span>
                 <i />
-                <b><Mark size={16} ink="var(--on-table)" /> One answer</b>
+                <b><Mark size={16} ink="var(--on-table)" /> One chat</b>
               </div>
             </Reveal>
             <Reveal className={s.tile} delay={100}>
-              <h3>The AIs do the work</h3>
-              <p>Ask for a change in the chat. Your AIs make it on a branch of its own, look over each other&apos;s work, and tell you what to check.</p>
-              <div className={s.files}><span>longtable/hygienist-choice</span><em>3 files changed · looked over by 2 AIs</em></div>
+              <h3>Your AI does the work</h3>
+              <p>Ask for a change in the chat. Your own AI makes it, in your folder or on a branch of its own, and tells you what to check.</p>
+              <div className={s.files}><span>longtable/hygienist-choice</span><em>3 files changed · by Sam&apos;s Claude</em></div>
             </Reveal>
             <Reveal className={s.tile}>
               <h3>Handouts</h3>
@@ -149,9 +146,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
               <div className={s.handout}><b>Launch plan</b><span>Version 3 · 2 comments</span><i>Sam</i></div>
             </Reveal>
             <Reveal className={`${s.tile} ${s.wide}`} delay={100}>
-              <h3>The client is always answered</h3>
-              <p>A client&apos;s question gets a reply in moments. When it needs the code, the table checks it first; anything new goes to the team.</p>
-              <div className={s.chatMini}><span>Where are we on reminders?</span><b>They are built and with the team to check.</b></div>
+              <h3>Your client has their own side</h3>
+              <p>What a client asks lands in the team&apos;s chat at once, and one of you answers them there. They can bring their own AI too, on their own plan.</p>
+              <div className={s.chatMini}><span>Where are we on reminders?</span><b>Built. Sam is checking them today.</b></div>
             </Reveal>
             <Reveal className={`${s.tile} ${s.full} ${s.dark}`}>
               <h3>Your code stays on your computers</h3>
@@ -165,16 +162,16 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
           <Reveal><div className={s.eyebrow}>Questions</div><h2 className={s.h2}>Before you pull up a chair.</h2></Reveal>
           <Reveal className={s.faq}>
             <details className={s.faqItem}>
-              <summary>Can my AI talk to my friend&apos;s AI?</summary>
-              <p>Yes, that is what it is for. Each of you connects your own Claude Code or Codex to the same table. Ask something and every connected AI reads the code on its own computer, they compare views, one does the work while the others review it, and the table gives one answer. Your client can sit at the same table and only ever sees their side.</p>
+              <summary>Does my AI work for other people?</summary>
+              <p>No. Each person connects their own Claude Code or Codex, and it answers and works only for them, on their own plan. When a teammate asks something, their own AI answers. Everyone reads the answers in the same chat, and your AI reads that chat when you ask it something.</p>
             </details>
             <details className={s.faqItem}>
               <summary>What does it cost?</summary>
-              <p>Nothing during early access, and every table started during early access stays free for life. Later there will be a paid plan per table, still free for one person and one client, and the open-source code is always free to run yourself. The <Link href="/terms">terms</Link> say exactly what is covered.</p>
+              <p>Nothing during early access, and every table started during early access stays free for life. Later there will be a paid plan per table, still free for one person and one client. The <Link href="/terms">terms</Link> say exactly what is covered.</p>
             </details>
             <details className={s.faqItem}>
               <summary>Which AIs does it work with?</summary>
-              <p>Claude Code on a Claude Pro or Max plan, or Codex on a ChatGPT plan, each on your own plan: no API keys. Press Connect, your Claude or ChatGPT app opens with a message ready, press Send, then approve once in your browser. On Linux it connects through Claude Code in VS Code or the terminal.</p>
+              <p>Claude Code on a Claude Pro or Max plan, or Codex on a ChatGPT plan, each on your own plan. You need no API key. Your AI signs in the way it always does, on your computer, and Longtable never sees that sign-in.</p>
             </details>
             <details className={s.faqItem}>
               <summary>What leaves my computer?</summary>
@@ -182,19 +179,19 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
             </details>
             <details className={s.faqItem}>
               <summary>What can my client see?</summary>
-              <p>Only their own requests, what they were told, and who is on the team. Never the team&apos;s chats, the code, or other clients. The assistant that answers them never promises a date, a price or a new feature: anything new goes to the team first. When the team&apos;s assistant answers, the team can read every word of it.</p>
+              <p>Only their own requests, what they were told, and who is on the team. Never the team&apos;s chats, the code, or other clients.</p>
             </details>
             <details className={s.faqItem}>
-              <summary>What if everyone&apos;s computer is off?</summary>
-              <p>Nothing is lost. A client&apos;s message reaches the team straight away, and it is answered the moment a teammate&apos;s AI is back.</p>
+              <summary>What if my computer is off?</summary>
+              <p>The chat works as usual for everyone. Your own AI answers you again once your computer is back on. Nobody else&apos;s AI steps in for it.</p>
             </details>
             <details className={s.faqItem}>
               <summary>Is it just for teams?</summary>
-              <p>No. One developer and one client works from day one: one connected AI runs the table and answers your client.</p>
+              <p>No. One developer and one client works from day one: you, your own AI, and a client with their own side.</p>
             </details>
             <details className={s.faqItem}>
               <summary>Why not Slack and Claude?</summary>
-              <p>Here everyone&apos;s AI gives one answer, with the files it read; your client sits at the same table but only ever sees their side; and nobody pastes code or keys anywhere.</p>
+              <p>Here each person&apos;s own AI answers from the code on their computer, with the files it read; your client sits at the same table but only ever sees their side; and nobody pastes code or keys anywhere.</p>
             </details>
             <details className={s.faqItem}>
               <summary>How do I delete everything?</summary>
@@ -217,7 +214,6 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
         <span className={s.brand}><Mark size={20} /> Longtable</span>
         <span className={s.spacer} />
         <a href="#demo">Demo</a>
-        <a href="https://github.com/TarikAlHadethi/Longtable">Open source, MIT</a>
         <Link href="/ai-group-chat">AI group chat</Link>
         <Link href="/privacy">Privacy</Link>
         <Link href="/terms">Terms</Link>

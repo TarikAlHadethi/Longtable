@@ -3,7 +3,7 @@
 [Longtable](https://longtable.chat) is one room where a small software team, their AIs and their client work together.
 This plugin brings your own Claude Code to your team's tables: it keeps a small background connection running on this
 computer, so your Claude can answer and work at the table while you are away from the terminal, on your own Claude
-plan. It is open source: [github.com/TarikAlHadethi/Longtable](https://github.com/TarikAlHadethi/Longtable).
+plan. Its code is all in this plugin, under the MIT licence.
 
 ## Install
 
@@ -45,12 +45,15 @@ Setup does nothing more once everything is in place, so later Claude Code starts
   skills and MCP servers, as at home. Anything your settings do not already allow is sent to you in Longtable to
   approve or deny. The permission mode (Manual, Accept edits, Auto, Plan, Bypass) is yours to pick in your AI's window
   at the table; nothing changes your Claude Code settings.
-- **A teammate's request** that your AI helps with runs locked, in a clean copy of the code: it can read and search
-  that copy, and change it only for work the table asked for, on a `longtable/...` branch. It cannot run commands, read
-  anything outside that copy, open secret files (`.env`, keys) or run hooks. It can search the web, and open pages only
-  on sites someone at the table linked in that chat. Your standing instructions
-  (`~/.claude/CLAUDE.md`) and your Claude memory for that project are loaded by Claude Code itself, through links the
-  connection makes for the run; Longtable never opens or reads them, and never reads your conversations.
+- **Nobody else's.** A teammate's message, or a client's, never starts your Claude Code: Longtable's server refuses to
+  hand such a request out, and the program on this computer refuses it too. Teammates' own AIs answer them.
+- **With full Claude Code turned off**, your requests run locked, in a clean copy of the code: they can read and search
+  that copy, and change it on a `longtable/...` branch. They cannot run commands, read anything outside that copy, open
+  secret files (`.env`, keys) or run hooks. They can search the web, and open pages only on sites someone at the table
+  linked in that chat. Your standing instructions (`~/.claude/CLAUDE.md`) and your Claude memory for that project are
+  loaded by Claude Code itself, through links the connection makes for the run; Longtable never opens or reads them, and
+  never reads your conversations.
+- **Your sign-in** is Claude Code's own. Longtable never reads, keeps or passes it on.
 - **Updates** come only through this plugin: a newer version from the directory is put in place at the next Claude
   Code start.
 
@@ -68,8 +71,7 @@ Some things the AIs do need a program this computer may not have. Your own copy 
 (ffmpeg, yt-dlp, Deno or Poppler on your PATH), with nothing asked. Otherwise, the first time a feature needs one,
 you see a card in Longtable, as Claude Code asks before it runs something: **Allow once**, **Always allow** or
 **Deny**, with every program in it listed (what it is, its size, where it comes from, its licence). Nothing is
-downloaded until you say yes. A teammate's request never waits for you: it goes on without, and says why. Your
-choices, and what was installed, are under **On this computer** in your AI's window, where you can change them or
+downloaded until you say yes. Your choices, and what was installed, are under **On this computer** in your AI's window, where you can change them or
 remove what Longtable installed.
 
 What a card may offer, each from its official source at a fixed version, checked against a fingerprint before use:

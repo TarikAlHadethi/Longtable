@@ -80,7 +80,7 @@ try {
   // 16 Dec 2026: her own AI finishing something while she is not looking at it chimes, however long it took: in another
   // chat, or in the chat in front of her once the tab is away (minimized, another desktop). Not while she watches it.
   const mayaId = sql(`select id from public.members where table_id = '${T}' and display_name = 'Maya Stone'`);
-  const job = (c, ago) => sql(`insert into public.jobs (table_id, chat_id, member_id, kind, status, started_at) values ('${T}', '${c}', '${mayaId}', 'look', 'running', now() - interval '${ago} seconds') returning id`).split(/\r?\n/)[0];
+  const job = (c, ago) => sql(`insert into public.jobs (table_id, chat_id, member_id, kind, status, started_at, asked_by) values ('${T}', '${c}', '${mayaId}', 'look', 'running', now() - interval '${ago} seconds', '${mayaId}') returning id`).split(/\r?\n/)[0];
   const finish = (id) => sql(`update public.jobs set status = 'done', finished_at = now() where id = '${id}'`);
   await settle();
   at = await chimes(owner.page);
